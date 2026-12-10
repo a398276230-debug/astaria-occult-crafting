@@ -133,23 +133,25 @@ function applyPreprocessTransform(itemEntry, methodId, disciplineId, quantity) {
   const origName = itemEntry.displayName || origProfile.name;
   const outputName = buildPreprocessedOutputName(origProfile.name, method);
 
+  const isPlain = origProfile.domain === 'plain';
   const origS = origProfile.triPrima ? origProfile.triPrima.sulfur : 0;
   const origM = origProfile.triPrima ? origProfile.triPrima.mercury : 0;
   const origL = origProfile.triPrima ? origProfile.triPrima.salt : 0;
 
-  const nextS = aocRound2(Math.max(0, origS + method.triDelta.sulfur));
-  const nextM = aocRound2(Math.max(0, origM + method.triDelta.mercury));
-  const nextL = aocRound2(Math.max(0, origL + method.triDelta.salt));
+  // Mathematical guardrail: plain craftable materials never acquire occult TriPrima via preprocessing
+  const nextS = isPlain ? 0 : aocRound2(Math.max(0, origS + method.triDelta.sulfur));
+  const nextM = isPlain ? 0 : aocRound2(Math.max(0, origM + method.triDelta.mercury));
+  const nextL = isPlain ? 0 : aocRound2(Math.max(0, origL + method.triDelta.salt));
 
   // Soften extreme heat/cold toward neutral 0
   const origHeat = origProfile.polarity ? origProfile.polarity.heat : 0;
   const origOrder = origProfile.polarity ? origProfile.polarity.order : 0;
-  let nextHeat = origHeat;
-  if (Math.abs(origHeat) > 0.2) {
+  let nextHeat = isPlain ? 0 : origHeat;
+  if (!isPlain && Math.abs(origHeat) > 0.2) {
     const sign = origHeat > 0 ? 1 : -1;
     nextHeat = sign * Math.max(0, Math.abs(origHeat) - method.heatSoften);
   }
-  const nextOrder = aocRound2(origOrder + method.orderDelta);
+  const nextOrder = isPlain ? 0 : aocRound2(origOrder + method.orderDelta);
 
   const transformedProfile = {
     ...origProfile,

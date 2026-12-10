@@ -19,6 +19,7 @@ const MODULE_ORDER = [
   'src/bridge/astariaProvider.js',
   'src/bridge/chatInputWriter.js',
   'src/ui/icons.js',
+  'src/ui/stageArt.js',
   'src/ui/styles.js',
   'src/ui/floatingLauncher.js',
   'src/ui/craftingWorkbench.js',

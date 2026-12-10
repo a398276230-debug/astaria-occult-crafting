@@ -1,10 +1,10 @@
 // @name 阿斯塔利亚 · 神秘学生产调剂台
-// @version v0.1.0
+// @version v0.3.0
 // @description 独立跨 Mod 可插拔纯前端神秘学生产调剂台（100% 只读 stat_data，点生产直填酒馆输入框）
 (() => {
   'use strict';
 // ---- src/versioning.js ----
-const AOC_VERSION = '0.1.0';
+const AOC_VERSION = '0.3.0';
 const AOC_MOD_ID = 'astaria-occult-crafting';
 const AOC_SCRIPT_NAME = '阿斯塔利亚 · 神秘学生产调剂台';
 const AOC_STORAGE_KEY = 'aoc_prefs_v1';
@@ -15,7 +15,7 @@ const AOC_BUILD_META = Object.freeze({
   modId: AOC_MOD_ID,
   scriptName: AOC_SCRIPT_NAME,
   storageKey: AOC_STORAGE_KEY,
-  specVersion: 'v0.2'
+  specVersion: 'v0.3'
 });
 
 function aocClamp(value, min, max) {
@@ -461,9 +461,131 @@ function buildCatalogProfile(raw) {
     essenceHead: parsed.essenceHead,
     aspectKeywords: parsed.aspectKeywords,
     stars: parsed.stars,
+    imageUrl: raw.imageUrl || null,
     triPrima: parsed.triPrima,
     polarity: parsed.polarity
   };
+}
+
+// Four-Discipline "One Engine, Four Craft Shells" authoritative presentation dictionary (v0.3)
+const DISCIPLINE_WORKSHOP_SHELLS = aocDeepFreeze({
+  alchemy: {
+    id: 'alchemy',
+    vesselStatusTitle: '釜象',
+    preprocessTitle: '黑化研炼台（基础加工）',
+    steps: [
+      { index: 0, roman: 'I', label: '黑化', sub: '前道研炼', slotTarget: 'preprocess' },
+      { index: 1, roman: 'II', label: '白化', sub: '主材基液', slotTarget: 'primary' },
+      { index: 2, roman: 'III', label: '中化', sub: '辅材调和', slotTarget: 'secondary' },
+      { index: 3, roman: 'IV', label: '黄化', sub: '引星结晶', slotTarget: 'catalyst' }
+    ],
+    slots: {
+      primary: { key: 'primary', title: '主材基液', hint: '定药体与基准品阶', required: true, actionPrefix: '主材' },
+      secondary: { key: 'secondary', title: '辅材药魂', hint: '合炼配伍保品阶', required: true, actionPrefix: '副材' },
+      medium: { key: 'medium', title: '中和灵媒', hint: '柔汞桥接化冲突', required: false, actionPrefix: '辅料中和' },
+      catalyst: { key: 'catalyst', title: '引星药引', hint: '借星潮或镜像翻转', required: false, actionPrefix: '引星催化' }
+    },
+    targetPlaceholder: '例：镜霜隐息露 / 赤月爆燃瓶',
+    produceLabel: '凝炼成器',
+    preprocessJoinText: '，再入釜配伍',
+    riddleHeading: '釜中征兆与成器叙事方向'
+  },
+  forging: {
+    id: 'forging',
+    vesselStatusTitle: '砧火',
+    preprocessTitle: '熔坯除杂炉（基础加工）',
+    steps: [
+      { index: 0, roman: 'I', label: '熔坯', sub: '熔锭碎矿', slotTarget: 'preprocess' },
+      { index: 1, roman: 'II', label: '锻打', sub: '定骨咬合', slotTarget: 'primary' },
+      { index: 2, roman: 'III', label: '淬火', sub: '冷却敛锋', slotTarget: 'medium' },
+      { index: 3, roman: 'IV', label: '铭纹', sub: '嵌晶点化', slotTarget: 'catalyst' }
+    ],
+    slots: {
+      primary: { key: 'primary', title: '器胚 / 刃身', hint: '主材定骨与品阶', required: true, actionPrefix: '器胚主材' },
+      secondary: { key: 'secondary', title: '护手 / 柄材骨架', hint: '辅件咬合保品阶', required: true, actionPrefix: '骨架副材' },
+      medium: { key: 'medium', title: '淬火油 / 冷却液', hint: '中和炉温防脆裂', required: false, actionPrefix: '淬火中和' },
+      catalyst: { key: 'catalyst', title: '铭文 / 嵌晶', hint: '引星点化赋器魂', required: false, actionPrefix: '铭文催化' }
+    },
+    targetPlaceholder: '例：白极寒铁短刃 / 守望重盾',
+    produceLabel: '锻打成器',
+    preprocessJoinText: '，再上砧锻合',
+    riddleHeading: '砧火征兆与成器叙事方向'
+  },
+  cooking: {
+    id: 'cooking',
+    vesselStatusTitle: '锅气',
+    preprocessTitle: '切配腌渍案（基础加工）',
+    steps: [
+      { index: 0, roman: 'I', label: '备料', sub: '切配腌渍', slotTarget: 'preprocess' },
+      { index: 1, roman: 'II', label: '文火', sub: '主材入锅', slotTarget: 'primary' },
+      { index: 2, roman: 'III', label: '融味', sub: '高汤调和', slotTarget: 'secondary' },
+      { index: 3, roman: 'IV', label: '收汁', sub: '秘辛点睛', slotTarget: 'catalyst' }
+    ],
+    slots: {
+      primary: { key: 'primary', title: '主食材', hint: '菜肴主体与品阶', required: true, actionPrefix: '主食材(主材)' },
+      secondary: { key: 'secondary', title: '配膳辅材', hint: '风味衬底保品阶', required: true, actionPrefix: '配膳副材' },
+      medium: { key: 'medium', title: '提鲜高汤 / 佐料', hint: '味觉调和融寒热', required: false, actionPrefix: '高汤调和' },
+      catalyst: { key: 'catalyst', title: '星露秘辛', hint: '引星调味点睛', required: false, actionPrefix: '秘辛点睛' }
+    },
+    targetPlaceholder: '例：青月安神浓汤 / 祝圣金麦饼',
+    produceLabel: '起锅成肴',
+    preprocessJoinText: '，再入锅烹调',
+    riddleHeading: '锅气征兆与成肴叙事方向'
+  },
+  tailoring: {
+    id: 'tailoring',
+    vesselStatusTitle: '梭韵',
+    preprocessTitle: '纺线熟制架（基础加工）',
+    steps: [
+      { index: 0, roman: 'I', label: '理线', sub: '纺线熟制', slotTarget: 'preprocess' },
+      { index: 1, roman: 'II', label: '剪裁', sub: '衣料立型', slotTarget: 'primary' },
+      { index: 2, roman: 'III', label: '缀饰', sub: '丝线染合', slotTarget: 'medium' },
+      { index: 3, roman: 'IV', label: '封边', sub: '绣饰赋纹', slotTarget: 'catalyst' }
+    ],
+    slots: {
+      primary: { key: 'primary', title: '主布匹 / 魔皮', hint: '衣料主体与品阶', required: true, actionPrefix: '主料(主材)' },
+      secondary: { key: 'secondary', title: '里衬与骨撑', hint: '辅材定型保品阶', required: true, actionPrefix: '里衬副材' },
+      medium: { key: 'medium', title: '秘法丝线 / 染剂', hint: '缝合调和顺气机', required: false, actionPrefix: '丝染调和' },
+      catalyst: { key: 'catalyst', title: '星纹纽扣 / 封印绣饰', hint: '引星点缀锁灵韵', required: false, actionPrefix: '绣饰点缀' }
+    },
+    targetPlaceholder: '例：银月敛息斗篷 / 暮光丝绒手套',
+    produceLabel: '封针成衣',
+    preprocessJoinText: '，再上绷织造',
+    riddleHeading: '梭影征兆与成衣叙事方向'
+  }
+});
+
+function getDisciplineShell(disciplineId) {
+  return DISCIPLINE_WORKSHOP_SHELLS[disciplineId] || DISCIPLINE_WORKSHOP_SHELLS.alchemy;
+}
+
+function resolveMaterialVisualEmblem(profile) {
+  if (!profile || profile.domain === 'plain') {
+    return { key: 'emblemPlain', prima: 'plain', label: '素·凡尘原料', cssVar: '--aoc-prima-p' };
+  }
+  const tp = profile.triPrima || { sulfur: 0, mercury: 0, salt: 0 };
+  const s = Number(tp.sulfur) || 0;
+  const m = Number(tp.mercury) || 0;
+  const l = Number(tp.salt) || 0;
+  if (s + m + l <= 0.01) {
+    return { key: 'emblemPlain', prima: 'plain', label: '素·凡尘原料', cssVar: '--aoc-prima-p' };
+  }
+  const heat = (profile.polarity && Number(profile.polarity.heat)) || 0;
+  if (s > m && s > l) {
+    return { key: 'emblemSulfur', prima: 'sulfur', label: '硫·灼焰星晶', cssVar: '--aoc-prima-s' };
+  }
+  if (l > s && l > m) {
+    return { key: 'emblemSalt', prima: 'salt', label: '盐·霜棱星砂', cssVar: '--aoc-prima-l' };
+  }
+  if (m > s && m > l) {
+    return { key: 'emblemMercury', prima: 'mercury', label: '汞·流银液滴', cssVar: '--aoc-prima-m' };
+  }
+  if (s === l && s > m) {
+    return heat >= 0
+      ? { key: 'emblemSulfur', prima: 'sulfur', label: '硫·灼焰星晶', cssVar: '--aoc-prima-s' }
+      : { key: 'emblemSalt', prima: 'salt', label: '盐·霜棱星砂', cssVar: '--aoc-prima-l' };
+  }
+  return { key: 'emblemMercury', prima: 'mercury', label: '汞·流银液滴', cssVar: '--aoc-prima-m' };
 }
 
 // Authoritative 38 Materials + 42 Plants from 世界书 (verbatim verified)
@@ -600,13 +722,22 @@ const DISQUALIFIED_TYPE_KEYWORDS = [
   '武器', '兵器', '长剑', '短剑', '法杖', '弓箭', '防具', '护甲', '头盔', '靴子', '盾牌',
   '装备', '饰品', '戒指', '项链', '货币', '金币', '银币', '铜币', '钱币', '金钱',
   '钥匙', '信物', '任务物品', '任务道具', '证件', '许可', '图纸', '配方书', '卷轴成品',
-  '药水', '药剂成品', '料理成品', '餐食成品', '时装', '消耗品成品'
+  '药水', '药剂成品', '料理成品', '餐食成品', '时装', '消耗品成品',
+  '地图', '书信', '信件', '日记', '笔记', '书籍', '古籍', '杂物', '垃圾', '损坏', '腐烂', '发霉'
 ];
 
 const DISQUALIFIED_NAME_SUFFIXES = [
   '铁剑', '长剑', '短剑', '长弓', '战斧', '匕首', '法杖', '盾牌', '胸甲', '头盔', '战靴',
-  '金币', '银币', '铜币', '通行证', '许可证', '介绍信', '门钥匙', '密室钥匙', '药水', '汤药'
+  '金币', '银币', '铜币', '通行证', '许可证', '介绍信', '门钥匙', '密室钥匙', '药水', '汤药',
+  '地图', '海图', '信件', '手札', '日记', '账本', '徽章', '勋章', '戒指', '项链', '耳环', '手镯',
+  '法袍', '长袍', '斗篷', '披风', '皮靴', '布鞋', '护手', '面包'
 ];
+
+const DISQUALIFIED_NAME_PREFIXES_RE = /^(?:发霉的?|腐烂的?|破损的?|废弃的?|残破的?)/;
+
+const PLAIN_TYPE_POSITIVE_RE = /材料|素材|原料|原材|半成品|矿|金属|锭|石|晶|木|草|花|植|药|食|食材|肉|鱼|蔬|果|谷|麦|米|调料|香料|皮|革|毛|绒|羽|布|丝|线|纤维|骨|角|鳞|壳|液|水|油|粉|灰/;
+
+const PLAIN_NAME_POSITIVE_RE = /(?:矿|矿石|铁|铜|锡|铅|银|金|钢|炭|煤|粗锭|锭|木|木材|原木|木板|树枝|藤|竹|草|叶|花|根|果|籽|菇|菌|麦|米|面粉|豆|肉|鱼|虾|蟹|蛋|奶|油|盐|糖|蜜|香料|胡椒|薄荷|水|泉|露|冰|皮|毛皮|兽皮|皮革|毛|绒|羽|丝|线|麻|棉|布|绸|缎|骨|牙|角|鳞|壳|爪|筋|血|脂|蜡|粉|砂|灰|泥|黏土)$/;
 
 const PREPROCESS_SUFFIXES = [
   '精纺线', '碎屑粉', '提纯粉', '研磨粉', '提取露', '精馏液',
@@ -689,12 +820,48 @@ function isDisqualifiedByType(typeText) {
 
 function isDisqualifiedByName(baseName) {
   if (!baseName) return true;
+  if (DISQUALIFIED_NAME_PREFIXES_RE.test(baseName)) return true;
   for (let i = 0; i < DISQUALIFIED_NAME_SUFFIXES.length; i++) {
     if (baseName.endsWith(DISQUALIFIED_NAME_SUFFIXES[i])) {
       return true;
     }
   }
   return false;
+}
+
+function isPlainCraftableMaterial(baseName, rawItem) {
+  if (!baseName) return false;
+  const typeText = String((rawItem && (rawItem.type || rawItem.category)) || '').trim();
+  if (typeText) {
+    if (isDisqualifiedByType(typeText)) return false;
+    return PLAIN_TYPE_POSITIVE_RE.test(typeText);
+  }
+  if (isDisqualifiedByName(baseName)) return false;
+  return PLAIN_NAME_POSITIVE_RE.test(baseName);
+}
+
+function buildPlainMaterialProfile(baseName, rawItem, qualityText) {
+  const quality = qualityText || '普通';
+  const cat = String((rawItem && (rawItem.category || rawItem.type)) || '常规制作原料').trim();
+  return {
+    id: 'plain:' + baseName,
+    domain: 'plain',
+    name: baseName,
+    aliases: [],
+    category: cat,
+    requiresPreprocess: /原矿|矿石|原木|生皮|兽皮|草|花|麦|谷/.test(baseName + cat),
+    preprocessForm: '精制' + baseName,
+    gradeText: quality,
+    gradeTiers: [quality],
+    occultRaw: '素朴 · 凡尘常规胚料（未具星曜定性，供基础加工与常规配伍）',
+    essenceHead: '凡尘',
+    aspectKeywords: ['素朴成器'],
+    stars: [],
+    imageUrl: null,
+    // Mathematical guardrail: strictly zero TriPrima so pure plain crafting never fakes +2 occult harmony
+    triPrima: { sulfur: 0, mercury: 0, salt: 0 },
+    polarity: { heat: 0, order: 0 }
+  };
 }
 
 function buildMatcherIndex(catalog) {
@@ -801,12 +968,13 @@ function parseWildBlueLampProfile(baseName, descriptionText, categoryText, quali
       ? parsed.aspectKeywords
       : [LUMINARIES[finalStars[0].luminary].name + '之气'],
     stars: finalStars,
+    imageUrl: null,
     triPrima: parsed.triPrima,
     polarity: parsed.polarity
   };
 }
 
-function matchInventoryItem(rawItem, matcherIndex) {
+function matchInventoryItem(rawItem, matcherIndex, options) {
   if (!rawItem || !rawItem.rawName) return null;
   const cleaned = cleanItemName(rawItem.rawName);
   if (!cleaned.baseName) return null;
@@ -832,8 +1000,9 @@ function matchInventoryItem(rawItem, matcherIndex) {
     };
   }
 
-  // Filter non-material gear/currency names before wild parsing
-  if (isDisqualifiedByName(cleaned.baseName)) {
+  // Filter non-material gear/currency/rotten names before wild or plain parsing
+  const explicitMaterialType = /材料|素材|原料|原材|半成品/.test(String(rawItem.type || rawItem.category || ''));
+  if (!explicitMaterialType && isDisqualifiedByName(cleaned.baseName)) {
     return null;
   }
 
@@ -858,6 +1027,19 @@ function matchInventoryItem(rawItem, matcherIndex) {
       profile: wildProfile,
       matchSource: 'blue-lamp',
       matchKind: 'description-parsed',
+      baseName: cleaned.baseName,
+      quality,
+      alreadyPreprocessed: false
+    };
+  }
+
+  // Track 3: Plain craftable materials (opt-in via options.includePlainMaterials === true)
+  if (options && options.includePlainMaterials === true && isPlainCraftableMaterial(cleaned.baseName, rawItem)) {
+    const quality = rawItem.quality || cleaned.detectedQuality || '普通';
+    return {
+      profile: buildPlainMaterialProfile(cleaned.baseName, rawItem, quality),
+      matchSource: 'plain-material',
+      matchKind: 'plain-craftable',
       baseName: cleaned.baseName,
       quality,
       alreadyPreprocessed: false
@@ -999,23 +1181,25 @@ function applyPreprocessTransform(itemEntry, methodId, disciplineId, quantity) {
   const origName = itemEntry.displayName || origProfile.name;
   const outputName = buildPreprocessedOutputName(origProfile.name, method);
 
+  const isPlain = origProfile.domain === 'plain';
   const origS = origProfile.triPrima ? origProfile.triPrima.sulfur : 0;
   const origM = origProfile.triPrima ? origProfile.triPrima.mercury : 0;
   const origL = origProfile.triPrima ? origProfile.triPrima.salt : 0;
 
-  const nextS = aocRound2(Math.max(0, origS + method.triDelta.sulfur));
-  const nextM = aocRound2(Math.max(0, origM + method.triDelta.mercury));
-  const nextL = aocRound2(Math.max(0, origL + method.triDelta.salt));
+  // Mathematical guardrail: plain craftable materials never acquire occult TriPrima via preprocessing
+  const nextS = isPlain ? 0 : aocRound2(Math.max(0, origS + method.triDelta.sulfur));
+  const nextM = isPlain ? 0 : aocRound2(Math.max(0, origM + method.triDelta.mercury));
+  const nextL = isPlain ? 0 : aocRound2(Math.max(0, origL + method.triDelta.salt));
 
   // Soften extreme heat/cold toward neutral 0
   const origHeat = origProfile.polarity ? origProfile.polarity.heat : 0;
   const origOrder = origProfile.polarity ? origProfile.polarity.order : 0;
-  let nextHeat = origHeat;
-  if (Math.abs(origHeat) > 0.2) {
+  let nextHeat = isPlain ? 0 : origHeat;
+  if (!isPlain && Math.abs(origHeat) > 0.2) {
     const sign = origHeat > 0 ? 1 : -1;
     nextHeat = sign * Math.max(0, Math.abs(origHeat) - method.heatSoften);
   }
-  const nextOrder = aocRound2(origOrder + method.orderDelta);
+  const nextOrder = isPlain ? 0 : aocRound2(origOrder + method.orderDelta);
 
   const transformedProfile = {
     ...origProfile,
@@ -1056,20 +1240,17 @@ function applyPreprocessTransform(itemEntry, methodId, disciplineId, quantity) {
 const INVERSION_KEYWORD_RE = /反转|悖论|双相|剥离|颠倒|死寂|镜影|逆转/;
 const TAILORING_KEYWORD_RE = /纤维|亚麻|皮|绒|羽|膜|织|隔绝|轻盈|柔润|庇护|流光|丝|壳/;
 
-function collectSlotEntries(slots) {
+function collectSlotEntries(slots, disciplineId) {
   const ordered = [];
-  const defs = [
-    { key: 'primary', label: '主材' },
-    { key: 'secondary', label: '副材' },
-    { key: 'medium', label: '辅料中和' },
-    { key: 'catalyst', label: '引星催化' }
-  ];
-  for (let i = 0; i < defs.length; i++) {
-    const item = slots && slots[defs[i].key];
+  const shell = getDisciplineShell(disciplineId || 'alchemy');
+  const keys = ['primary', 'secondary', 'medium', 'catalyst'];
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
+    const item = slots && slots[key];
     if (item && item.profile) {
       ordered.push({
-        slotKey: defs[i].key,
-        slotLabel: defs[i].label,
+        slotKey: key,
+        slotLabel: shell.slots[key].actionPrefix,
         item
       });
     }
@@ -1133,7 +1314,7 @@ function evaluateCraftingReaction(input) {
   const hasBlueprint = Boolean(input && input.hasBlueprint);
   const actorStats = (input && input.actorStats) || null;
 
-  const entries = collectSlotEntries(slots);
+  const entries = collectSlotEntries(slots, disciplineId);
   const primary = slots.primary && slots.primary.profile ? slots.primary : null;
   const secondary = slots.secondary && slots.secondary.profile ? slots.secondary : null;
   const medium = slots.medium && slots.medium.profile ? slots.medium : null;
@@ -1204,8 +1385,10 @@ function evaluateCraftingReaction(input) {
   for (let i = 0; i < entries.length; i++) {
     const { slotKey, item } = entries[i];
     const p = item.profile;
-    const tp = p.triPrima || { sulfur: 0, mercury: 0, salt: 0 };
-    const pol = p.polarity || { heat: 0, order: 0 };
+    const isPlain = p.domain === 'plain';
+    // Mathematical guardrail: plain materials contribute strictly zero TriPrima & polarity
+    const tp = isPlain ? { sulfur: 0, mercury: 0, salt: 0 } : (p.triPrima || { sulfur: 0, mercury: 0, salt: 0 });
+    const pol = isPlain ? { heat: 0, order: 0 } : (p.polarity || { heat: 0, order: 0 });
 
     sumS += tp.sulfur;
     sumM += tp.mercury;
@@ -1221,7 +1404,7 @@ function evaluateCraftingReaction(input) {
       dryPenaltyReduction = Math.max(dryPenaltyReduction, item.preprocessMeta.dryPenaltyReduction || 0.15);
     }
 
-    const stars = Array.isArray(p.stars) ? p.stars : [];
+    const stars = isPlain ? [] : (Array.isArray(p.stars) ? p.stars : []);
     const thisLums = new Set();
     for (let j = 0; j < stars.length; j++) {
       const st = stars[j];
@@ -1239,6 +1422,8 @@ function evaluateCraftingReaction(input) {
   }
 
   const count = entries.length;
+  const occultEntryCount = entries.filter((e) => e.item.profile.domain !== 'plain').length;
+  const hasOccultInput = occultEntryCount > 0;
   const totalTri = sumS + sumM + sumL;
   const mercuryRatio = totalTri > 0 ? aocRound2(sumM / totalTri) : 0;
   const sulfurRatio = totalTri > 0 ? aocRound2(sumS / totalTri) : 0;
@@ -1256,7 +1441,7 @@ function evaluateCraftingReaction(input) {
   let isCookingTaboo = false;
   let hasOverload = false;
 
-  if (count > 0) {
+  if (count > 0 && hasOccultInput) {
     // Operator 1: TriPrima Golden Bridge (+2) vs Dry Stagnation (-2)
     if (sumS >= 0.5 && sumM >= 0.5 && sumL >= 0.5 && mercuryRatio >= 0.25 && mercuryRatio <= 0.5) {
       operators.push({
@@ -1314,8 +1499,8 @@ function evaluateCraftingReaction(input) {
       }
     });
 
-    const allMarsOnly = count >= 3 && luminarySet.size === 1 && luminarySet.has('mars');
-    const allSaturnOnly = count >= 3 && luminarySet.size === 1 && luminarySet.has('saturn');
+    const allMarsOnly = occultEntryCount >= 3 && luminarySet.size === 1 && luminarySet.has('mars');
+    const allSaturnOnly = occultEntryCount >= 3 && luminarySet.size === 1 && luminarySet.has('saturn');
     if (allMarsOnly || allSaturnOnly) {
       hasOverload = true;
       const overloadLabel = allMarsOnly ? '全火曜' : '全土曜';
@@ -1407,7 +1592,7 @@ function evaluateCraftingReaction(input) {
       }
     } else if (disciplineId === 'tailoring') {
       const hasTailorTrait = luminarySet.has('venus') || luminarySet.has('moon') || luminarySet.has('jupiter') ||
-        entries.some((e) => TAILORING_KEYWORD_RE.test(
+        entries.some((e) => e.item.profile.domain !== 'plain' && TAILORING_KEYWORD_RE.test(
           (e.item.profile.category || '') + ' ' + (e.item.profile.occultRaw || '') + ' ' + (e.item.profile.name || '')
         ));
       if (hasTailorTrait) {
@@ -1721,17 +1906,20 @@ function describeVesselVisual(reaction) {
   if (flags.isCookingTaboo) {
     return '锅中汤汁泛起诡异的墨紫冷泡，蒸气带着刺鼻苦涩与寒意，宛如禁忌阴影在汤面翻卷';
   }
+  const vesselPlace = discId === 'forging'
+    ? '砧火中'
+    : (discId === 'cooking' ? '锅中' : (discId === 'tailoring' ? '绷面上' : '釜中'));
   if (flags.isThermalClash) {
-    return '釜内冷焰与霜雾剧烈冲撞，壁面发出细密的脆响与爆裂火星，气机躁烈难驯';
+    return vesselPlace + '冷焰与霜雾剧烈冲撞，壁面发出细密的脆响与爆裂火星，气机躁烈难驯';
   }
   if (flags.isThermalSublimated) {
-    return '柔润灵液化作桥梁托住冰火两极，釜中浮起半澄半炽的双色光环，静极而生威';
+    return '柔润灵媒化作桥梁托住冰火两极，' + vesselPlace + '浮起半澄半炽的双色光环，静极而生威';
   }
   if (flags.hasOverload) {
     return '过载的同源星力在器皿深处呼啸堆叠，炉壁嗡鸣震颤，光晕刺目欲溢';
   }
   if (flags.isInverted) {
-    return '釜面浮起一层暗银镜膜，原本升腾的光色悄然倒卷沉入器底，映出与常理相反的幽微倒影';
+    return vesselPlace + '浮起一层暗银镜膜，原本升腾的光色悄然倒卷沉入器底，映出与常理相反的幽微倒影';
   }
   if (flags.isDryStagnant) {
     return '器底干涩焦鸣，结晶与灰屑彼此排斥凝滞，似缺一缕灵液牵引成流';
@@ -1791,14 +1979,19 @@ function describeMetaphorTail(reaction, themes) {
 }
 
 function composeBlackboxAndRiddle(reaction) {
+  const shell = getDisciplineShell(reaction && reaction.discipline && reaction.discipline.id);
+  const allPlain = reaction && Array.isArray(reaction.entries) && reaction.entries.length > 0 &&
+    reaction.entries.every((e) => e.item.profile.domain === 'plain');
+
   if (!reaction || !reaction.ready) {
     return {
       blackbox: {
+        vesselStatusTitle: shell.vesselStatusTitle,
         vesselColorName: '素白静置',
         vesselHex: '#8d867a',
         thermalState: '静冷未燃',
         thermalLevel: 15,
-        sensoryVisual: '器皿洁净待料，尚未引燃炉火。请先自左侧背包择取主材与副材入釜。',
+        sensoryVisual: '器皿洁净待料，尚未引燃炉火。请择取主材与副材入槽。',
         balanceHint: '炉中空明，三原素尚未入席。',
         skyWhisper: '天幕静候开炉。',
         fragments: ['待料', '静炉']
@@ -1836,7 +2029,9 @@ function composeBlackboxAndRiddle(reaction) {
   }
 
   // Sensory balance hint (strictly no numbers!)
-  let balanceHint = '器中气机平稳流转，静待合炼定型。';
+  let balanceHint = allPlain
+    ? '凡尘胚料质朴稳重，无星曜偏性干涉，全凭匠艺本功成器。'
+    : '器中气机平稳流转，静待合炼定型。';
   if (reaction.triPrima && reaction.triPrima.inGoldenMercuryBand) {
     balanceHint = '液面旋涡匀称，硫汞盐气机浑圆顺服，毫无滞涩之感。';
   } else if (flags.isDryStagnant) {
@@ -1880,10 +2075,11 @@ function composeBlackboxAndRiddle(reaction) {
 
   return {
     blackbox: {
-      vesselColorName: palette.name,
-      vesselHex: palette.hex,
-      thermalState,
-      thermalLevel,
+      vesselStatusTitle: shell.vesselStatusTitle,
+      vesselColorName: allPlain ? '素朴原色' : palette.name,
+      vesselHex: allPlain ? '#8e887f' : palette.hex,
+      thermalState: allPlain ? '常火平缓' : thermalState,
+      thermalLevel: allPlain ? 42 : thermalLevel,
       sensoryVisual: phase1Visual + '。',
       balanceHint: sanitizeNoStatNumbers(balanceHint),
       skyWhisper: sanitizeNoStatNumbers(skyWhisper),
@@ -1956,6 +2152,7 @@ function buildReactionActionText(params) {
   }
 
   const disc = reaction.discipline || CRAFT_DISCIPLINES.alchemy;
+  const shell = getDisciplineShell(disc.id);
   const tierLabel = reaction.craftTier === 'semi' ? '半成品' : '成品';
   const qtyText = '×' + reaction.quantity;
   const blueprintNote = reaction.craftTier === 'final'
@@ -1978,7 +2175,7 @@ function buildReactionActionText(params) {
     }
   }
   if (preprocessSteps.length > 0) {
-    lines.push('- 前道处理：' + preprocessSteps.join('；') + '，再入釜配伍');
+    lines.push('- 前道处理：' + preprocessSteps.join('；') + shell.preprocessJoinText);
   }
 
   const slotMaterialList = reaction.entries.map(formatSlotMaterialItem).join(' + ');
@@ -2004,10 +2201,10 @@ function buildReactionActionText(params) {
 
   const riddleText = composed && composed.riddle && composed.riddle.fullText
     ? sanitizeNoStatNumbers(composed.riddle.fullText)
-    : '「釜中气机平稳流转，成器之韵静待开炉揭晓。」';
+    : '「器中气机平稳流转，成器之韵静待揭晓。」';
 
   lines.push(
-    '- 釜中征兆与成器叙事方向（仅作过程异象与检定成功/精益求精时的词条延伸方向，具体成败、损耗与数值区间严格服从d20检定与<品质效果限定规则>）：'
+    '- ' + shell.riddleHeading + '（仅作过程异象与检定成功/精益求精时的词条延伸方向，具体成败、损耗与数值区间严格服从d20检定与<品质效果限定规则>）：'
   );
   lines.push('  ' + riddleText);
 
@@ -2035,8 +2232,9 @@ function buildPreprocessActionText(params) {
 // ---- src/bridge/hostBridge.js ----
 const DEFAULT_AOC_PREFS = Object.freeze({
   revealMode: 'blackbox',
-  theme: 'parchment',
+  theme: 'obsidian',
   discipline: 'alchemy',
+  invScope: 'all',
   fontScale: 1,
   launcherPos: null,
   manualSkyPreset: 'none'
@@ -2179,10 +2377,11 @@ function loadAocPrefs(fallbackWin) {
     return {
       ...DEFAULT_AOC_PREFS,
       revealMode: parsed.revealMode === 'open' ? 'open' : 'blackbox',
-      theme: parsed.theme === 'obsidian' ? 'obsidian' : 'parchment',
+      theme: parsed.theme === 'parchment' ? 'parchment' : 'obsidian',
       discipline: ['alchemy', 'forging', 'cooking', 'tailoring'].indexOf(parsed.discipline) >= 0
         ? parsed.discipline
         : 'alchemy',
+      invScope: parsed.invScope === 'occult' ? 'occult' : 'all',
       fontScale: Number.isFinite(parsed.fontScale)
         ? Math.min(1.3, Math.max(0.9, parsed.fontScale))
         : 1,
@@ -2465,19 +2664,23 @@ function extractActorStats(statData) {
   };
 }
 
-function scanInventoryForCrafting(statData, catalog) {
+function scanInventoryForCrafting(statData, catalog, options) {
   const rawInv = locateInventorySource(statData);
   const extracted = extractRawInventoryItems(rawInv);
   const index = buildMatcherIndex(catalog || BUILTIN_OCCULT_CATALOG);
   const matched = [];
   let filteredCount = 0;
+  let plainCount = 0;
 
   for (let i = 0; i < extracted.items.length; i++) {
     const raw = extracted.items[i];
-    const hit = matchInventoryItem(raw, index);
+    const hit = matchInventoryItem(raw, index, options);
     if (!hit) {
       filteredCount++;
       continue;
+    }
+    if (hit.matchSource === 'plain-material') {
+      plainCount++;
     }
     matched.push({
       stackId: hit.profile.id + '::' + hit.quality + '::' + i,
@@ -2497,6 +2700,7 @@ function scanInventoryForCrafting(statData, catalog) {
   return {
     items: matched,
     filteredCount,
+    plainCount,
     totalRawCount: extracted.items.length,
     sourceShape: extracted.sourceShape,
     actorStats: extractActorStats(statData)
@@ -2665,27 +2869,99 @@ function calcMoonTidalStrength(moonObj, isBlueMoon) {
   return 0;
 }
 
-function convertLiveCatalogEntry(rawEntry) {
+function sanitizeCatalogImageUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return null;
+  const cleaned = rawUrl.trim().replace(/^["'<]+|["'>]+$/g, '').trim();
+  if (!cleaned) return null;
+  if (!/^https?:\/\/[^\s"'<>]+$/i.test(cleaned)) return null;
+  return cleaned;
+}
+
+function extractEntryImageUrl(rawEntry) {
+  if (!rawEntry || typeof rawEntry !== 'object') return null;
+  const direct = sanitizeCatalogImageUrl(rawEntry.imageUrl || rawEntry.img || rawEntry.avatar || '');
+  if (direct) return direct;
+  if (Array.isArray(rawEntry.imageUrls)) {
+    for (let i = 0; i < rawEntry.imageUrls.length; i++) {
+      const candidate = sanitizeCatalogImageUrl(rawEntry.imageUrls[i]);
+      if (candidate) return candidate;
+    }
+  }
+  return null;
+}
+
+function resolveCreatureDropImageUrl(profileName, aliases, sourceCreature, creatureImageMap) {
+  if (!creatureImageMap || creatureImageMap.size === 0) return null;
+  if (sourceCreature) {
+    const key = normalizeMatchKey(sourceCreature);
+    if (key && creatureImageMap.has(key)) return creatureImageMap.get(key);
+  }
+  const namesToTry = [profileName, ...(Array.isArray(aliases) ? aliases : [])].filter(Boolean);
+  for (let i = 0; i < namesToTry.length; i++) {
+    const nk = normalizeMatchKey(namesToTry[i]);
+    if (!nk) continue;
+    if (creatureImageMap.has(nk)) return creatureImageMap.get(nk);
+    for (const [cKey, url] of creatureImageMap.entries()) {
+      if (cKey.length >= 2 && (nk.startsWith(cKey) || nk.indexOf(cKey) >= 0)) {
+        return url;
+      }
+    }
+  }
+  return null;
+}
+
+function isPlantCatalogEntry(rawEntry) {
+  if (!rawEntry || typeof rawEntry !== 'object') return false;
+  return rawEntry.subkind === 'plant' ||
+    rawEntry.domain === 'plant' ||
+    Boolean(rawEntry.fields && (rawEntry.fields['植物分类'] || rawEntry.fields['生长环境']));
+}
+
+function convertLiveCatalogEntry(rawEntry, creatureImageMap) {
   if (!rawEntry || !rawEntry.name) return null;
   const occultText = rawEntry.occultProperty ||
     (rawEntry.fields && rawEntry.fields['性质与神秘学定性']) ||
     '';
   if (!occultText) return null;
-  const domain = rawEntry.subkind === 'plant' || rawEntry.domain === 'plant'
+  const domain = isPlantCatalogEntry(rawEntry)
     ? 'plant'
     : (rawEntry.domain === 'creature' ? 'creature_drop' : 'material');
+  let imageUrl = extractEntryImageUrl(rawEntry);
+  if (!imageUrl && (domain === 'creature_drop' || rawEntry.sourceCreature)) {
+    imageUrl = resolveCreatureDropImageUrl(rawEntry.name, rawEntry.aliases, rawEntry.sourceCreature, creatureImageMap);
+  }
   return buildCatalogProfile({
     domain,
     name: rawEntry.name,
     aliases: rawEntry.aliases || [],
     category: rawEntry.category || rawEntry.classification || '',
     grade: rawEntry.grade || '',
-    occult: occultText
+    occult: occultText,
+    imageUrl
   });
+}
+
+function collectCatalogEntries(cat) {
+  if (!cat || typeof cat !== 'object') return [];
+  const out = [];
+  if (Array.isArray(cat.all)) out.push(...cat.all);
+  else {
+    if (Array.isArray(cat.materials)) out.push(...cat.materials);
+    if (Array.isArray(cat.plants)) out.push(...cat.plants);
+    if (Array.isArray(cat.creatures)) out.push(...cat.creatures);
+    if (Array.isArray(cat.items)) out.push(...cat.items);
+  }
+  // Some versions expose plants separately alongside all
+  if (Array.isArray(cat.plants) && Array.isArray(cat.all)) {
+    out.push(...cat.plants);
+  }
+  return out;
 }
 
 function readLiveCatalog(astariaApi) {
   const mergedMap = new Map();
+  const creatureImageMap = new Map();
+
   // Seed with builtin authoritative catalog first
   for (let i = 0; i < BUILTIN_OCCULT_CATALOG.length; i++) {
     mergedMap.set(BUILTIN_OCCULT_CATALOG[i].name, BUILTIN_OCCULT_CATALOG[i]);
@@ -2693,19 +2969,67 @@ function readLiveCatalog(astariaApi) {
   try {
     if (astariaApi && astariaApi.domains && typeof astariaApi.domains.getCatalog === 'function') {
       const matCat = astariaApi.domains.getCatalog('material');
-      const allLive = [];
-      if (matCat) {
-        if (Array.isArray(matCat.all)) allLive.push(...matCat.all);
-        else {
-          if (Array.isArray(matCat.materials)) allLive.push(...matCat.materials);
-          if (Array.isArray(matCat.plants)) allLive.push(...matCat.plants);
+      const plantCat = astariaApi.domains.getCatalog('plant');
+      const creatureCat = astariaApi.domains.getCatalog('creature');
+
+      // Pass 1: Index creature artwork for creature_drop inheritance
+      const creatureEntries = collectCatalogEntries(creatureCat);
+      const livePlantsFromCreature = [];
+      for (let i = 0; i < creatureEntries.length; i++) {
+        const entry = creatureEntries[i];
+        if (!entry || !entry.name) continue;
+        if (isPlantCatalogEntry(entry)) {
+          livePlantsFromCreature.push(entry);
+          continue;
+        }
+        const imgUrl = extractEntryImageUrl(entry);
+        if (imgUrl) {
+          const k = normalizeMatchKey(entry.name);
+          if (k && !creatureImageMap.has(k)) creatureImageMap.set(k, imgUrl);
+          if (Array.isArray(entry.aliases)) {
+            for (let j = 0; j < entry.aliases.length; j++) {
+              const ak = normalizeMatchKey(entry.aliases[j]);
+              if (ak && !creatureImageMap.has(ak)) creatureImageMap.set(ak, imgUrl);
+            }
+          }
         }
       }
+
+      // Pass 2: Merge materials, explicit plant catalog, and creature-domain plants
+      const allLive = [
+        ...collectCatalogEntries(matCat),
+        ...collectCatalogEntries(plantCat),
+        ...livePlantsFromCreature
+      ];
       for (let i = 0; i < allLive.length; i++) {
-        const dto = convertLiveCatalogEntry(allLive[i]);
+        const raw = allLive[i];
+        const dto = convertLiveCatalogEntry(raw, creatureImageMap);
         if (dto) {
-          mergedMap.set(dto.name, dto);
+          const existing = mergedMap.get(dto.name);
+          mergedMap.set(dto.name, {
+            ...dto,
+            imageUrl: dto.imageUrl || (existing && existing.imageUrl) || null
+          });
+        } else if (raw && raw.name && mergedMap.has(raw.name)) {
+          // Even if live entry omits occult text, attach its sanitized imageUrl onto builtin profile
+          const imgUrl = extractEntryImageUrl(raw);
+          if (imgUrl) {
+            const existing = mergedMap.get(raw.name);
+            mergedMap.set(raw.name, { ...existing, imageUrl: imgUrl });
+          }
         }
+      }
+
+      // Pass 3: Backfill creature_drop artwork from creatureImageMap when still null
+      if (creatureImageMap.size > 0) {
+        mergedMap.forEach((profile, name) => {
+          if (profile.domain === 'creature_drop' && !profile.imageUrl) {
+            const inherited = resolveCreatureDropImageUrl(profile.name, profile.aliases, null, creatureImageMap);
+            if (inherited) {
+              mergedMap.set(name, { ...profile, imageUrl: inherited });
+            }
+          }
+        });
       }
     }
   } catch (_) {
@@ -3217,14 +3541,25 @@ const AOC_SVG_PATHS = Object.freeze({
   mercuryPrima: '<circle cx="12" cy="11" r="3.8"/><path d="M8.5 5.2a4 4 0 0 0 7 0M12 14.8v5.7M9.2 17.8h5.6"/>',
   salt: '<circle cx="12" cy="12" r="7"/><path d="M5 12h14"/>',
 
-  // Four Crafting Disciplines
-  alchemy: '<path d="M9.5 3.5h5M10.5 3.5v5.2L5.6 17.4A2 2 0 0 0 7.3 20.5h9.4a2 2 0 0 0 1.7-3.1l-4.9-8.7V3.5"/><path d="M7.5 14.5h9"/>',
-  forging: '<path d="M3.5 9.5h17v2.5c0 1.8-1.6 3-3.5 3H15l1.5 4.5H7.5L9 15H7c-2 0-3.5-1.2-3.5-3V9.5Z"/><path d="M6.5 9.5V7h11v2.5"/>',
+  // Four Material Visual Provenance Emblems (v0.3 thumbnail fallback)
+  emblemSulfur: '<polygon points="12 2.2 19.2 6.8 19.2 15.2 12 19.8 4.8 15.2 4.8 6.8" opacity=".28"/><path d="M12 4.5L16.8 12.2H7.2L12 4.5Z"/><path d="M12 12.2v8M9 16.5h6M12 4.5v4.2" opacity=".95"/>',
+  emblemMercury: '<path d="M12 4.2c2.8 4.2 5.2 7.1 5.2 10a5.2 5.2 0 1 1-10.4 0c0-2.9 2.4-5.8 5.2-10Z"/><path d="M9.5 14.2a2.6 2.6 0 0 0 2.5 2.5" opacity=".75"/><path d="M8.2 3.5a5 5 0 0 0 7.6 0" opacity=".8"/><path d="M6 20.5c1.8.8 10.2.8 12 0" opacity=".45"/>',
+  emblemSalt: '<polygon points="12 3 18.8 7 18.8 17 12 21 5.2 17 5.2 7"/><path d="M5.2 12h13.6M12 3v18M8.6 5.2L15.4 18.8M15.4 5.2L8.6 18.8" opacity=".62"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" opacity=".75"/>',
+  emblemPlain: '<path d="M6.5 7.5L12 4l5.5 3.5 1.5 7-4 5.5H9L5 14.5l1.5-7Z"/><path d="M9.5 15.5l5-7M11.5 11.2l2.2 1.2M10.2 13.6l2.2 1.2" opacity=".72"/>',
+
+  // Four Crafting Disciplines (graphical switcher icons)
+  alchemy: '<path d="M9.5 3.5h5M10.5 3.5v5.2L5.6 17.4A2 2 0 0 0 7.3 20.5h9.4a2 2 0 0 0 1.7-3.1l-4.9-8.7V3.5"/><path d="M7.5 14.5h9"/><circle cx="11" cy="17" r=".9" fill="currentColor" stroke="none"/><circle cx="14" cy="16" r=".7" fill="currentColor" stroke="none"/>',
+  forging: '<path d="M3.5 9.5h17v2.5c0 1.8-1.6 3-3.5 3H15l1.5 4.5H7.5L9 15H7c-2 0-3.5-1.2-3.5-3V9.5Z"/><path d="M6.5 9.5V7h11v2.5"/><path d="M12 3.5v2M15.5 4.2l-1 1.4M8.5 4.2l1 1.4"/>',
   cooking: '<path d="M4.5 10.5h15v5.5a4 4 0 0 1-4 4h-7a4 4 0 0 1-4-4v-5.5Z"/><path d="M2.5 11.5h2M19.5 11.5h2M8.5 7.5c0-1.2.8-2 .8-3M12 7.5c0-1.2.8-2 .8-3M15.5 7.5c0-1.2.8-2 .8-3"/>',
-  tailoring: '<path d="M4 12c2.5-4.2 5.3-6 8-6s5.5 1.8 8 6c-2.5 4.2-5.3 6-8 6s-5.5-1.8-8-6Z"/><circle cx="12" cy="12" r="2"/><path d="M9 12h-2M17 12h-2"/>',
+  tailoring: '<circle cx="12" cy="12" r="7.5"/><path d="M10.5 3.2h3M7 15.5L17 8.5"/><path d="M9 9.5c2 1.8 4 3.2 6 5" opacity=".7"/>',
+
+  // Stage & Discipline Prep Icons
+  mortar: '<path d="M4.5 11.5h15a7.5 7.5 0 0 1-15 0Z"/><path d="M8 19h8M14 11.5l4.2-6.2a1.2 1.2 0 0 1 2 1.3l-3.4 4.9"/>',
+  anvilHammer: '<path d="M14.5 4.5l5 5-2.5 2.5-5-5 2.5-2.5Z"/><path d="M13 11l-7.5 7.5"/>',
+  ladle: '<path d="M5 14a4.5 4.5 0 0 0 9 0H5Z"/><path d="M14 14l4.5-9.5"/>',
+  needle: '<path d="M19 5L5 19"/><circle cx="17.2" cy="6.8" r="1.2"/><path d="M6 12c3.5-2.5 7.5 2.5 11 0" opacity=".68"/>',
 
   // Workbench Controls
-  mortar: '<path d="M4.5 11.5h15a7.5 7.5 0 0 1-15 0Z"/><path d="M8 19h8M14 11.5l4.2-6.2a1.2 1.2 0 0 1 2 1.3l-3.4 4.9"/>',
   eyeClosed: '<path d="M3 12s3.6-5.5 9-5.5S21 12 21 12s-3.6 5.5-9 5.5S3 12 3 12Z"/><path d="M4 4l16 16"/>',
   eyeOpen: '<path d="M2.5 12s3.8-6 9.5-6 9.5 6 9.5 6-3.8 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.8"/>',
   warning: '<path d="M12 3.8L20.5 19H3.5L12 3.8Z"/><path d="M12 9.5v4.5"/><circle cx="12" cy="16.5" r=".7" fill="currentColor" stroke="none"/>',
@@ -3238,6 +3573,12 @@ const AOC_SVG_PATHS = Object.freeze({
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l4.5 4.5"/>',
   chevronDown: '<path d="M6.5 9.5L12 15l5.5-5.5"/>',
+  chevronUp: '<path d="M6.5 14.5L12 9l5.5 5.5"/>',
+  collapseLeft: '<path d="M15 6l-6 6 6 6"/><path d="M5 5v14" opacity=".6"/>',
+  expandRight: '<path d="M9 6l6 6-6 6"/><path d="M19 5v14" opacity=".6"/>',
+  sliders: '<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="11" cy="17" r="2" fill="currentColor"/>',
+  info: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".8" fill="currentColor" stroke="none"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
   launcher: '<path d="M12 3L19.5 7.5v9L12 21l-7.5-4.5v-9L12 3Z"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6"/>'
 });
 
@@ -3248,12 +3589,255 @@ function renderAocIcon(name, size, extraClass) {
   return '<svg class="' + cls + '" width="' + px + '" height="' + px + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + '</svg>';
 }
 
+// ---- src/ui/stageArt.js ----
+function resolveStageVisualState(reaction) {
+  if (!reaction || !reaction.ready) return 'idle';
+  const f = reaction.flags || {};
+  if (f.isInverted) return 'inverted';
+  if (f.isThermalClash || f.hasOverload || f.isCookingTaboo || f.isDryStagnant || reaction.checkBonus <= -2) {
+    return 'clash';
+  }
+  if (reaction.canProduce && ((reaction.triPrima && reaction.triPrima.inGoldenMercuryBand) || f.isThermalSublimated || reaction.checkBonus >= 2)) {
+    return 'harmonic';
+  }
+  return 'charging';
+}
+
+function buildAlchemyStageLayers() {
+  const ring =
+    '<g class="aoc-svg-ring">' +
+      '<circle cx="120" cy="120" r="98" stroke="currentColor" stroke-width="1.1" stroke-dasharray="3 6" opacity="0.45"/>' +
+      '<circle cx="120" cy="120" r="84" stroke="currentColor" stroke-width="1" opacity="0.32"/>' +
+      '<path d="M120 18v8M120 214v8M18 120h8M214 120h8" stroke="currentColor" stroke-width="1.4" opacity="0.65"/>' +
+      '<circle cx="120" cy="22" r="2.6" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+      '<circle cx="218" cy="120" r="2.6" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+      '<circle cx="120" cy="218" r="2.6" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+      '<circle cx="22" cy="120" r="2.6" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+    '</g>' +
+    '<g class="aoc-svg-ring-inner">' +
+      '<circle cx="120" cy="120" r="71" stroke="var(--aoc-vessel-hue)" stroke-width="0.9" stroke-dasharray="14 10" opacity="0.42"/>' +
+    '</g>';
+
+  const core =
+    '<g class="aoc-svg-core">' +
+      '<path d="M77 126c14-7 28-8 43-3s29 4 43-3c-1 26-19 46-43 46s-42-20-43-40Z" fill="var(--aoc-vessel-hue)" opacity="0.28"/>' +
+      '<ellipse cx="120" cy="121" rx="43" ry="9" fill="var(--aoc-vessel-hue)" opacity="0.48"/>' +
+      '<path d="M90 121c10 4 21 5 30 0s20-4 30 0" stroke="var(--aoc-vessel-hue)" stroke-width="1.7" opacity="0.88"/>' +
+      '<ellipse cx="120" cy="121" rx="22" ry="4" stroke="var(--aoc-vessel-hue)" stroke-width="1.1" opacity="0.72"/>' +
+    '</g>';
+
+  const vessel =
+    '<g class="aoc-svg-vessel">' +
+      '<path d="M73 116c-12 0-16 8-14 16 2 7 9 11 16 9" stroke="currentColor" stroke-width="2" opacity="0.85"/>' +
+      '<path d="M167 116c12 0 16 8 14 16-2 7-9 11-16 9" stroke="currentColor" stroke-width="2" opacity="0.85"/>' +
+      '<path d="M75 117c-4 28 11 56 45 56s49-28 45-56" stroke="currentColor" stroke-width="2.4"/>' +
+      '<ellipse cx="120" cy="116" rx="47" ry="11" stroke="currentColor" stroke-width="2.3"/>' +
+      '<path d="M92 169l-9 17M148 169l9 17M120 173v15" stroke="currentColor" stroke-width="2.4"/>' +
+      '<path d="M74 188h92" stroke="currentColor" stroke-width="1.4" opacity="0.48"/>' +
+    '</g>';
+
+  const particles =
+    '<g class="aoc-svg-particles">' +
+      '<circle class="aoc-p-bubble aoc-p-d1" cx="101" cy="111" r="4.2" stroke="var(--aoc-vessel-hue)" stroke-width="1.5" fill="var(--aoc-vessel-hue)" fill-opacity="0.22"/>' +
+      '<circle class="aoc-p-bubble aoc-p-d2" cx="121" cy="107" r="5.4" stroke="var(--aoc-vessel-hue)" stroke-width="1.6" fill="var(--aoc-vessel-hue)" fill-opacity="0.26"/>' +
+      '<circle class="aoc-p-bubble aoc-p-d3" cx="139" cy="112" r="3.4" stroke="var(--aoc-vessel-hue)" stroke-width="1.4" fill="var(--aoc-vessel-hue)" fill-opacity="0.2"/>' +
+      '<circle class="aoc-p-bubble aoc-p-d4" cx="111" cy="96" r="2.6" stroke="var(--aoc-vessel-hue)" stroke-width="1.3"/>' +
+      '<circle class="aoc-p-bubble aoc-p-d5" cx="131" cy="98" r="2.9" stroke="var(--aoc-vessel-hue)" stroke-width="1.3"/>' +
+      '<path class="aoc-p-wisp aoc-p-d2" d="M107 104c-6-10 6-16 0-27" stroke="var(--aoc-vessel-hue)" stroke-width="1.3" opacity="0.65"/>' +
+      '<path class="aoc-p-wisp aoc-p-d4" d="M133 102c6-9-6-16 0-26" stroke="var(--aoc-vessel-hue)" stroke-width="1.3" opacity="0.65"/>' +
+    '</g>';
+
+  return ring + core + vessel + particles;
+}
+
+function buildForgingStageLayers() {
+  const ring =
+    '<g class="aoc-svg-ring">' +
+      '<polygon points="120,22 189,51 218,120 189,189 120,218 51,189 22,120 51,51" stroke="currentColor" stroke-width="1.15" opacity="0.38"/>' +
+      '<circle cx="120" cy="120" r="82" stroke="currentColor" stroke-width="1" stroke-dasharray="6 6" opacity="0.34"/>' +
+      '<circle cx="120" cy="22" r="2.8" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+      '<circle cx="218" cy="120" r="2.8" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+      '<circle cx="120" cy="218" r="2.8" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+      '<circle cx="22" cy="120" r="2.8" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+    '</g>' +
+    '<g class="aoc-svg-ring-inner">' +
+      '<circle cx="120" cy="120" r="68" stroke="var(--aoc-vessel-hue)" stroke-width="0.95" stroke-dasharray="10 12" opacity="0.45"/>' +
+    '</g>';
+
+  const core =
+    '<g class="aoc-svg-core">' +
+      '<path d="M74 176c16-11 76-11 92 0" stroke="var(--aoc-vessel-hue)" stroke-width="3" opacity="0.48"/>' +
+      '<ellipse cx="120" cy="176" rx="46" ry="8" fill="var(--aoc-vessel-hue)" opacity="0.22"/>' +
+      '<rect x="92" y="106" width="58" height="8" rx="3" fill="var(--aoc-vessel-hue)" opacity="0.68"/>' +
+      '<path d="M96 110h50" stroke="#fff7e6" stroke-width="1.2" opacity="0.7"/>' +
+    '</g>';
+
+  const vessel =
+    '<g class="aoc-svg-vessel">' +
+      // Poised hammer above anvil
+      '<g class="aoc-svg-hammer">' +
+        '<path d="M132 62l22 14-8 12-22-14 8-12Z" stroke="currentColor" stroke-width="2.1" fill="currentColor" fill-opacity="0.12"/>' +
+        '<path d="M128 76l-28 20" stroke="currentColor" stroke-width="2.3"/>' +
+      '</g>' +
+      // Heavy European dual-horn anvil
+      '<path d="M56 116h122c0 12-10 21-24 22h-12l11 26H87l11-26H84c-15 0-26-8-28-22Z" stroke="currentColor" stroke-width="2.4"/>' +
+      '<path d="M178 116l18 4-18 11" stroke="currentColor" stroke-width="2.2"/>' +
+      '<path d="M78 164h84l8 16H70l8-16Z" stroke="currentColor" stroke-width="2" opacity="0.82"/>' +
+      '<path d="M88 126h64" stroke="currentColor" stroke-width="1.2" opacity="0.42"/>' +
+    '</g>';
+
+  const particles =
+    '<g class="aoc-svg-particles">' +
+      '<polygon class="aoc-p-spark aoc-p-s1" points="118,104 121,100 124,104 121,108" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+      '<polygon class="aoc-p-spark aoc-p-s2" points="106,105 108.5,102 111,105 108.5,108" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+      '<polygon class="aoc-p-spark aoc-p-s3" points="134,104 136.5,101 139,104 136.5,107" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+      '<polygon class="aoc-p-spark aoc-p-s4" points="114,98 116,95 118,98 116,101" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+      '<polygon class="aoc-p-spark aoc-p-s5" points="128,99 130,96 132,99 130,102" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+      '<polygon class="aoc-p-spark aoc-p-s6" points="100,101 102,98.5 104,101 102,103.5" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+    '</g>';
+
+  return ring + core + vessel + particles;
+}
+
+function buildCookingStageLayers() {
+  const ring =
+    '<g class="aoc-svg-ring">' +
+      '<circle cx="120" cy="120" r="97" stroke="currentColor" stroke-width="1.1" opacity="0.36"/>' +
+      '<circle cx="120" cy="120" r="85" stroke="currentColor" stroke-width="1" stroke-dasharray="2 7" opacity="0.45"/>' +
+      '<path d="M120 20c4 5 4 9 0 13-4-4-4-8 0-13ZM120 207c4 5 4 9 0 13-4-4-4-8 0-13ZM20 120c5-4 9-4 13 0-4 4-8 4-13 0ZM207 120c5-4 9-4 13 0-4 4-8 4-13 0Z" fill="var(--aoc-vessel-hue)" stroke="none" opacity="0.82"/>' +
+    '</g>' +
+    '<g class="aoc-svg-ring-inner">' +
+      '<circle cx="120" cy="120" r="70" stroke="var(--aoc-vessel-hue)" stroke-width="0.9" stroke-dasharray="12 10" opacity="0.4"/>' +
+    '</g>';
+
+  const core =
+    '<g class="aoc-svg-core">' +
+      // Broth waves
+      '<path d="M77 126c12-6 24-6 36 0s24 6 36 0c6-3 10-3 14-1-2 23-18 40-43 40s-41-17-43-39Z" fill="var(--aoc-vessel-hue)" opacity="0.32"/>' +
+      '<path d="M81 124c11-4 22-4 33 0s22 4 33 0 9-3 13-1" stroke="var(--aoc-vessel-hue)" stroke-width="1.8" opacity="0.86"/>' +
+      // Simmering hearth flames under pot
+      '<path d="M101 182c-2-7 3-13 7-17 4 5 6 10 3 17Z" fill="var(--aoc-vessel-hue)" opacity="0.58"/>' +
+      '<path d="M115 184c-3-9 4-16 8-22 5 6 7 13 3 22Z" fill="var(--aoc-vessel-hue)" opacity="0.78"/>' +
+      '<path d="M131 182c-2-7 3-12 6-16 4 5 6 9 3 16Z" fill="var(--aoc-vessel-hue)" opacity="0.58"/>' +
+    '</g>';
+
+  const vessel =
+    '<g class="aoc-svg-vessel">' +
+      // Ladle resting on rim
+      '<path d="M142 120l24-38" stroke="currentColor" stroke-width="2.1"/>' +
+      '<circle cx="167" cy="80" r="2.2" fill="currentColor" stroke="none"/>' +
+      // Wide copper pot with side ring handles
+      '<path d="M74 120h92v18c0 19-16 32-46 32s-46-13-46-32v-18Z" stroke="currentColor" stroke-width="2.4"/>' +
+      '<ellipse cx="120" cy="120" rx="46" ry="8" stroke="currentColor" stroke-width="2.1"/>' +
+      '<circle cx="67" cy="130" r="6" stroke="currentColor" stroke-width="2"/>' +
+      '<circle cx="173" cy="130" r="6" stroke="currentColor" stroke-width="2"/>' +
+      // Crossed hearth logs
+      '<path d="M84 185l72-6M84 179l72 6" stroke="currentColor" stroke-width="2" opacity="0.7"/>' +
+    '</g>';
+
+  const particles =
+    '<g class="aoc-svg-particles">' +
+      '<path class="aoc-p-wisp aoc-p-d1" d="M98 112c-8-10 8-19 0-30" stroke="var(--aoc-vessel-hue)" stroke-width="1.6" opacity="0.78"/>' +
+      '<path class="aoc-p-wisp aoc-p-d2" d="M120 110c-8-11 8-21 0-33" stroke="var(--aoc-vessel-hue)" stroke-width="1.8" opacity="0.88"/>' +
+      '<path class="aoc-p-wisp aoc-p-d3" d="M140 112c-7-10 7-18 0-28" stroke="var(--aoc-vessel-hue)" stroke-width="1.5" opacity="0.75"/>' +
+      '<path class="aoc-p-bubble aoc-p-d2" d="M107 82l2 4 4 2-4 2-2 4-2-4-4-2 4-2Z" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+      '<path class="aoc-p-bubble aoc-p-d4" d="M132 76l1.5 3 3 1.5-3 1.5-1.5 3-1.5-3-3-1.5 3-1.5Z" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+    '</g>';
+
+  return ring + core + vessel + particles;
+}
+
+function buildTailoringStageLayers() {
+  const ring =
+    '<g class="aoc-svg-ring">' +
+      '<circle cx="120" cy="120" r="97" stroke="currentColor" stroke-width="1.2" stroke-dasharray="5 5" opacity="0.44"/>' +
+      '<circle cx="120" cy="120" r="84" stroke="currentColor" stroke-width="0.9" opacity="0.3"/>' +
+      '<rect x="117" y="19" width="6" height="6" rx="1" transform="rotate(45 120 22)" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+      '<rect x="215" y="117" width="6" height="6" rx="1" transform="rotate(45 218 120)" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+      '<rect x="117" y="215" width="6" height="6" rx="1" transform="rotate(45 120 218)" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+      '<rect x="19" y="117" width="6" height="6" rx="1" transform="rotate(45 22 120)" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+    '</g>' +
+    '<g class="aoc-svg-ring-inner">' +
+      '<circle cx="120" cy="120" r="70" stroke="var(--aoc-vessel-hue)" stroke-width="0.9" stroke-dasharray="8 8" opacity="0.44"/>' +
+    '</g>';
+
+  const core =
+    '<g class="aoc-svg-core">' +
+      // Star-woven textile lattice inside embroidery hoop
+      '<circle cx="120" cy="122" r="46" fill="var(--aoc-vessel-hue)" opacity="0.16"/>' +
+      '<path d="M84 106h72M78 122h84M84 138h72M104 82v80M120 76v92M136 82v80" stroke="var(--aoc-vessel-hue)" stroke-width="1" opacity="0.42"/>' +
+      '<polygon points="120,90 148,122 120,154 92,122" stroke="var(--aoc-vessel-hue)" stroke-width="1.5" fill="var(--aoc-vessel-hue)" fill-opacity="0.16"/>' +
+      // Gleaming needle across hoop
+      '<path d="M88 150L156 90" stroke="currentColor" stroke-width="2.1"/>' +
+      '<ellipse cx="152" cy="93.5" rx="3.2" ry="1.6" transform="rotate(-42 152 93.5)" stroke="var(--aoc-vessel-hue)" stroke-width="1.3"/>' +
+    '</g>';
+
+  const vessel =
+    '<g class="aoc-svg-vessel">' +
+      // Top brass hoop screw clasp
+      '<rect x="111" y="61" width="18" height="10" rx="2" stroke="currentColor" stroke-width="2"/>' +
+      '<path d="M104 66h32" stroke="currentColor" stroke-width="1.8"/>' +
+      // Circular embroidery loom hoop
+      '<circle cx="120" cy="122" r="52" stroke="currentColor" stroke-width="2.5"/>' +
+      '<circle cx="120" cy="122" r="46" stroke="currentColor" stroke-width="1.2" opacity="0.55"/>' +
+      // Flowing draped silk tail beneath hoop
+      '<path d="M90 166c8 12 18 17 30 17s22-5 30-17" stroke="currentColor" stroke-width="1.8" opacity="0.72"/>' +
+    '</g>';
+
+  const particles =
+    '<g class="aoc-svg-particles">' +
+      '<path class="aoc-p-stitch" d="M74 148c16-20 34 10 48-22s32-20 46-36" stroke="var(--aoc-vessel-hue)" stroke-width="2" stroke-dasharray="16 8" opacity="0.9"/>' +
+      '<circle class="aoc-p-bubble aoc-p-d1" cx="96" cy="134" r="2.2" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+      '<circle class="aoc-p-bubble aoc-p-d2" cx="120" cy="122" r="2.6" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+      '<circle class="aoc-p-bubble aoc-p-d3" cx="144" cy="108" r="2.2" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+      '<circle class="aoc-p-bubble aoc-p-d4" cx="158" cy="96" r="1.9" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+    '</g>';
+
+  return ring + core + vessel + particles;
+}
+
+function renderDisciplineStageSvg(disciplineId, stageState, slots) {
+  let inner = '';
+  if (disciplineId === 'forging') inner = buildForgingStageLayers();
+  else if (disciplineId === 'cooking') inner = buildCookingStageLayers();
+  else if (disciplineId === 'tailoring') inner = buildTailoringStageLayers();
+  else inner = buildAlchemyStageLayers();
+
+  const hasP = Boolean(slots && slots.primary);
+  const hasS = Boolean(slots && slots.secondary);
+  const hasM = Boolean(slots && slots.medium);
+  const hasC = Boolean(slots && slots.catalyst);
+
+  // Four subtle energy conduits radiating from center stage toward surrounding crystal slots
+  const tethers =
+    '<g class="aoc-svg-tethers">' +
+      '<line class="aoc-tether' + (hasP ? ' aoc-tether-active' : '') + '" x1="56" y1="56" x2="12" y2="12"/>' +
+      '<line class="aoc-tether' + (hasS ? ' aoc-tether-active' : '') + '" x1="184" y1="56" x2="228" y2="12"/>' +
+      '<line class="aoc-tether' + (hasM ? ' aoc-tether-active' : '') + '" x1="56" y1="184" x2="12" y2="228"/>' +
+      '<line class="aoc-tether' + (hasC ? ' aoc-tether-active' : '') + '" x1="184" y1="184" x2="228" y2="228"/>' +
+    '</g>';
+
+  return '<svg class="aoc-stage-svg" data-aoc-stage-discipline="' + disciplineId + '" data-aoc-stage-state="' + stageState + '" viewBox="0 0 240 240" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+    tethers + inner +
+  '</svg>';
+}
+
 // ---- src/ui/styles.js ----
 const AOC_STYLE_ELEMENT_ID = 'aoc-occult-crafting-styles';
 
 const AOC_WORKBENCH_CSS = `
 :root {
   --aoc-font-scale: 1;
+  --aoc-prima-s: #d97a46;
+  --aoc-prima-s-glow: rgba(217, 122, 70, 0.28);
+  --aoc-prima-m: #6eb5c0;
+  --aoc-prima-m-glow: rgba(110, 181, 192, 0.28);
+  --aoc-prima-l: #a599c4;
+  --aoc-prima-l-glow: rgba(165, 153, 196, 0.28);
+  --aoc-prima-p: #8e887f;
+  --aoc-prima-p-glow: rgba(142, 136, 127, 0.18);
+  --aoc-vessel-hue: #6eb5c0;
+  --aoc-vessel-glow: rgba(110, 181, 192, 0.24);
 }
 
 .aoc-portal-root,
@@ -3266,59 +3850,131 @@ const AOC_WORKBENCH_CSS = `
 .aoc-portal-root {
   font-family: "Noto Serif SC", "Source Han Serif SC", "PingFang SC", "Microsoft YaHei", Georgia, serif;
   font-size: calc(13px * var(--aoc-font-scale, 1));
-  line-height: 1.48;
+  line-height: 1.45;
 }
 
-/* Parchment theme (default alchemical manuscript) */
-.aoc-theme-parchment {
-  --aoc-bg: #f3ece0;
-  --aoc-surface: #fbf7ef;
-  --aoc-surface-alt: #ede3d2;
-  --aoc-surface-elev: #fffdf8;
-  --aoc-border: #cbbba0;
-  --aoc-border-strong: #9f8969;
-  --aoc-ink: #271e16;
-  --aoc-ink-muted: #665748;
-  --aoc-accent: #7f4c24;
-  --aoc-accent-contrast: #fffaf2;
-  --aoc-accent-soft: rgba(127, 76, 36, 0.12);
-  --aoc-good: #2d6641;
-  --aoc-good-soft: rgba(45, 102, 65, 0.12);
-  --aoc-warn: #8f4a16;
-  --aoc-warn-soft: rgba(143, 74, 22, 0.13);
-  --aoc-danger: #922c24;
-  --aoc-danger-soft: rgba(146, 44, 36, 0.12);
-  --aoc-shadow: 0 12px 34px rgba(39, 30, 22, 0.28);
-  --aoc-backdrop: rgba(24, 18, 12, 0.52);
-}
-
-/* Obsidian theme (dark stargazing desk) */
+/* Default theme: Obsidian Mist Glass (Hazy Obsidian Atelier) */
 .aoc-theme-obsidian {
-  --aoc-bg: #17161b;
-  --aoc-surface: #201e26;
-  --aoc-surface-alt: #2a2732;
-  --aoc-surface-elev: #26232e;
-  --aoc-border: #3d3848;
-  --aoc-border-strong: #675e78;
-  --aoc-ink: #ece6da;
-  --aoc-ink-muted: #a99fb3;
-  --aoc-accent: #d3a663;
-  --aoc-accent-contrast: #191512;
-  --aoc-accent-soft: rgba(211, 166, 99, 0.16);
-  --aoc-good: #6cc28a;
-  --aoc-good-soft: rgba(108, 194, 138, 0.14);
-  --aoc-warn: #e09c52;
-  --aoc-warn-soft: rgba(224, 156, 82, 0.16);
-  --aoc-danger: #e06d66;
-  --aoc-danger-soft: rgba(224, 109, 102, 0.16);
-  --aoc-shadow: 0 14px 40px rgba(0, 0, 0, 0.56);
-  --aoc-backdrop: rgba(8, 7, 11, 0.66);
+  --aoc-backdrop: radial-gradient(circle at 50% 42%, rgba(28, 25, 38, 0.58), rgba(7, 6, 11, 0.80));
+  --aoc-shell-bg: rgba(18, 17, 24, 0.86);
+  --aoc-shell-fallback-bg: #15141c;
+  --aoc-panel-bg: rgba(26, 24, 35, 0.62);
+  --aoc-card-bg: rgba(34, 31, 46, 0.58);
+  --aoc-card-hover-bg: rgba(46, 42, 62, 0.78);
+  --aoc-popover-bg: rgba(21, 19, 29, 0.95);
+  --aoc-slot-bg: rgba(25, 23, 34, 0.70);
+  --aoc-tube-bg: rgba(11, 10, 17, 0.54);
+  --aoc-border: rgba(186, 174, 214, 0.15);
+  --aoc-border-strong: rgba(214, 184, 132, 0.36);
+  --aoc-rim-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+  --aoc-ink: #efe9dc;
+  --aoc-ink-secondary: #c1b8cc;
+  --aoc-ink-muted: #8b8298;
+  --aoc-accent: #d8ad6a;
+  --aoc-accent-contrast: #17130e;
+  --aoc-accent-soft: rgba(216, 173, 106, 0.17);
+  --aoc-accent-glow: 0 0 18px rgba(216, 173, 106, 0.24);
+  --aoc-good: #6ec490;
+  --aoc-good-soft: rgba(110, 196, 144, 0.16);
+  --aoc-warn: #e2a057;
+  --aoc-warn-soft: rgba(226, 160, 87, 0.16);
+  --aoc-danger: #e26e67;
+  --aoc-danger-soft: rgba(226, 110, 103, 0.18);
+  --aoc-shadow-shell: 0 22px 56px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.04);
+  --aoc-shadow-float: 0 12px 32px rgba(0, 0, 0, 0.56);
+}
+
+/* Optional secondary theme: Parchment Vellichor Glass */
+.aoc-theme-parchment {
+  --aoc-backdrop: radial-gradient(circle at 50% 42%, rgba(54, 42, 28, 0.36), rgba(22, 16, 10, 0.62));
+  --aoc-shell-bg: rgba(246, 239, 227, 0.90);
+  --aoc-shell-fallback-bg: #f4ece0;
+  --aoc-panel-bg: rgba(252, 248, 240, 0.72);
+  --aoc-card-bg: rgba(255, 252, 246, 0.78);
+  --aoc-card-hover-bg: rgba(255, 254, 250, 0.96);
+  --aoc-popover-bg: rgba(251, 246, 237, 0.97);
+  --aoc-slot-bg: rgba(244, 236, 222, 0.78);
+  --aoc-tube-bg: rgba(108, 89, 64, 0.13);
+  --aoc-border: rgba(122, 98, 68, 0.20);
+  --aoc-border-strong: rgba(138, 96, 50, 0.44);
+  --aoc-rim-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.68);
+  --aoc-ink: #281f16;
+  --aoc-ink-secondary: #564737;
+  --aoc-ink-muted: #7c6c5a;
+  --aoc-accent: #864f24;
+  --aoc-accent-contrast: #fffaf2;
+  --aoc-accent-soft: rgba(134, 79, 36, 0.13);
+  --aoc-accent-glow: 0 0 16px rgba(134, 79, 36, 0.18);
+  --aoc-good: #2d6b43;
+  --aoc-good-soft: rgba(45, 107, 67, 0.13);
+  --aoc-warn: #944d15;
+  --aoc-warn-soft: rgba(148, 77, 21, 0.14);
+  --aoc-danger: #992d25;
+  --aoc-danger-soft: rgba(153, 45, 37, 0.14);
+  --aoc-shadow-shell: 0 18px 46px rgba(36, 26, 16, 0.30);
+  --aoc-shadow-float: 0 10px 26px rgba(36, 26, 16, 0.22);
+}
+
+/* Keyframes for Central SVG Stage & Micro-Interactions */
+@keyframes aocSpinSlow {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+@keyframes aocSpinReverse {
+  from { transform: rotate(360deg); }
+  to   { transform: rotate(0deg); }
+}
+@keyframes aocAuraBreathe {
+  0%, 100% { opacity: 0.36; transform: scale(0.96); }
+  50%      { opacity: 0.68; transform: scale(1.04); }
+}
+@keyframes aocAuraPulseFast {
+  0%, 100% { opacity: 0.35; transform: scale(0.97); }
+  50%      { opacity: 0.78; transform: scale(1.05); }
+}
+@keyframes aocBubbleRise {
+  0%   { transform: translateY(10px) scale(0.75); opacity: 0; }
+  25%  { opacity: 0.88; }
+  100% { transform: translateY(-28px) scale(1.12); opacity: 0; }
+}
+@keyframes aocWispFloat {
+  0%   { transform: translateY(8px); opacity: 0; }
+  30%  { opacity: 0.78; }
+  100% { transform: translateY(-20px); opacity: 0; }
+}
+@keyframes aocSparkFly {
+  0%   { transform: translate(0, 0) scale(1); opacity: 0.95; }
+  100% { transform: translate(var(--aoc-dx, 18px), var(--aoc-dy, -22px)) scale(0.32); opacity: 0; }
+}
+@keyframes aocStitchFlow {
+  from { stroke-dashoffset: 48; }
+  to   { stroke-dashoffset: 0; }
+}
+@keyframes aocVesselTremor {
+  0%, 76%, 100% { transform: translate(0, 0); }
+  80% { transform: translate(-1.5px, 0.5px); }
+  84% { transform: translate(1.5px, -0.5px); }
+  88% { transform: translate(-1px, -1px); }
+  92% { transform: translate(1px, 0.5px); }
+}
+@keyframes aocDropPulse {
+  0%   { transform: scale(0.95); }
+  50%  { transform: scale(1.03); }
+  100% { transform: scale(1); }
+}
+@keyframes aocPopoverIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
 }
 
 .aoc-icon {
   display: inline-block;
   vertical-align: middle;
   flex-shrink: 0;
+}
+
+.aoc-tabular {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Floating Launcher (Top-Portal) */
@@ -3332,20 +3988,21 @@ const AOC_WORKBENCH_CSS = `
   padding: 0 14px;
   border-radius: 999px;
   border: 1px solid var(--aoc-border-strong);
-  background: var(--aoc-surface);
+  background: var(--aoc-shell-fallback-bg);
   color: var(--aoc-ink);
-  box-shadow: var(--aoc-shadow);
+  box-shadow: var(--aoc-shadow-float), var(--aoc-rim-highlight);
   cursor: pointer;
   user-select: none;
   touch-action: none;
   font-size: calc(13px * var(--aoc-font-scale, 1));
   font-weight: 600;
-  letter-spacing: 0.02em;
+  letter-spacing: 0.03em;
 }
 
 .aoc-launcher:hover {
   border-color: var(--aoc-accent);
   color: var(--aoc-accent);
+  box-shadow: var(--aoc-shadow-float), var(--aoc-accent-glow);
 }
 
 .aoc-launcher:focus-visible {
@@ -3381,111 +4038,233 @@ const AOC_WORKBENCH_CSS = `
 }
 
 .aoc-shell {
-  width: min(1180px, calc(100vw - 32px));
-  height: min(748px, calc(100vh - 32px));
+  position: relative;
+  width: min(1120px, calc(100vw - 32px));
+  height: min(720px, calc(100vh - 32px));
   max-width: 100%;
   max-height: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--aoc-bg);
+  background: var(--aoc-shell-fallback-bg);
   color: var(--aoc-ink);
   border: 1px solid var(--aoc-border-strong);
-  border-radius: 12px;
-  box-shadow: var(--aoc-shadow);
+  border-radius: 14px;
+  box-shadow: var(--aoc-shadow-shell), var(--aoc-rim-highlight);
   overflow: hidden;
 }
 
-/* Header & Sky Bar */
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .aoc-launcher {
+    background: var(--aoc-shell-bg);
+    -webkit-backdrop-filter: blur(14px) saturate(125%);
+    backdrop-filter: blur(14px) saturate(125%);
+  }
+  .aoc-shell {
+    background: var(--aoc-shell-bg);
+    -webkit-backdrop-filter: blur(16px) saturate(125%);
+    backdrop-filter: blur(16px) saturate(125%);
+  }
+  .aoc-popover,
+  .aoc-inspector-drawer {
+    background: var(--aoc-popover-bg);
+    -webkit-backdrop-filter: blur(18px) saturate(130%);
+    backdrop-filter: blur(18px) saturate(130%);
+  }
+}
+
+/* Layer 0: Ambient Aura (decorative only, never wraps text) */
+.aoc-ambient-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  overflow: hidden;
+}
+
+.aoc-ambient-orb {
+  position: absolute;
+  left: 50%;
+  top: 48%;
+  width: 380px;
+  height: 380px;
+  margin-left: -190px;
+  margin-top: -190px;
+  border-radius: 999px;
+  background: radial-gradient(circle, var(--aoc-vessel-glow) 0%, transparent 68%);
+  filter: blur(28px);
+  opacity: 0.55;
+  transition: background 480ms ease, opacity 480ms ease;
+}
+
+.aoc-header,
+.aoc-body,
+.aoc-footer {
+  position: relative;
+  z-index: 1;
+}
+
+/* Minimalist Top Bar (48px) */
 .aoc-header {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px 12px;
-  padding: 10px 16px;
-  background: var(--aoc-surface);
+  gap: 10px;
+  min-height: 48px;
+  padding: 6px 14px;
+  background: var(--aoc-panel-bg);
   border-bottom: 1px solid var(--aoc-border);
+  box-shadow: var(--aoc-rim-highlight);
   flex-shrink: 0;
 }
 
-.aoc-title-group {
+.aoc-header-left,
+.aoc-header-center,
+.aoc-header-right {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 8px;
+  gap: 6px;
   min-width: 0;
-  max-width: 100%;
 }
 
-.aoc-title {
-  margin: 0;
-  font-size: calc(15px * var(--aoc-font-scale, 1));
-  font-weight: 700;
-  letter-spacing: 0.03em;
+.aoc-header-center {
+  flex: 0 1 auto;
+}
+
+/* Graphical 4-Discipline Switcher */
+.aoc-disc-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border-radius: 10px;
+  border: 1px solid var(--aoc-border);
+  background: var(--aoc-card-bg);
+}
+
+.aoc-disc-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--aoc-ink-secondary);
+  font-family: inherit;
+  font-size: calc(12px * var(--aoc-font-scale, 1));
+  font-weight: 600;
+  cursor: pointer;
   white-space: nowrap;
+  transition: background 180ms ease, color 180ms ease, border-color 180ms ease;
 }
 
+.aoc-disc-btn:hover {
+  color: var(--aoc-ink);
+  background: var(--aoc-card-hover-bg);
+}
+
+.aoc-disc-btn.aoc-active {
+  background: var(--aoc-accent);
+  color: var(--aoc-accent-contrast);
+  border-color: var(--aoc-accent);
+  box-shadow: var(--aoc-accent-glow);
+}
+
+/* Compact Sky Capsule & Offline Preset Select */
 .aoc-sky-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 9px;
+  gap: 5px;
+  height: 30px;
+  padding: 0 10px;
   border-radius: 999px;
   border: 1px solid var(--aoc-border);
-  background: var(--aoc-surface-alt);
-  color: var(--aoc-ink-muted);
+  background: var(--aoc-card-bg);
+  color: var(--aoc-ink-secondary);
+  font-family: inherit;
   font-size: calc(11px * var(--aoc-font-scale, 1));
-  max-width: 100%;
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 240px;
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.aoc-sky-pill:hover {
+  border-color: var(--aoc-accent);
+  color: var(--aoc-ink);
+}
+
 .aoc-sky-pill.aoc-live {
-  border-color: var(--aoc-good);
+  border-color: rgba(110, 196, 144, 0.45);
   color: var(--aoc-good);
   background: var(--aoc-good-soft);
 }
 
 .aoc-sky-select {
   height: 28px;
-  max-width: 100%;
+  max-width: 158px;
   min-width: 0;
-  padding: 0 8px;
-  border-radius: 6px;
+  padding: 0 7px;
+  border-radius: 7px;
   border: 1px solid var(--aoc-border);
-  background: var(--aoc-surface-elev);
+  background: var(--aoc-card-bg);
   color: var(--aoc-ink);
-  font-size: calc(12px * var(--aoc-font-scale, 1));
+  font-size: calc(11px * var(--aoc-font-scale, 1));
   font-family: inherit;
 }
 
-.aoc-header-actions {
-  display: flex;
+.aoc-actor-pill {
+  display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--aoc-border);
+  background: var(--aoc-card-bg);
+  color: var(--aoc-ink-secondary);
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  white-space: nowrap;
 }
 
-/* Sub-toolbar: Disciplines + Actor Ref + Reveal Switch */
-.aoc-subbar {
-  display: flex;
-  flex-wrap: wrap;
+/* Reveal Toggle (Blackbox vs Open) */
+.aoc-reveal-switch {
+  display: inline-flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  padding: 8px 16px;
-  background: var(--aoc-surface-alt);
-  border-bottom: 1px solid var(--aoc-border);
-  flex-shrink: 0;
+  border: 1px solid var(--aoc-border-strong);
+  border-radius: 999px;
+  background: var(--aoc-card-bg);
+  padding: 2px;
+  gap: 2px;
 }
 
-.aoc-disc-tabs {
-  display: flex;
+.aoc-reveal-opt {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: var(--aoc-ink-muted);
+  font-family: inherit;
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
 }
 
+.aoc-reveal-opt.aoc-active {
+  background: var(--aoc-accent);
+  color: var(--aoc-accent-contrast);
+}
+
+/* Shared Buttons */
 .aoc-btn {
   display: inline-flex;
   align-items: center;
@@ -3493,25 +4272,33 @@ const AOC_WORKBENCH_CSS = `
   gap: 5px;
   min-height: 30px;
   padding: 4px 10px;
-  border-radius: 6px;
+  border-radius: 7px;
   border: 1px solid var(--aoc-border);
-  background: var(--aoc-surface);
+  background: var(--aoc-card-bg);
   color: var(--aoc-ink);
   font-family: inherit;
   font-size: calc(12px * var(--aoc-font-scale, 1));
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  transition: border-color 150ms ease, background 150ms ease, color 150ms ease;
 }
 
 .aoc-btn:hover:not(:disabled) {
   border-color: var(--aoc-accent);
+  background: var(--aoc-card-hover-bg);
   color: var(--aoc-accent);
 }
 
 .aoc-btn:disabled {
-  opacity: 0.48;
+  opacity: 0.42;
   cursor: not-allowed;
+}
+
+.aoc-btn-icon {
+  width: 30px;
+  height: 30px;
+  padding: 0;
 }
 
 .aoc-btn-active {
@@ -3521,6 +4308,7 @@ const AOC_WORKBENCH_CSS = `
 }
 
 .aoc-btn-active:hover:not(:disabled) {
+  background: var(--aoc-accent);
   color: var(--aoc-accent-contrast);
   filter: brightness(1.06);
 }
@@ -3530,18 +4318,19 @@ const AOC_WORKBENCH_CSS = `
   border-color: var(--aoc-accent);
   color: var(--aoc-accent-contrast);
   min-height: 34px;
-  padding: 6px 14px;
+  padding: 5px 15px;
   font-size: calc(13px * var(--aoc-font-scale, 1));
+  box-shadow: var(--aoc-accent-glow);
 }
 
 .aoc-btn-primary:hover:not(:disabled) {
+  background: var(--aoc-accent);
   color: var(--aoc-accent-contrast);
-  filter: brightness(1.06);
+  filter: brightness(1.08);
 }
 
 .aoc-btn-ghost {
   background: transparent;
-  border-color: var(--aoc-border);
 }
 
 .aoc-btn-sm {
@@ -3550,52 +4339,62 @@ const AOC_WORKBENCH_CSS = `
   font-size: calc(11px * var(--aoc-font-scale, 1));
 }
 
-.aoc-reveal-switch {
-  display: inline-flex;
-  align-items: center;
-  border: 1px solid var(--aoc-border-strong);
-  border-radius: 999px;
-  background: var(--aoc-surface);
-  padding: 2px;
-  gap: 2px;
+.aoc-muted {
+  color: var(--aoc-ink-muted);
+  font-size: calc(11px * var(--aoc-font-scale, 1));
 }
 
-.aoc-reveal-opt {
+.aoc-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 3px 9px;
-  border-radius: 999px;
-  border: none;
-  background: transparent;
-  color: var(--aoc-ink-muted);
-  font-family: inherit;
-  font-size: calc(11px * var(--aoc-font-scale, 1));
+  gap: 3px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  font-size: 10px;
   font-weight: 600;
-  cursor: pointer;
+  line-height: 1.35;
+  border: 1px solid var(--aoc-border);
+  background: var(--aoc-card-bg);
+  color: var(--aoc-ink-secondary);
+  white-space: nowrap;
 }
 
-.aoc-reveal-opt.aoc-active {
-  background: var(--aoc-accent);
-  color: var(--aoc-accent-contrast);
+.aoc-badge-accent {
+  border-color: var(--aoc-border-strong);
+  color: var(--aoc-accent);
+  background: var(--aoc-accent-soft);
 }
 
-.aoc-actor-ref {
-  font-size: calc(11px * var(--aoc-font-scale, 1));
-  color: var(--aoc-ink-muted);
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+.aoc-badge-good {
+  border-color: rgba(110, 196, 144, 0.45);
+  color: var(--aoc-good);
+  background: var(--aoc-good-soft);
 }
 
-/* Main 3-column Body (Desktop) */
+.aoc-badge-warn {
+  border-color: rgba(226, 160, 87, 0.45);
+  color: var(--aoc-warn);
+  background: var(--aoc-warn-soft);
+}
+
+.aoc-badge-danger {
+  border-color: rgba(226, 110, 103, 0.48);
+  color: var(--aoc-danger);
+  background: var(--aoc-danger-soft);
+}
+
+/* Main Desktop 3-Zone Workspace: Collapsible Inventory | Central Stage | Vertical TriPrima Rail */
 .aoc-body {
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: 296px minmax(0, 1fr) 338px;
+  grid-template-columns: 236px minmax(0, 1fr) 172px;
   overflow: hidden;
+  transition: grid-template-columns 220ms ease;
+}
+
+.aoc-body.aoc-inv-collapsed {
+  grid-template-columns: 42px minmax(0, 1fr) 172px;
 }
 
 .aoc-col {
@@ -3606,32 +4405,42 @@ const AOC_WORKBENCH_CSS = `
   overflow: hidden;
 }
 
+/* Left Column: Collapsible Compact Inventory Grid */
 .aoc-col-inventory {
   border-right: 1px solid var(--aoc-border);
-  background: var(--aoc-surface);
+  background: var(--aoc-panel-bg);
 }
 
-.aoc-col-center {
-  overflow-y: auto;
-  padding: 12px 14px;
-  gap: 12px;
-}
-
-.aoc-col-preview {
-  border-left: 1px solid var(--aoc-border);
-  background: var(--aoc-surface);
-  overflow-y: auto;
-  padding: 12px 14px;
+.aoc-inv-collapsed-rail {
+  display: none;
+  flex-direction: column;
+  align-items: center;
+  padding: 10px 4px;
   gap: 10px;
+  height: 100%;
 }
 
-/* Inventory Drawer */
+.aoc-body.aoc-inv-collapsed .aoc-inv-expanded {
+  display: none;
+}
+
+.aoc-body.aoc-inv-collapsed .aoc-inv-collapsed-rail {
+  display: flex;
+}
+
+.aoc-inv-expanded {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  height: 100%;
+}
+
 .aoc-inv-head {
-  padding: 10px 12px 8px;
+  padding: 8px 9px 7px;
   border-bottom: 1px solid var(--aoc-border);
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  gap: 6px;
   flex-shrink: 0;
 }
 
@@ -3639,7 +4448,7 @@ const AOC_WORKBENCH_CSS = `
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
 }
 
 .aoc-section-label {
@@ -3649,29 +4458,55 @@ const AOC_WORKBENCH_CSS = `
   display: inline-flex;
   align-items: center;
   gap: 5px;
-}
-
-.aoc-muted {
-  color: var(--aoc-ink-muted);
-  font-size: calc(11px * var(--aoc-font-scale, 1));
+  min-width: 0;
 }
 
 .aoc-input {
   width: 100%;
   min-width: 0;
-  height: 30px;
-  padding: 4px 9px;
-  border-radius: 6px;
+  height: 29px;
+  padding: 3px 8px;
+  border-radius: 7px;
   border: 1px solid var(--aoc-border);
-  background: var(--aoc-surface-elev);
+  background: var(--aoc-card-bg);
   color: var(--aoc-ink);
   font-family: inherit;
   font-size: calc(12px * var(--aoc-font-scale, 1));
 }
 
 .aoc-input:focus {
-  outline: 1px solid var(--aoc-accent);
+  outline: none;
   border-color: var(--aoc-accent);
+  box-shadow: 0 0 0 2px var(--aoc-accent-soft);
+}
+
+.aoc-scope-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 7px;
+  border: 1px solid var(--aoc-border);
+  background: var(--aoc-tube-bg);
+}
+
+.aoc-scope-btn {
+  height: 23px;
+  padding: 0 5px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--aoc-ink-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.aoc-scope-btn.aoc-active {
+  background: var(--aoc-accent-soft);
+  color: var(--aoc-accent);
 }
 
 .aoc-filter-row {
@@ -3680,151 +4515,528 @@ const AOC_WORKBENCH_CSS = `
   flex-wrap: wrap;
 }
 
-.aoc-inv-list {
+.aoc-inv-grid {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
-  padding: 8px 10px;
-  display: flex;
-  flex-direction: column;
+  padding: 8px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: max-content;
   gap: 7px;
 }
 
+/* Compact Square Material Tile */
 .aoc-inv-card {
-  padding: 8px 9px;
-  border-radius: 8px;
+  position: relative;
+  padding: 7px 6px 5px;
+  border-radius: 9px;
   border: 1px solid var(--aoc-border);
-  background: var(--aoc-surface-elev);
+  background: var(--aoc-card-bg);
+  box-shadow: var(--aoc-rim-highlight);
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: border-color 160ms ease, background 160ms ease;
 }
 
-.aoc-inv-card-top {
+.aoc-inv-card:hover {
+  border-color: var(--aoc-border-strong);
+  background: var(--aoc-card-hover-bg);
+}
+
+.aoc-inv-top-meta {
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 3px;
+  min-height: 15px;
+}
+
+.aoc-inv-qty {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--aoc-ink-secondary);
+  padding: 0 4px;
+  border-radius: 4px;
+  background: var(--aoc-tube-bg);
+  font-variant-numeric: tabular-nums;
+}
+
+.aoc-inv-wild-tag {
+  font-size: 10px;
+  line-height: 1.1;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: var(--aoc-accent);
+  background: var(--aoc-accent-soft);
+  font-weight: 600;
+}
+
+.aoc-inv-plain-tag {
+  font-size: 10px;
+  line-height: 1.1;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: var(--aoc-ink-muted);
+  background: var(--aoc-tube-bg);
+  font-weight: 600;
+}
+
+/* Dual-layer Zero-Broken-Image Thumbnail */
+.aoc-thumb {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 9px;
+  border: 1px solid var(--aoc-border);
+  background: var(--aoc-tube-bg);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.aoc-thumb-sm {
+  width: 34px;
+  height: 34px;
+  border-radius: 7px;
+}
+
+.aoc-thumb[data-aoc-prima="sulfur"] {
+  border-color: rgba(217, 122, 70, 0.45);
+  background: radial-gradient(circle, var(--aoc-prima-s-glow), rgba(20, 14, 12, 0.35));
+  color: var(--aoc-prima-s);
+}
+.aoc-thumb[data-aoc-prima="mercury"] {
+  border-color: rgba(110, 181, 192, 0.45);
+  background: radial-gradient(circle, var(--aoc-prima-m-glow), rgba(12, 19, 22, 0.35));
+  color: var(--aoc-prima-m);
+}
+.aoc-thumb[data-aoc-prima="salt"] {
+  border-color: rgba(165, 153, 196, 0.45);
+  background: radial-gradient(circle, var(--aoc-prima-l-glow), rgba(18, 16, 26, 0.35));
+  color: var(--aoc-prima-l);
+}
+.aoc-thumb[data-aoc-prima="plain"] {
+  border-color: rgba(142, 136, 127, 0.35);
+  background: radial-gradient(circle, var(--aoc-prima-p-glow), rgba(20, 19, 18, 0.30));
+  color: var(--aoc-prima-p);
+}
+
+.aoc-thumb-emblem {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1;
+}
+
+.aoc-thumb-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 2;
+  opacity: 0;
+  transition: opacity 220ms ease;
+}
+
+.aoc-thumb-img.aoc-img-ready {
+  opacity: 1;
+}
+
+.aoc-thumb-img.aoc-img-broken {
+  display: none !important;
 }
 
 .aoc-inv-name {
+  width: 100%;
+  text-align: center;
+  font-size: calc(11.5px * var(--aoc-font-scale, 1));
   font-weight: 700;
-  font-size: calc(13px * var(--aoc-font-scale, 1));
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-width: 0;
+  color: var(--aoc-ink);
+  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
-.aoc-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  padding: 1px 6px;
+/* Always-clickable Micro Action Bar on Material Tile (never display:none) */
+.aoc-tile-actions {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 2px;
+  opacity: 0.78;
+  transition: opacity 150ms ease;
+}
+
+.aoc-inv-card:hover .aoc-tile-actions,
+.aoc-inv-card:focus-within .aoc-tile-actions {
+  opacity: 1;
+}
+
+.aoc-micro-btn {
+  height: 19px;
+  padding: 0;
   border-radius: 4px;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1.3;
   border: 1px solid var(--aoc-border);
-  background: var(--aoc-surface-alt);
-  color: var(--aoc-ink-muted);
-  white-space: nowrap;
+  background: var(--aoc-tube-bg);
+  color: var(--aoc-ink-secondary);
+  font-family: inherit;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  line-height: 1;
 }
 
-.aoc-badge-accent {
+.aoc-micro-btn:hover {
   border-color: var(--aoc-accent);
   color: var(--aoc-accent);
   background: var(--aoc-accent-soft);
 }
 
-.aoc-badge-good {
-  border-color: var(--aoc-good);
-  color: var(--aoc-good);
-  background: var(--aoc-good-soft);
+/* Center Stage Column */
+.aoc-col-center {
+  position: relative;
+  padding: 10px 14px 8px;
+  gap: 10px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  justify-content: space-between;
 }
 
-.aoc-badge-warn {
-  border-color: var(--aoc-warn);
-  color: var(--aoc-warn);
-  background: var(--aoc-warn-soft);
-}
-
-.aoc-badge-danger {
-  border-color: var(--aoc-danger);
-  color: var(--aoc-danger);
-  background: var(--aoc-danger-soft);
-}
-
-.aoc-inv-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-/* Cards inside Center & Preview */
-.aoc-card {
+/* 4-Stage Craft Progress Stepper */
+.aoc-stepper {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 10px;
   border: 1px solid var(--aoc-border);
-  border-radius: 9px;
-  background: var(--aoc-surface);
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
+  background: var(--aoc-panel-bg);
+  box-shadow: var(--aoc-rim-highlight);
+  flex-shrink: 0;
 }
 
-.aoc-card-head {
+.aoc-step-btn {
+  position: relative;
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 7px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--aoc-ink-muted);
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+  transition: background 160ms ease, border-color 160ms ease, color 160ms ease;
 }
 
-.aoc-form-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.8fr) minmax(0, 0.7fr);
-  gap: 8px;
-  align-items: end;
+.aoc-step-btn:hover {
+  background: var(--aoc-card-bg);
+  color: var(--aoc-ink);
 }
 
-.aoc-field {
+.aoc-step-node {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid var(--aoc-border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.aoc-step-text {
   display: flex;
   flex-direction: column;
-  gap: 3px;
   min-width: 0;
 }
 
-.aoc-field label {
-  font-size: calc(11px * var(--aoc-font-scale, 1));
+.aoc-step-title {
+  font-size: calc(12px * var(--aoc-font-scale, 1));
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.aoc-step-sub {
+  font-size: 10px;
   color: var(--aoc-ink-muted);
-  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-/* 4-Slot Reaction Vessel */
-.aoc-slots-grid {
+.aoc-step-btn.aoc-step-done {
+  color: var(--aoc-ink);
+}
+
+.aoc-step-btn.aoc-step-done .aoc-step-node {
+  background: var(--aoc-accent-soft);
+  border-color: var(--aoc-accent);
+  color: var(--aoc-accent);
+}
+
+.aoc-step-btn.aoc-step-skipped .aoc-step-node {
+  border-style: dashed;
+  color: var(--aoc-ink-secondary);
+}
+
+.aoc-step-btn.aoc-step-active {
+  background: var(--aoc-accent-soft);
+  border-color: var(--aoc-border-strong);
+  color: var(--aoc-ink);
+}
+
+.aoc-step-btn.aoc-step-active .aoc-step-node {
+  background: var(--aoc-accent);
+  border-color: var(--aoc-accent);
+  color: var(--aoc-accent-contrast);
+}
+
+/* Central Interactive Arena: Left Slots | Center Animated Vessel | Right Slots */
+.aoc-arena {
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  grid-template-columns: minmax(0, 1fr) 224px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
 }
 
+.aoc-slot-col {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.aoc-stage-center {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.aoc-stage-wrap {
+  position: relative;
+  width: 220px;
+  height: 220px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.aoc-stage-wrap.aoc-stage-drop-pulse {
+  animation: aocDropPulse 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.aoc-stage-aura {
+  position: absolute;
+  inset: 14px;
+  border-radius: 999px;
+  background: radial-gradient(circle, var(--aoc-vessel-glow) 0%, transparent 72%);
+  filter: blur(18px);
+  pointer-events: none;
+  z-index: 0;
+  animation: aocAuraBreathe 3.8s ease-in-out infinite;
+}
+
+.aoc-stage-svg {
+  position: relative;
+  z-index: 1;
+  width: 220px;
+  height: 220px;
+  color: var(--aoc-ink);
+  overflow: visible;
+}
+
+.aoc-stage-svg .aoc-svg-ring,
+.aoc-stage-svg .aoc-svg-ring-inner,
+.aoc-stage-svg .aoc-svg-vessel {
+  transform-origin: 120px 120px;
+}
+
+.aoc-stage-svg .aoc-tether {
+  stroke: var(--aoc-border-strong);
+  stroke-width: 1;
+  stroke-dasharray: 4 5;
+  opacity: 0.24;
+  transition: opacity 280ms ease, stroke 280ms ease;
+}
+
+.aoc-stage-svg .aoc-tether.aoc-tether-active {
+  stroke: var(--aoc-vessel-hue);
+  stroke-width: 1.5;
+  stroke-dasharray: none;
+  opacity: 0.72;
+}
+
+/* Five Stage Animation States */
+.aoc-stage-svg[data-aoc-stage-state="idle"] .aoc-svg-ring {
+  opacity: 0.35;
+}
+.aoc-stage-svg[data-aoc-stage-state="idle"] .aoc-svg-particles {
+  opacity: 0;
+}
+
+.aoc-stage-svg[data-aoc-stage-state="charging"] .aoc-svg-ring {
+  animation: aocSpinSlow 42s linear infinite;
+}
+.aoc-stage-svg[data-aoc-stage-state="charging"] .aoc-p-bubble {
+  animation: aocBubbleRise 3.2s ease-out infinite;
+}
+.aoc-stage-svg[data-aoc-stage-state="charging"] .aoc-p-wisp {
+  animation: aocWispFloat 3.4s ease-out infinite;
+}
+.aoc-stage-svg[data-aoc-stage-state="charging"] .aoc-p-spark {
+  animation: aocSparkFly 2.4s ease-out infinite;
+}
+.aoc-stage-svg[data-aoc-stage-state="charging"] .aoc-p-stitch {
+  animation: aocStitchFlow 3.2s linear infinite;
+}
+
+.aoc-stage-svg[data-aoc-stage-state="harmonic"] .aoc-svg-ring {
+  animation: aocSpinSlow 30s linear infinite;
+}
+.aoc-stage-svg[data-aoc-stage-state="harmonic"] .aoc-svg-ring-inner {
+  animation: aocSpinReverse 24s linear infinite;
+}
+.aoc-stage-svg[data-aoc-stage-state="harmonic"] .aoc-p-bubble {
+  animation: aocBubbleRise 2.2s ease-out infinite;
+}
+.aoc-stage-svg[data-aoc-stage-state="harmonic"] .aoc-p-wisp {
+  animation: aocWispFloat 2.4s ease-out infinite;
+}
+.aoc-stage-svg[data-aoc-stage-state="harmonic"] .aoc-p-spark {
+  animation: aocSparkFly 1.7s ease-out infinite;
+}
+.aoc-stage-svg[data-aoc-stage-state="harmonic"] .aoc-p-stitch {
+  animation: aocStitchFlow 2.0s linear infinite;
+}
+
+.aoc-stage-svg[data-aoc-stage-state="clash"] .aoc-svg-vessel {
+  animation: aocVesselTremor 1.5s linear infinite;
+}
+.aoc-stage-svg[data-aoc-stage-state="clash"] .aoc-svg-ring {
+  animation: aocSpinSlow 16s linear infinite;
+}
+.aoc-stage-svg[data-aoc-stage-state="clash"] .aoc-p-bubble {
+  animation: aocBubbleRise 1.2s ease-out infinite;
+}
+.aoc-stage-svg[data-aoc-stage-state="clash"] .aoc-p-wisp {
+  animation: aocWispFloat 1.3s ease-out infinite;
+}
+.aoc-stage-svg[data-aoc-stage-state="clash"] .aoc-p-spark {
+  animation: aocSparkFly 1.0s ease-out infinite;
+}
+.aoc-stage-svg[data-aoc-stage-state="clash"] .aoc-p-stitch {
+  animation: aocStitchFlow 1.2s linear infinite;
+}
+.aoc-stage-wrap[data-aoc-stage-state="clash"] .aoc-stage-aura {
+  animation: aocAuraPulseFast 1.2s ease-in-out infinite;
+}
+
+.aoc-stage-svg[data-aoc-stage-state="inverted"] .aoc-svg-ring {
+  animation: aocSpinReverse 26s linear infinite;
+}
+.aoc-stage-svg[data-aoc-stage-state="inverted"] .aoc-svg-ring-inner {
+  animation: aocSpinSlow 20s linear infinite;
+}
+.aoc-stage-svg[data-aoc-stage-state="inverted"] .aoc-p-bubble {
+  animation: aocBubbleRise 2.6s ease-in infinite reverse;
+}
+.aoc-stage-svg[data-aoc-stage-state="inverted"] .aoc-p-wisp {
+  animation: aocWispFloat 2.8s ease-in infinite reverse;
+}
+.aoc-stage-svg[data-aoc-stage-state="inverted"] .aoc-p-spark {
+  animation: aocSparkFly 2.0s ease-in infinite reverse;
+}
+.aoc-stage-svg[data-aoc-stage-state="inverted"] .aoc-p-stitch {
+  animation: aocStitchFlow 2.4s linear infinite reverse;
+}
+
+/* Particle stagger delays & vectors */
+.aoc-p-d1 { animation-delay: 0s !important; }
+.aoc-p-d2 { animation-delay: -0.6s !important; }
+.aoc-p-d3 { animation-delay: -1.2s !important; }
+.aoc-p-d4 { animation-delay: -1.8s !important; }
+.aoc-p-d5 { animation-delay: -2.4s !important; }
+.aoc-p-s1 { --aoc-dx: 22px; --aoc-dy: -24px; animation-delay: 0s !important; }
+.aoc-p-s2 { --aoc-dx: -24px; --aoc-dy: -20px; animation-delay: -0.35s !important; }
+.aoc-p-s3 { --aoc-dx: 26px; --aoc-dy: -16px; animation-delay: -0.7s !important; }
+.aoc-p-s4 { --aoc-dx: -16px; --aoc-dy: -28px; animation-delay: -1.05s !important; }
+.aoc-p-s5 { --aoc-dx: 14px; --aoc-dy: -30px; animation-delay: -1.4s !important; }
+.aoc-p-s6 { --aoc-dx: -28px; --aoc-dy: -14px; animation-delay: -1.75s !important; }
+
+.aoc-stage-caption {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--aoc-border);
+  background: var(--aoc-card-bg);
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  color: var(--aoc-ink-secondary);
+}
+
+.aoc-vessel-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--aoc-vessel-hue);
+  box-shadow: 0 0 8px var(--aoc-vessel-hue);
+  flex-shrink: 0;
+}
+
+/* Satellite Crystal Slots */
 .aoc-slot {
+  position: relative;
   border: 1px dashed var(--aoc-border-strong);
-  border-radius: 8px;
-  background: var(--aoc-surface-elev);
-  padding: 8px 10px;
-  min-height: 86px;
+  border-radius: 10px;
+  background: var(--aoc-slot-bg);
+  box-shadow: var(--aoc-rim-highlight);
+  padding: 8px 9px;
+  min-height: 82px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  gap: 6px;
+  gap: 5px;
+  cursor: pointer;
+  transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease;
+}
+
+.aoc-slot:hover,
+.aoc-slot.aoc-slot-dragover {
+  border-color: var(--aoc-accent);
+  background: var(--aoc-card-hover-bg);
+}
+
+.aoc-slot.aoc-slot-target {
+  border-style: solid;
+  border-color: var(--aoc-accent);
+  box-shadow: 0 0 0 2px var(--aoc-accent-soft), var(--aoc-accent-glow);
 }
 
 .aoc-slot.aoc-slot-filled {
   border-style: solid;
-  border-color: var(--aoc-accent);
+  border-color: var(--aoc-border-strong);
 }
 
 .aoc-slot-head {
@@ -3837,75 +5049,262 @@ const AOC_WORKBENCH_CSS = `
 .aoc-slot-title {
   font-size: calc(11px * var(--aoc-font-scale, 1));
   font-weight: 700;
-  color: var(--aoc-ink-muted);
+  color: var(--aoc-ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .aoc-slot-empty {
+  display: flex;
+  align-items: center;
+  gap: 5px;
   color: var(--aoc-ink-muted);
   font-size: calc(11px * var(--aoc-font-scale, 1));
-  cursor: pointer;
+  padding: 6px 0 2px;
+}
+
+.aoc-slot-filled-body {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.aoc-slot-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 auto;
 }
 
 .aoc-slot-item-name {
   font-weight: 700;
-  font-size: calc(13px * var(--aoc-font-scale, 1));
+  font-size: calc(12.5px * var(--aoc-font-scale, 1));
+  color: var(--aoc-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aoc-slot-sub {
   display: flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   flex-wrap: wrap;
 }
 
-/* Alerts */
-.aoc-alert {
+/* Compact Target Bar under Arena */
+.aoc-target-bar {
   display: flex;
-  align-items: flex-start;
-  gap: 7px;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
   padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--aoc-border);
+  background: var(--aoc-panel-bg);
+  flex-shrink: 0;
+}
+
+.aoc-tier-pill {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 7px;
+  border: 1px solid var(--aoc-border);
+  background: var(--aoc-tube-bg);
+}
+
+.aoc-tier-pill button {
+  height: 24px;
+  padding: 0 8px;
+  border: none;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--aoc-ink-muted);
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.aoc-tier-pill button.aoc-active {
+  background: var(--aoc-accent);
+  color: var(--aoc-accent-contrast);
+}
+
+.aoc-target-name-wrap {
+  flex: 1 1 140px;
+  min-width: 110px;
+}
+
+.aoc-target-quality-wrap {
+  width: 112px;
+}
+
+.aoc-target-qty-wrap {
+  width: 58px;
+}
+
+.aoc-blueprint-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  color: var(--aoc-ink-secondary);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.aoc-warnings-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.aoc-alert {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
   border-radius: 7px;
   font-size: calc(11px * var(--aoc-font-scale, 1));
-  line-height: 1.45;
-  border: 1px solid var(--aoc-warn);
+  border: 1px solid rgba(226, 160, 87, 0.45);
   background: var(--aoc-warn-soft);
   color: var(--aoc-warn);
 }
 
 .aoc-alert-danger {
-  border-color: var(--aoc-danger);
+  border-color: rgba(226, 110, 103, 0.48);
   background: var(--aoc-danger-soft);
   color: var(--aoc-danger);
 }
 
-/* Blackbox & Open Preview Panel */
-.aoc-vessel-meter {
-  border: 1px solid var(--aoc-border);
-  border-radius: 8px;
-  background: var(--aoc-surface-elev);
-  padding: 10px;
+/* Right Column: Vertical TriPrima Glass Liquid Tubes */
+.aoc-col-preview {
+  border-left: 1px solid var(--aoc-border);
+  background: var(--aoc-panel-bg);
+  padding: 10px 10px 8px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-}
-
-.aoc-vessel-swatch-row {
-  display: flex;
-  align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 10px;
+  overflow-y: auto;
 }
 
-.aoc-vessel-dot {
-  width: 14px;
-  height: 14px;
+.aoc-preview-head {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+
+.aoc-preview-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--aoc-ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.aoc-gauges-rail {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  align-items: end;
+  padding: 4px 2px;
+}
+
+.aoc-gauge-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+
+.aoc-gauge-val {
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--aoc-ink-secondary);
+  min-height: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.aoc-gauge-tube {
+  position: relative;
+  width: 24px;
+  height: 158px;
   border-radius: 999px;
   border: 1px solid var(--aoc-border-strong);
-  flex-shrink: 0;
+  background: var(--aoc-tube-bg);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.42), var(--aoc-rim-highlight);
+  overflow: hidden;
+}
+
+.aoc-gauge-liquid {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: 2px;
+  border-radius: 999px;
+  transition: height 360ms cubic-bezier(0.22, 1, 0.36, 1), filter 320ms ease;
+}
+
+.aoc-gauge-liquid.aoc-liq-s {
+  background: linear-gradient(180deg, #efb086 0%, var(--aoc-prima-s) 45%, #8f3f1c 100%);
+  box-shadow: 0 0 12px var(--aoc-prima-s-glow);
+}
+.aoc-gauge-liquid.aoc-liq-m {
+  background: linear-gradient(180deg, #a6dde6 0%, var(--aoc-prima-m) 45%, #376e78 100%);
+  box-shadow: 0 0 12px var(--aoc-prima-m-glow);
+}
+.aoc-gauge-liquid.aoc-liq-l {
+  background: linear-gradient(180deg, #cdc3e6 0%, var(--aoc-prima-l) 45%, #5c507a 100%);
+  box-shadow: 0 0 12px var(--aoc-prima-l-glow);
+}
+
+[data-aoc-preview-mode="blackbox"] .aoc-gauge-liquid {
+  filter: blur(1.4px);
+  opacity: 0.84;
+}
+
+.aoc-gauge-golden-band {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 25%;
+  height: 25%;
+  border-top: 1px dashed var(--aoc-good);
+  border-bottom: 1px dashed var(--aoc-good);
+  background: rgba(110, 196, 144, 0.16);
+  pointer-events: none;
+}
+
+.aoc-gauge-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--aoc-ink-secondary);
+  white-space: nowrap;
+}
+
+.aoc-thermo-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
 }
 
 .aoc-thermo-bar {
   width: 100%;
-  height: 8px;
+  height: 6px;
   border-radius: 999px;
-  background: var(--aoc-surface-alt);
+  background: var(--aoc-tube-bg);
   border: 1px solid var(--aoc-border);
   overflow: hidden;
 }
@@ -3913,66 +5312,113 @@ const AOC_WORKBENCH_CSS = `
 .aoc-thermo-fill {
   height: 100%;
   border-radius: 999px;
-  background: var(--aoc-accent);
+  background: var(--aoc-vessel-hue);
+  transition: width 320ms ease;
 }
 
 .aoc-fragment-list {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  justify-content: center;
+  gap: 4px;
 }
 
 .aoc-fragment {
-  padding: 3px 9px;
+  padding: 2px 7px;
   border-radius: 999px;
   border: 1px solid var(--aoc-border-strong);
-  background: var(--aoc-surface-alt);
-  font-size: calc(11px * var(--aoc-font-scale, 1));
+  background: var(--aoc-card-bg);
+  font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.06em;
+  color: var(--aoc-ink-secondary);
 }
 
-.aoc-triprima-row {
+.aoc-open-bonus-card {
+  padding: 7px 6px;
+  border-radius: 9px;
+  border: 1px solid var(--aoc-border-strong);
+  background: var(--aoc-accent-soft);
+  text-align: center;
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 2px;
 }
 
-.aoc-triprima-item {
-  display: grid;
-  grid-template-columns: 58px minmax(0, 1fr) 74px;
-  align-items: center;
-  gap: 6px;
-  font-size: calc(11px * var(--aoc-font-scale, 1));
-}
-
-.aoc-bar-track {
-  height: 7px;
-  border-radius: 999px;
-  background: var(--aoc-surface-alt);
-  overflow: hidden;
-}
-
-.aoc-bar-fill {
-  height: 100%;
-  background: var(--aoc-accent);
-}
-
-.aoc-dc-banner {
-  padding: 9px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--aoc-accent);
-  background: var(--aoc-accent-soft);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.aoc-dc-big {
-  font-size: calc(16px * var(--aoc-font-scale, 1));
+.aoc-bonus-big {
+  font-size: calc(14px * var(--aoc-font-scale, 1));
   font-weight: 700;
   color: var(--aoc-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.aoc-bonus-sub {
+  font-size: 10px;
+  color: var(--aoc-ink-secondary);
+  line-height: 1.3;
+}
+
+/* Floating Popover Cards (Sky Detail & Preprocess Workshop) */
+.aoc-popover {
+  position: absolute;
+  z-index: 20;
+  border-radius: 12px;
+  border: 1px solid var(--aoc-border-strong);
+  background: var(--aoc-shell-fallback-bg);
+  box-shadow: var(--aoc-shadow-float), var(--aoc-rim-highlight);
+  padding: 12px 14px;
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  animation: aocPopoverIn 180ms ease;
+}
+
+.aoc-popover.aoc-visible {
+  display: flex;
+}
+
+.aoc-sky-popover {
+  top: 54px;
+  left: 250px;
+  width: min(360px, calc(100% - 24px));
+}
+
+.aoc-prep-popover {
+  top: 56px;
+  left: 14px;
+  right: 14px;
+  max-width: 520px;
+  margin: 0 auto;
+}
+
+/* Bottom Slide-Over Inspector Drawer (Operators + Full Riddle + Action Preview) */
+.aoc-inspector-drawer {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: 54px;
+  z-index: 18;
+  max-height: 54%;
+  border-radius: 12px;
+  border: 1px solid var(--aoc-border-strong);
+  background: var(--aoc-shell-fallback-bg);
+  box-shadow: var(--aoc-shadow-float), var(--aoc-rim-highlight);
+  padding: 12px 14px;
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  animation: aocPopoverIn 180ms ease;
+}
+
+.aoc-inspector-drawer.aoc-visible {
+  display: flex;
+}
+
+.aoc-inspector-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+  gap: 10px;
 }
 
 .aoc-op-list {
@@ -3983,9 +5429,9 @@ const AOC_WORKBENCH_CSS = `
 
 .aoc-op-item {
   padding: 6px 8px;
-  border-radius: 6px;
+  border-radius: 7px;
   border: 1px solid var(--aoc-border);
-  background: var(--aoc-surface-elev);
+  background: var(--aoc-card-bg);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -4001,12 +5447,12 @@ const AOC_WORKBENCH_CSS = `
 }
 
 .aoc-riddle-box {
-  padding: 9px 10px;
+  padding: 8px 10px;
   border-radius: 7px;
   border-left: 3px solid var(--aoc-accent);
-  background: var(--aoc-surface-elev);
+  background: var(--aoc-card-bg);
   font-size: calc(12px * var(--aoc-font-scale, 1));
-  line-height: 1.55;
+  line-height: 1.5;
 }
 
 .aoc-pre-preview {
@@ -4014,24 +5460,25 @@ const AOC_WORKBENCH_CSS = `
   padding: 8px 9px;
   border-radius: 7px;
   border: 1px solid var(--aoc-border);
-  background: var(--aoc-surface-alt);
+  background: var(--aoc-tube-bg);
+  color: var(--aoc-ink-secondary);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: calc(11px * var(--aoc-font-scale, 1));
-  line-height: 1.48;
+  line-height: 1.46;
   white-space: pre-wrap;
   word-break: break-word;
-  max-height: 180px;
+  max-height: 170px;
   overflow-y: auto;
 }
 
-/* Footer Action Bar & Non-empty Confirm Strip */
+/* Footer Whisper Bar + Primary Action + Overwrite Confirm */
 .aoc-footer {
   border-top: 1px solid var(--aoc-border);
-  background: var(--aoc-surface);
-  padding: 9px 14px;
+  background: var(--aoc-panel-bg);
+  padding: 7px 14px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
   flex-shrink: 0;
 }
 
@@ -4040,20 +5487,35 @@ const AOC_WORKBENCH_CSS = `
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  flex-wrap: wrap;
+}
+
+.aoc-whisper-strip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.aoc-whisper-text {
+  font-size: calc(12px * var(--aoc-font-scale, 1));
+  color: var(--aoc-ink-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .aoc-footer-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 7px;
+  flex-shrink: 0;
 }
 
 .aoc-confirm-strip {
   padding: 8px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--aoc-warn);
+  border-radius: 9px;
+  border: 1px solid rgba(226, 160, 87, 0.55);
   background: var(--aoc-warn-soft);
   display: flex;
   flex-wrap: wrap;
@@ -4080,7 +5542,15 @@ const AOC_WORKBENCH_CSS = `
   display: none;
 }
 
-/* Mobile Narrow Viewport (<= 959px, tested at 390x844) */
+@media (prefers-reduced-motion: reduce) {
+  .aoc-stage-aura,
+  .aoc-stage-svg *,
+  .aoc-stage-wrap {
+    animation: none !important;
+  }
+}
+
+/* Mobile Narrow Viewport (<= 959px, verified at 390x844) */
 @media (max-width: 959px) {
   .aoc-overlay {
     padding: 0;
@@ -4097,70 +5567,200 @@ const AOC_WORKBENCH_CSS = `
   }
 
   .aoc-header {
-    padding: 8px 10px;
-    gap: 6px;
+    padding: 6px 8px;
+    gap: 5px;
+    flex-wrap: wrap;
   }
 
-  .aoc-subbar {
-    padding: 6px 10px;
-    gap: 6px;
+  .aoc-disc-btn {
+    height: 30px;
+    padding: 0 7px;
   }
 
-  .aoc-body {
-    display: block;
-    overflow-y: auto;
-    overflow-x: hidden;
-    position: relative;
-  }
-
-  .aoc-col-center,
-  .aoc-col-preview {
-    overflow: visible;
-    border-left: none;
-    padding: 10px;
-  }
-
-  .aoc-col-preview {
-    border-top: 1px solid var(--aoc-border);
-  }
-
-  .aoc-col-inventory {
-    position: fixed;
-    inset: 48px 0 0 0;
-    z-index: 2147483260;
-    border-right: none;
-    border-top: 1px solid var(--aoc-border-strong);
+  .aoc-disc-label {
     display: none;
-    background: var(--aoc-surface);
   }
 
-  .aoc-col-inventory.aoc-drawer-open {
-    display: flex;
+  .aoc-actor-pill,
+  .aoc-desktop-only {
+    display: none;
   }
 
   .aoc-mobile-only {
     display: inline-flex;
   }
 
-  .aoc-form-grid {
-    grid-template-columns: 1fr 1fr;
+  .aoc-sky-pill {
+    max-width: 155px;
+    height: 28px;
+    padding: 0 8px;
   }
 
-  .aoc-slots-grid {
+  .aoc-sky-select {
+    max-width: 138px;
+  }
+
+  .aoc-body,
+  .aoc-body.aoc-inv-collapsed {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 114px;
+    grid-template-rows: auto auto;
+    overflow-y: auto;
+    overflow-x: hidden;
+    align-content: start;
+  }
+
+  /* Inventory becomes slide-up bottom sheet */
+  .aoc-col-inventory {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
+    height: 70vh;
+    z-index: 2147483265;
+    border-right: none;
+    border-top: 1px solid var(--aoc-border-strong);
+    border-radius: 14px 14px 0 0;
+    background: var(--aoc-popover-bg);
+    box-shadow: var(--aoc-shadow-shell);
+    display: none;
+  }
+
+  .aoc-col-inventory.aoc-drawer-open {
+    display: flex;
+  }
+
+  .aoc-col-center {
+    grid-column: 1 / 3;
+    overflow: visible;
+    padding: 8px 8px 4px;
+    gap: 8px;
+  }
+
+  .aoc-stepper {
+    padding: 5px 4px;
+    gap: 3px;
+  }
+
+  .aoc-step-btn {
+    padding: 4px 4px;
+    gap: 4px;
+    justify-content: center;
+  }
+
+  .aoc-step-sub {
+    display: none;
+  }
+
+  .aoc-step-node {
+    width: 19px;
+    height: 19px;
+  }
+
+  /* Mobile Arena: Stage (left) + Compact 2x2 Slots below, while Preview Rail docks beside Stage */
+  .aoc-arena {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px;
+  }
+
+  .aoc-stage-center {
+    grid-column: 1 / 3;
+    order: -1;
+    padding: 2px 0;
+  }
+
+  .aoc-stage-wrap,
+  .aoc-stage-svg {
+    width: 168px;
+    height: 168px;
+  }
+
+  .aoc-slot-col {
+    gap: 6px;
+  }
+
+  .aoc-slot {
+    min-height: 68px;
+    padding: 6px 7px;
+  }
+
+  .aoc-col-preview {
+    grid-column: 1 / 3;
+    border-left: none;
+    border-top: 1px solid var(--aoc-border);
+    padding: 8px 10px;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    overflow: visible;
+  }
+
+  .aoc-preview-head {
+    align-items: flex-start;
+    text-align: left;
+    max-width: 120px;
+  }
+
+  .aoc-gauge-tube {
+    width: 20px;
+    height: 76px;
+  }
+
+  .aoc-gauges-rail {
+    gap: 8px;
+  }
+
+  .aoc-sky-popover {
+    left: 8px;
+    right: 8px;
+    width: auto;
+    top: 86px;
+  }
+
+  .aoc-prep-popover {
+    left: 8px;
+    right: 8px;
+    top: 44px;
+  }
+
+  .aoc-inspector-drawer {
+    left: 8px;
+    right: 8px;
+    bottom: 58px;
+    max-height: 62%;
+  }
+
+  .aoc-inspector-grid {
     grid-template-columns: 1fr;
   }
 
+  .aoc-target-bar {
+    padding: 6px 7px;
+    gap: 5px;
+  }
+
+  .aoc-target-quality-wrap {
+    width: 102px;
+  }
+
   .aoc-footer {
-    padding: 8px 10px;
+    padding: 6px 8px;
   }
 
   .aoc-footer-main {
+    flex-wrap: wrap;
     gap: 6px;
+  }
+
+  .aoc-whisper-strip {
+    width: 100%;
   }
 
   .aoc-footer-actions {
     width: 100%;
-    justify-content: flex-end;
+    justify-content: space-between;
   }
 }
 `;
@@ -4216,7 +5816,7 @@ function createFloatingLauncher(options) {
   const btn = doc.createElement('button');
   btn.id = AOC_LAUNCHER_ID;
   btn.type = 'button';
-  btn.className = 'aoc-portal-root aoc-launcher aoc-theme-' + (prefs.theme || 'parchment');
+  btn.className = 'aoc-portal-root aoc-launcher aoc-theme-' + (prefs.theme || 'obsidian');
   btn.setAttribute('aria-label', '打开阿斯塔利亚神秘学生产调剂台');
   btn.setAttribute('data-aoc-role', 'launcher');
   btn.innerHTML =
@@ -4343,7 +5943,7 @@ function createFloatingLauncher(options) {
     element: btn,
     updateTheme(themeName) {
       btn.classList.remove('aoc-theme-parchment', 'aoc-theme-obsidian');
-      btn.classList.add('aoc-theme-' + (themeName === 'obsidian' ? 'obsidian' : 'parchment'));
+      btn.classList.add('aoc-theme-' + (themeName === 'parchment' ? 'parchment' : 'obsidian'));
     },
     updateModeBadge(mode) {
       const badge = btn.querySelector('[data-aoc-role="launcher-badge"]');
@@ -4376,12 +5976,30 @@ function createFloatingLauncher(options) {
 // ---- src/ui/craftingWorkbench.js ----
 const AOC_WORKBENCH_OVERLAY_ID = 'aoc-workbench-overlay';
 
-const SLOT_DEFS = [
-  { key: 'primary', label: '槽位 A · 主材（基底）', required: true, hint: '决定基底形态与品质基准' },
-  { key: 'secondary', label: '槽位 B · 副材（配伍）', required: true, hint: '与主材同品质方可保品阶' },
-  { key: 'medium', label: '槽位 C · 辅料中和（选填）', required: false, hint: '水/木/金曜柔汞可化解寒热冲突' },
-  { key: 'catalyst', label: '槽位 D · 引星催化（选填）', required: false, hint: '渊瞳/双子/罪人盐可触发镜像翻转' }
-];
+function hexToRgbaGlow(hex, alpha) {
+  const clean = String(hex || '').replace('#', '');
+  if (!/^[0-9a-fA-F]{6}$/.test(clean)) {
+    return 'rgba(110, 181, 192, ' + alpha + ')';
+  }
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return 'rgba(' + r + ', ' + g + ', ' + b + ', ' + alpha + ')';
+}
+
+function renderMaterialThumb(profile, small) {
+  const emblem = resolveMaterialVisualEmblem(profile);
+  const sizeCls = small ? ' aoc-thumb-sm' : '';
+  const iconSize = small ? 16 : 21;
+  const imgUrl = profile && profile.imageUrl ? String(profile.imageUrl) : '';
+  const imgHtml = imgUrl
+    ? '<img class="aoc-thumb-img" src="' + aocEscapeHtml(imgUrl) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />'
+    : '';
+  return '<span class="aoc-thumb' + sizeCls + '" data-aoc-prima="' + emblem.prima + '" title="' + aocEscapeHtml(emblem.label) + '">' +
+    '<span class="aoc-thumb-emblem">' + renderAocIcon(emblem.key, iconSize) + '</span>' +
+    imgHtml +
+  '</span>';
+}
 
 function createCraftingWorkbench(options) {
   const win = resolveTopWindow(options && options.win);
@@ -4412,9 +6030,11 @@ function createCraftingWorkbench(options) {
 
   const state = {
     open: false,
-    theme: prefs.theme || 'parchment',
+    theme: prefs.theme === 'parchment' ? 'parchment' : 'obsidian',
     revealMode: prefs.revealMode === 'open' ? 'open' : 'blackbox',
     discipline: prefs.discipline || 'alchemy',
+    invScope: prefs.invScope === 'occult' ? 'occult' : 'all',
+    invCollapsed: false,
     craftTier: 'final',
     targetName: '',
     targetQuality: '优良',
@@ -4424,7 +6044,9 @@ function createCraftingWorkbench(options) {
     invFilter: 'all',
     drawerOpen: false,
     pendingTargetSlot: null,
-    preprocessOpen: true,
+    skyPopoverOpen: false,
+    preprocessOpen: false,
+    inspectorOpen: false,
     preprocessItem: null,
     preprocessMethodId: 'grind',
     preprocessQty: 1,
@@ -4436,10 +6058,12 @@ function createCraftingWorkbench(options) {
     },
     inventory: [],
     filteredCount: 0,
+    plainCount: 0,
     sourceShape: 'empty',
     actorStats: null,
-    statusMessage: '已就绪 · 宿主变量 100% 只读',
-    pendingConfirm: null // { actionText, existingPreview, sourceLabel }
+    statusMessage: '',
+    pendingConfirm: null,
+    dropPulseTimer: null
   };
 
   const overlay = doc.createElement('div');
@@ -4452,85 +6076,124 @@ function createCraftingWorkbench(options) {
 
   overlay.innerHTML =
     '<div class="aoc-shell" data-aoc-role="workbench">' +
-      '<div class="aoc-header" data-aoc-section="header"></div>' +
-      '<div class="aoc-subbar" data-aoc-section="subbar"></div>' +
-      '<div class="aoc-body">' +
+      '<div class="aoc-ambient-layer"><div class="aoc-ambient-orb"></div></div>' +
+      '<header class="aoc-header" data-aoc-section="header"></header>' +
+      '<div class="aoc-popover aoc-sky-popover" data-aoc-section="sky-popover"></div>' +
+      '<div class="aoc-body" data-aoc-role="body-grid">' +
         '<aside class="aoc-col aoc-col-inventory" data-aoc-section="inventory">' +
-          '<div class="aoc-inv-head">' +
-            '<div class="aoc-inv-title-row">' +
-              '<span class="aoc-section-label">' + renderAocIcon('drawer', 14) + ' 背包可调剂素材 <span class="aoc-muted" data-aoc-role="inv-count"></span></span>' +
-              '<button type="button" class="aoc-btn aoc-btn-sm aoc-mobile-only" data-aoc-action="close-drawer">' + renderAocIcon('close', 13) + ' 收起</button>' +
-            '</div>' +
-            '<input type="search" class="aoc-input" data-aoc-input="search" placeholder="搜索真名、别名或星曜..." />' +
-            '<div class="aoc-filter-row" data-aoc-role="inv-filters"></div>' +
+          '<div class="aoc-inv-collapsed-rail">' +
+            '<button type="button" class="aoc-btn aoc-btn-icon" data-aoc-action="toggle-inv-collapse" title="展开素材匣">' +
+              renderAocIcon('expandRight', 15) +
+            '</button>' +
+            '<span class="aoc-muted" style="writing-mode:vertical-rl;letter-spacing:2px;">素材匣</span>' +
           '</div>' +
-          '<div class="aoc-inv-list" data-aoc-role="inv-list"></div>' +
+          '<div class="aoc-inv-expanded">' +
+            '<div class="aoc-inv-head">' +
+              '<div class="aoc-inv-title-row">' +
+                '<span class="aoc-section-label">' + renderAocIcon('drawer', 13) + ' 素材匣 <span class="aoc-muted aoc-tabular" data-aoc-role="inv-count"></span></span>' +
+                '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost aoc-desktop-only" data-aoc-action="toggle-inv-collapse" title="收折素材匣">' +
+                  renderAocIcon('collapseLeft', 13) +
+                '</button>' +
+                '<button type="button" class="aoc-btn aoc-btn-sm aoc-mobile-only" data-aoc-action="close-drawer">' +
+                  renderAocIcon('close', 13) + ' 收起' +
+                '</button>' +
+              '</div>' +
+              '<input type="search" class="aoc-input" data-aoc-input="search" placeholder="搜真名 / 别名 / 星曜..." />' +
+              '<div class="aoc-scope-switch" data-aoc-role="inv-scope"></div>' +
+              '<div class="aoc-filter-row" data-aoc-role="inv-filters"></div>' +
+            '</div>' +
+            '<div class="aoc-inv-grid" data-aoc-role="inv-list"></div>' +
+          '</div>' +
         '</aside>' +
         '<main class="aoc-col aoc-col-center" data-aoc-section="center">' +
-          '<section class="aoc-card" data-aoc-section="preprocess"></section>' +
-          '<section class="aoc-card" data-aoc-section="vessel-meta">' +
-            '<div class="aoc-card-head">' +
-              '<span class="aoc-section-label" data-aoc-role="vessel-heading"></span>' +
-              '<div class="aoc-filter-row" data-aoc-role="tier-toggle"></div>' +
+          '<div class="aoc-stepper" data-aoc-role="stepper"></div>' +
+          '<div class="aoc-popover aoc-prep-popover" data-aoc-section="preprocess"></div>' +
+          '<div class="aoc-arena" data-aoc-role="arena"></div>' +
+          '<div class="aoc-target-bar" data-aoc-role="target-bar">' +
+            '<div class="aoc-tier-pill" data-aoc-role="tier-toggle"></div>' +
+            '<div class="aoc-target-name-wrap">' +
+              '<input id="aoc-target-name" type="text" class="aoc-input" data-aoc-input="target-name" placeholder="例：镜霜隐息露" />' +
             '</div>' +
-            '<div class="aoc-form-grid">' +
-              '<div class="aoc-field">' +
-                '<label for="aoc-target-name">目标造物名称</label>' +
-                '<input id="aoc-target-name" type="text" class="aoc-input" data-aoc-input="target-name" placeholder="例：镜霜隐息露 / 炽纹短刃" />' +
-              '</div>' +
-              '<div class="aoc-field">' +
-                '<label for="aoc-target-quality">目标品质</label>' +
-                '<select id="aoc-target-quality" class="aoc-input" data-aoc-input="target-quality"></select>' +
-              '</div>' +
-              '<div class="aoc-field">' +
-                '<label for="aoc-target-qty">数量</label>' +
-                '<input id="aoc-target-qty" type="number" min="1" max="99" class="aoc-input" data-aoc-input="target-qty" value="1" />' +
-              '</div>' +
+            '<div class="aoc-target-quality-wrap">' +
+              '<select id="aoc-target-quality" class="aoc-input" data-aoc-input="target-quality" aria-label="目标品质"></select>' +
             '</div>' +
-            '<div class="aoc-card-head" data-aoc-role="blueprint-row"></div>' +
-            '<div class="aoc-slots-grid" data-aoc-role="slots-grid"></div>' +
-            '<div data-aoc-role="warnings-area"></div>' +
-          '</section>' +
+            '<div class="aoc-target-qty-wrap">' +
+              '<input id="aoc-target-qty" type="number" min="1" max="99" class="aoc-input aoc-tabular" data-aoc-input="target-qty" value="1" aria-label="数量" />' +
+            '</div>' +
+            '<label class="aoc-blueprint-toggle">' +
+              '<input type="checkbox" data-aoc-input="blueprint" />' +
+              '<span>图纸</span>' +
+            '</label>' +
+            '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-all-slots" title="清空全槽">' +
+              renderAocIcon('trash', 13) +
+            '</button>' +
+          '</div>' +
+          '<div class="aoc-warnings-row" data-aoc-role="warnings-area"></div>' +
         '</main>' +
         '<section class="aoc-col aoc-col-preview" data-aoc-section="preview"></section>' +
       '</div>' +
+      '<div class="aoc-inspector-drawer" data-aoc-section="inspector"></div>' +
       '<footer class="aoc-footer" data-aoc-section="footer"></footer>' +
     '</div>';
 
   doc.body.appendChild(overlay);
 
+  const $shell = overlay.querySelector('[data-aoc-role="workbench"]');
   const $header = overlay.querySelector('[data-aoc-section="header"]');
-  const $subbar = overlay.querySelector('[data-aoc-section="subbar"]');
+  const $skyPopover = overlay.querySelector('[data-aoc-section="sky-popover"]');
+  const $bodyGrid = overlay.querySelector('[data-aoc-role="body-grid"]');
   const $invPanel = overlay.querySelector('[data-aoc-section="inventory"]');
   const $invCount = overlay.querySelector('[data-aoc-role="inv-count"]');
+  const $invScope = overlay.querySelector('[data-aoc-role="inv-scope"]');
   const $invFilters = overlay.querySelector('[data-aoc-role="inv-filters"]');
   const $invList = overlay.querySelector('[data-aoc-role="inv-list"]');
+  const $stepper = overlay.querySelector('[data-aoc-role="stepper"]');
   const $preprocess = overlay.querySelector('[data-aoc-section="preprocess"]');
-  const $vesselHeading = overlay.querySelector('[data-aoc-role="vessel-heading"]');
+  const $arena = overlay.querySelector('[data-aoc-role="arena"]');
   const $tierToggle = overlay.querySelector('[data-aoc-role="tier-toggle"]');
-  const $blueprintRow = overlay.querySelector('[data-aoc-role="blueprint-row"]');
-  const $slotsGrid = overlay.querySelector('[data-aoc-role="slots-grid"]');
   const $warningsArea = overlay.querySelector('[data-aoc-role="warnings-area"]');
   const $preview = overlay.querySelector('[data-aoc-section="preview"]');
+  const $inspector = overlay.querySelector('[data-aoc-section="inspector"]');
   const $footer = overlay.querySelector('[data-aoc-section="footer"]');
 
   const $searchInput = overlay.querySelector('[data-aoc-input="search"]');
   const $targetNameInput = overlay.querySelector('[data-aoc-input="target-name"]');
   const $targetQualitySelect = overlay.querySelector('[data-aoc-input="target-quality"]');
   const $targetQtyInput = overlay.querySelector('[data-aoc-input="target-qty"]');
+  const $blueprintCheckbox = overlay.querySelector('[data-aoc-input="blueprint"]');
 
-  // Populate quality select once
   $targetQualitySelect.innerHTML = QUALITY_TIERS.map(
-    (q) => '<option value="' + q.id + '">' + q.id + ' (DC ' + q.baseDc + ')</option>'
+    (q) => '<option value="' + q.id + '">' + q.id + ' DC' + q.baseDc + '</option>'
   ).join('');
   $targetQualitySelect.value = state.targetQuality;
+
+  // Capture-phase delegated image load/error fallback (zero inline onerror, zero console noise)
+  function onThumbImgLoad(ev) {
+    const t = ev.target;
+    if (t && t.classList && t.classList.contains('aoc-thumb-img')) {
+      t.classList.add('aoc-img-ready');
+      t.classList.remove('aoc-img-broken');
+    }
+  }
+  function onThumbImgError(ev) {
+    const t = ev.target;
+    if (t && t.classList && t.classList.contains('aoc-thumb-img')) {
+      t.classList.add('aoc-img-broken');
+      t.classList.remove('aoc-img-ready');
+    }
+  }
+  overlay.addEventListener('load', onThumbImgLoad, true);
+  overlay.addEventListener('error', onThumbImgError, true);
 
   function refreshInventoryFromHost() {
     const statData = readHostStatData(win);
     const catalog = provider ? provider.listOccultCatalog() : null;
-    const scanned = scanInventoryForCrafting(statData, catalog);
+    const scanned = scanInventoryForCrafting(statData, catalog, {
+      includePlainMaterials: state.invScope === 'all'
+    });
     state.inventory = scanned.items;
     state.filteredCount = scanned.filteredCount;
+    state.plainCount = scanned.plainCount || 0;
     state.sourceShape = scanned.sourceShape;
     state.actorStats = scanned.actorStats;
   }
@@ -4559,21 +6222,40 @@ function createCraftingWorkbench(options) {
     return { skyContext, reaction, composed, actionText };
   }
 
-  function renderHeader(skyContext) {
+  function triggerDropPulse() {
+    const wrap = overlay.querySelector('.aoc-stage-wrap');
+    if (!wrap) return;
+    wrap.classList.remove('aoc-stage-drop-pulse');
+    void wrap.offsetWidth;
+    wrap.classList.add('aoc-stage-drop-pulse');
+    if (state.dropPulseTimer) clearTimeout(state.dropPulseTimer);
+    state.dropPulseTimer = setTimeout(() => {
+      wrap.classList.remove('aoc-stage-drop-pulse');
+      state.dropPulseTimer = null;
+    }, 340);
+  }
+
+  function renderHeader(skyContext, reaction) {
+    const discKeys = ['alchemy', 'forging', 'cooking', 'tailoring'];
+    const discButtonsHtml = discKeys.map((id) => {
+      const d = CRAFT_DISCIPLINES[id];
+      const activeCls = state.discipline === id ? ' aoc-active' : '';
+      return '<button type="button" class="aoc-disc-btn' + activeCls + '" data-aoc-action="set-discipline" data-aoc-value="' + id + '" title="' + aocEscapeHtml(d.name + ' · ' + d.attribute + '检定') + '">' +
+        renderAocIcon(id, 15) +
+        '<span class="aoc-disc-label">' + d.name + '</span>' +
+      '</button>';
+    }).join('');
+
     const isLive = Boolean(skyContext && skyContext.source === 'astaria-live');
-    let skySummary = '独立离线模式';
+    let skyCapsuleText = '独立离线模式';
     if (isLive) {
-      const periodLabels = { morning: '晨', noon: '午', dusk: '暮', night: '夜' };
-      const t = skyContext.time;
-      const tStr = t ? (t.month + '月' + t.day + '日·' + (periodLabels[t.period] || '')) : '';
-      const locStr = skyContext.location && skyContext.location.regionName ? skyContext.location.regionName : '';
-      const weatherStr = (skyContext.activeSkyOccult || []).map((a) => a.name).slice(0, 2).join('/');
       const moons = skyContext.ephemeris && skyContext.ephemeris.threeMoons;
       const moonTags = [];
       if (moons && moons.redMoon && moons.redMoon.tidalStrength >= 1) moonTags.push('赤月潮');
       if (moons && moons.silverMoon && moons.silverMoon.tidalStrength >= 1) moonTags.push('银月潮');
       if (moons && moons.cyanMoon && moons.cyanMoon.tidalStrength >= 1) moonTags.push('青月潮');
-      skySummary = ['星联在线', locStr, tStr, weatherStr, moonTags.join('·')].filter(Boolean).join(' · ');
+      const weatherStr = (skyContext.activeSkyOccult || []).map((a) => a.name).slice(0, 1).join('');
+      skyCapsuleText = ['星联在线', moonTags.join('·') || weatherStr || '星历同步'].filter(Boolean).join(' · ');
     }
 
     const manualPresetHtml = !isLive && provider && typeof provider.listManualSkyPresets === 'function'
@@ -4585,78 +6267,112 @@ function createCraftingWorkbench(options) {
         '</select>'
       : '';
 
+    let actorPillHtml = '';
+    if (state.actorStats) {
+      const discAttr = reaction.discipline.attribute;
+      const attrVal = state.actorStats.attributes ? state.actorStats.attributes[discAttr] : null;
+      const advice = reaction.dicePoolAdvice ? reaction.dicePoolAdvice.label.replace(/骰池.*$/, '') : '';
+      const parts = [];
+      if (attrVal != null) parts.push(discAttr + ' ' + attrVal);
+      if (advice) parts.push(advice);
+      if (parts.length > 0) {
+        actorPillHtml = '<span class="aoc-actor-pill aoc-tabular" title="只读参考角色属性">' + aocEscapeHtml(parts.join(' · ')) + '</span>';
+      }
+    }
+
+    const isOpenMode = state.revealMode === 'open';
     $header.innerHTML =
-      '<div class="aoc-title-group">' +
-        renderAocIcon('launcher', 18) +
-        '<h2 class="aoc-title">阿斯塔利亚 · 神秘学调剂台</h2>' +
-        '<span class="aoc-sky-pill' + (isLive ? ' aoc-live' : '') + '" data-aoc-role="sky-status">' +
-          renderAocIcon(isLive ? 'moon' : 'mercury', 12) +
-          '<span>' + aocEscapeHtml(skySummary) + '</span>' +
-        '</span>' +
+      '<div class="aoc-header-left">' +
+        '<div class="aoc-disc-bar" role="tablist" aria-label="四大生产行业">' + discButtonsHtml + '</div>' +
+      '</div>' +
+      '<div class="aoc-header-center">' +
+        '<button type="button" class="aoc-sky-pill' + (isLive ? ' aoc-live' : '') + '" data-aoc-role="sky-status" data-aoc-action="toggle-sky-popover" title="点击查看天幕星历明细">' +
+          renderAocIcon(isLive ? 'moon' : 'mercury', 13) +
+          '<span>' + aocEscapeHtml(skyCapsuleText) + '</span>' +
+          renderAocIcon('chevronDown', 12) +
+        '</button>' +
         manualPresetHtml +
       '</div>' +
-      '<div class="aoc-header-actions">' +
-        '<button type="button" class="aoc-btn aoc-btn-sm aoc-mobile-only" data-aoc-action="open-drawer">' +
-          renderAocIcon('drawer', 13) + ' 选材 (' + state.inventory.length + ')' +
+      '<div class="aoc-header-right">' +
+        actorPillHtml +
+        '<div class="aoc-reveal-switch" role="group" aria-label="炉内预览视角">' +
+          '<button type="button" class="aoc-reveal-opt' + (!isOpenMode ? ' aoc-active' : '') + '" data-aoc-action="set-reveal" data-aoc-value="blackbox" title="默认纯黑箱感官模式">' +
+            renderAocIcon('eyeClosed', 12) + ' 黑箱' +
+          '</button>' +
+          '<button type="button" class="aoc-reveal-opt' + (isOpenMode ? ' aoc-active' : '') + '" data-aoc-action="set-reveal" data-aoc-value="open" title="切换明牌解析三原素与检定加值">' +
+            renderAocIcon('eyeOpen', 12) + ' 明牌' +
+          '</button>' +
+        '</div>' +
+        '<button type="button" class="aoc-btn aoc-btn-icon" data-aoc-action="refresh-inv" title="只读刷新背包">' +
+          renderAocIcon('refresh', 14) +
         '</button>' +
-        '<button type="button" class="aoc-btn aoc-btn-sm" data-aoc-action="refresh-inv" title="只读重新扫描背包">' +
-          renderAocIcon('refresh', 13) + ' 刷新背包' +
+        '<button type="button" class="aoc-btn aoc-btn-icon" data-aoc-action="toggle-theme" title="切换暗雾曜石 / 秘卷暖雾主题">' +
+          renderAocIcon('theme', 14) +
         '</button>' +
-        '<button type="button" class="aoc-btn aoc-btn-sm" data-aoc-action="toggle-theme" title="切换羊皮纸/曜石主题">' +
-          renderAocIcon('theme', 13) + ' ' + (state.theme === 'obsidian' ? '羊皮纸' : '曜石') +
-        '</button>' +
-        '<button type="button" class="aoc-btn aoc-btn-sm" data-aoc-action="close" aria-label="关闭调剂台">' +
+        '<button type="button" class="aoc-btn aoc-btn-icon" data-aoc-action="close" aria-label="关闭调剂台">' +
           renderAocIcon('close', 14) +
         '</button>' +
       '</div>';
   }
 
-  function renderSubbar(reaction) {
-    const discKeys = ['alchemy', 'forging', 'cooking', 'tailoring'];
-    const tabsHtml = discKeys.map((id) => {
-      const d = CRAFT_DISCIPLINES[id];
-      const activeCls = state.discipline === id ? ' aoc-btn-active' : '';
-      return '<button type="button" class="aoc-btn aoc-btn-sm' + activeCls + '" data-aoc-action="set-discipline" data-aoc-value="' + id + '">' +
-        renderAocIcon(id, 13) + ' ' + d.name + '（' + d.attribute + '）</button>';
-    }).join('');
+  function renderSkyPopover(skyContext) {
+    $skyPopover.classList.toggle('aoc-visible', Boolean(state.skyPopoverOpen));
+    if (!state.skyPopoverOpen) return;
 
-    let actorHtml = '<span class="aoc-muted">只读模式 · 零写回</span>';
-    if (state.actorStats) {
-      const discAttr = reaction.discipline.attribute;
-      const attrVal = state.actorStats.attributes ? state.actorStats.attributes[discAttr] : null;
-      const parts = [];
-      if (attrVal != null) parts.push(discAttr + ' ' + attrVal);
-      if (state.actorStats.lifeTier != null) parts.push('生命层级 ' + state.actorStats.lifeTier);
-      if (reaction.dicePoolAdvice) parts.push('参考骰池：' + reaction.dicePoolAdvice.label);
-      if (parts.length > 0) {
-        actorHtml = '<span>' + aocEscapeHtml(parts.join(' · ')) + '</span>';
-      }
-    }
+    const isLive = Boolean(skyContext && skyContext.source === 'astaria-live');
+    const periodMap = { morning: '晨', noon: '午', dusk: '暮', night: '夜' };
+    const t = skyContext && skyContext.time;
+    const timeText = t ? (t.month + '月' + t.day + '日 · ' + (periodMap[t.period] || t.period)) : '未接入星历时钟';
+    const loc = skyContext && skyContext.location;
+    const locText = loc ? (loc.regionName + (loc.gateMode === 'sanctuary' ? '（室内庇护）' : '（露天原野）')) : '独立工坊室内';
+    const weatherText = (skyContext && skyContext.activeSkyOccult && skyContext.activeSkyOccult.length > 0)
+      ? skyContext.activeSkyOccult.map((a) => a.name).join(' / ')
+      : '天象平稳';
 
-    const isOpenMode = state.revealMode === 'open';
-    $subbar.innerHTML =
-      '<div class="aoc-disc-tabs">' + tabsHtml + '</div>' +
-      '<div class="aoc-actor-ref">' + actorHtml + '</div>' +
-      '<div class="aoc-reveal-switch" role="group" aria-label="炉内预览视角">' +
-        '<button type="button" class="aoc-reveal-opt' + (!isOpenMode ? ' aoc-active' : '') + '" data-aoc-action="set-reveal" data-aoc-value="blackbox">' +
-          renderAocIcon('eyeClosed', 13) + ' 黑箱感官' +
-        '</button>' +
-        '<button type="button" class="aoc-reveal-opt' + (isOpenMode ? ' aoc-active' : '') + '" data-aoc-action="set-reveal" data-aoc-value="open">' +
-          renderAocIcon('eyeOpen', 13) + ' 明牌解析' +
-        '</button>' +
-      '</div>';
+    const moons = skyContext && skyContext.ephemeris && skyContext.ephemeris.threeMoons;
+    const moonBadges = [];
+    if (moons && moons.redMoon) moonBadges.push('<span class="aoc-badge' + (moons.redMoon.tidalStrength >= 1 ? ' aoc-badge-warn' : '') + '">赤月 · ' + aocEscapeHtml(moons.redMoon.phaseText || '平') + '</span>');
+    if (moons && moons.silverMoon) moonBadges.push('<span class="aoc-badge' + (moons.silverMoon.tidalStrength >= 1 ? ' aoc-badge-accent' : '') + '">银月 · ' + aocEscapeHtml(moons.silverMoon.phaseText || '平') + '</span>');
+    if (moons && moons.cyanMoon) moonBadges.push('<span class="aoc-badge' + (moons.cyanMoon.tidalStrength >= 1 ? ' aoc-badge-good' : '') + '">青月 · ' + aocEscapeHtml(moons.cyanMoon.phaseText || '平') + '</span>');
+
+    const starTags = (skyContext && skyContext.ephemeris && Array.isArray(skyContext.ephemeris.highlightedStars) && skyContext.ephemeris.highlightedStars.length > 0)
+      ? skyContext.ephemeris.highlightedStars.map((s) => '<span class="aoc-badge aoc-badge-accent">' + aocEscapeHtml(s.starName) + '</span>').join('')
+      : '<span class="aoc-muted">无高亮星体</span>';
+
+    $skyPopover.innerHTML =
+      '<div class="aoc-inv-title-row">' +
+        '<span class="aoc-section-label">' + renderAocIcon('moon', 14) + ' 天幕星历明细 · ' + (isLive ? '星联实时' : '离线推演') + '</span>' +
+        '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="close-popovers">' + renderAocIcon('close', 12) + '</button>' +
+      '</div>' +
+      '<div class="aoc-op-item">' +
+        '<div class="aoc-op-top"><span>时空坐标</span><span class="aoc-muted">' + aocEscapeHtml(timeText) + '</span></div>' +
+        '<div class="aoc-muted">' + aocEscapeHtml(locText + ' · ' + weatherText) + '</div>' +
+      '</div>' +
+      '<div class="aoc-filter-row">' + (moonBadges.join('') || '<span class="aoc-muted">三月潮汐平稳</span>') + '</div>' +
+      '<div class="aoc-filter-row">' + starTags + '</div>';
   }
 
   function renderInventory() {
+    $bodyGrid.classList.toggle('aoc-inv-collapsed', Boolean(state.invCollapsed));
     $invPanel.classList.toggle('aoc-drawer-open', Boolean(state.drawerOpen));
-    $invCount.textContent = '(' + state.inventory.length + '种' + (state.filteredCount > 0 ? ' · 已滤' + state.filteredCount + '杂物' : '') + ')';
+    $invCount.textContent = '(' + state.inventory.length + ')';
+
+    $invScope.innerHTML =
+      '<button type="button" class="aoc-scope-btn' + (state.invScope === 'all' ? ' aoc-active' : '') + '" data-aoc-action="set-inv-scope" data-aoc-value="all">全部原料</button>' +
+      '<button type="button" class="aoc-scope-btn' + (state.invScope === 'occult' ? ' aoc-active' : '') + '" data-aoc-action="set-inv-scope" data-aoc-value="occult">仅星曜定性</button>';
 
     const filters = [
-      { id: 'all', label: '全部' },
-      { id: 'material', label: '材料' },
-      { id: 'plant', label: '植物' },
-      { id: 'blue-lamp', label: '蓝灯野生' }
+      { id: 'all', label: '全' },
+      { id: 'material', label: '材' },
+      { id: 'plant', label: '植' },
+      { id: 'blue-lamp', label: '野' }
     ];
+    if (state.invScope === 'all') {
+      filters.push({ id: 'plain', label: '凡' });
+    } else if (state.invFilter === 'plain') {
+      state.invFilter = 'all';
+    }
+
     $invFilters.innerHTML = filters.map((f) => {
       const cls = state.invFilter === f.id ? ' aoc-btn-active' : '';
       return '<button type="button" class="aoc-btn aoc-btn-sm' + cls + '" data-aoc-action="set-inv-filter" data-aoc-value="' + f.id + '">' + f.label + '</button>';
@@ -4664,9 +6380,10 @@ function createCraftingWorkbench(options) {
 
     const q = state.searchQuery.trim().toLowerCase();
     const list = state.inventory.filter((item) => {
-      if (state.invFilter === 'material' && item.profile.domain !== 'material') return false;
+      if (state.invFilter === 'material' && item.profile.domain !== 'material' && item.profile.domain !== 'creature_drop') return false;
       if (state.invFilter === 'plant' && item.profile.domain !== 'plant') return false;
       if (state.invFilter === 'blue-lamp' && item.matchSource !== 'blue-lamp') return false;
+      if (state.invFilter === 'plain' && item.profile.domain !== 'plain') return false;
       if (!q) return true;
       const haystack = [
         item.displayName,
@@ -4680,59 +6397,88 @@ function createCraftingWorkbench(options) {
     });
 
     if (list.length === 0) {
-      $invList.innerHTML = '<div class="aoc-muted" style="padding:12px 4px;">未扫描到匹配的可调剂神秘学材料。若刚获得新掉落物，可点击右上角「刷新背包」。</div>';
+      $invList.innerHTML = '<div class="aoc-muted" style="grid-column:1/-1;padding:14px 4px;text-align:center;">暂无匹配原料</div>';
       return;
     }
 
     $invList.innerHTML = list.map((item) => {
-      const firstStar = item.profile.stars && item.profile.stars[0];
-      const lumIcon = firstStar ? renderAocIcon(firstStar.luminary, 13) : renderAocIcon('spark', 13);
+      const shortQuality = String(item.quality || '普通').slice(0, 1);
       const sourceBadge = item.matchSource === 'blue-lamp'
-        ? '<span class="aoc-badge aoc-badge-accent">蓝灯自解</span>'
-        : '<span class="aoc-badge">名录</span>';
-      const starSummary = (item.profile.stars || []).map((s) => s.starName).join(' · ') || '未定星位';
-      const targetQuickBtn = state.pendingTargetSlot
-        ? '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-active" data-aoc-action="assign-slot" data-aoc-slot="' + state.pendingTargetSlot + '" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '">填入当前槽位</button>'
-        : '';
+        ? '<span class="aoc-inv-wild-tag">蓝灯自解</span>'
+        : (item.profile.domain === 'plain' ? '<span class="aoc-inv-plain-tag">凡尘</span>' : '<span></span>');
+      const tooltip = [
+        item.displayName + ' (' + item.quality + ' ×' + item.quantity + ')',
+        item.profile.occultRaw || item.profile.essenceHead
+      ].filter(Boolean).join('\n');
 
-      return '<div class="aoc-inv-card" data-aoc-item="' + aocEscapeHtml(item.displayName) + '">' +
-        '<div class="aoc-inv-card-top">' +
-          '<span class="aoc-inv-name">' + lumIcon + ' <span>' + aocEscapeHtml(item.displayName) + '</span></span>' +
-          '<span class="aoc-badge">' + aocEscapeHtml(item.quality) + ' ×' + item.quantity + '</span>' +
-        '</div>' +
-        '<div class="aoc-inv-card-top">' +
-          '<span class="aoc-muted">' + aocEscapeHtml(item.profile.essenceHead + ' · ' + starSummary) + '</span>' +
+      return '<div class="aoc-inv-card" draggable="true" data-aoc-item="' + aocEscapeHtml(item.displayName) + '" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="' + aocEscapeHtml(tooltip) + '">' +
+        '<div class="aoc-inv-top-meta">' +
           sourceBadge +
+          '<span class="aoc-inv-qty">' + aocEscapeHtml(shortQuality) + '×' + item.quantity + '</span>' +
         '</div>' +
-        '<div class="aoc-inv-actions">' +
-          targetQuickBtn +
-          '<button type="button" class="aoc-btn aoc-btn-sm" data-aoc-action="to-preprocess" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '">前道</button>' +
-          '<button type="button" class="aoc-btn aoc-btn-sm" data-aoc-action="assign-slot" data-aoc-slot="primary" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '">主材</button>' +
-          '<button type="button" class="aoc-btn aoc-btn-sm" data-aoc-action="assign-slot" data-aoc-slot="secondary" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '">副材</button>' +
-          '<button type="button" class="aoc-btn aoc-btn-sm" data-aoc-action="assign-slot" data-aoc-slot="medium" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '">中和</button>' +
-          '<button type="button" class="aoc-btn aoc-btn-sm" data-aoc-action="assign-slot" data-aoc-slot="catalyst" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '">催化</button>' +
+        renderMaterialThumb(item.profile, false) +
+        '<div class="aoc-inv-name">' + aocEscapeHtml(item.displayName) + '</div>' +
+        '<div class="aoc-tile-actions">' +
+          '<button type="button" class="aoc-micro-btn" data-aoc-action="to-preprocess" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="送入前道基础加工">研</button>' +
+          '<button type="button" class="aoc-micro-btn" data-aoc-action="assign-slot" data-aoc-slot="primary" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 A">主</button>' +
+          '<button type="button" class="aoc-micro-btn" data-aoc-action="assign-slot" data-aoc-slot="secondary" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 B">副</button>' +
+          '<button type="button" class="aoc-micro-btn" data-aoc-action="assign-slot" data-aoc-slot="medium" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 C">中</button>' +
+          '<button type="button" class="aoc-micro-btn" data-aoc-action="assign-slot" data-aoc-slot="catalyst" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 D">催</button>' +
         '</div>' +
       '</div>';
     }).join('');
   }
 
-  function renderPreprocessStation() {
+  function renderStepper(reaction) {
+    const shell = getDisciplineShell(state.discipline);
+    const hasPreprocessed = reaction.entries.some((e) => e.item.preprocessMeta && e.item.preprocessMeta.applied);
+    const hasPrimary = Boolean(state.slots.primary);
+    const hasSecondary = Boolean(state.slots.secondary);
+    const hasMedium = Boolean(state.slots.medium);
+    const hasCatalyst = Boolean(state.slots.catalyst);
+
+    $stepper.innerHTML = shell.steps.map((step) => {
+      let stateCls = '';
+      if (step.index === 0) {
+        if (state.preprocessOpen) stateCls = ' aoc-step-active';
+        else if (hasPreprocessed) stateCls = ' aoc-step-done';
+        else if (hasPrimary) stateCls = ' aoc-step-skipped';
+      } else if (step.index === 1) {
+        if (state.pendingTargetSlot === 'primary') stateCls = ' aoc-step-active';
+        else if (hasPrimary) stateCls = ' aoc-step-done';
+      } else if (step.index === 2) {
+        if (state.pendingTargetSlot === 'secondary' || state.pendingTargetSlot === 'medium') stateCls = ' aoc-step-active';
+        else if (hasSecondary || hasMedium) stateCls = ' aoc-step-done';
+      } else if (step.index === 3) {
+        if (state.pendingTargetSlot === 'catalyst') stateCls = ' aoc-step-active';
+        else if (hasCatalyst || reaction.canProduce) stateCls = ' aoc-step-done';
+      }
+
+      return '<button type="button" class="aoc-step-btn' + stateCls + '" data-aoc-action="click-step" data-aoc-step="' + step.index + '">' +
+        '<span class="aoc-step-node">' + aocEscapeHtml(step.roman) + '</span>' +
+        '<span class="aoc-step-text">' +
+          '<span class="aoc-step-title">' + aocEscapeHtml(step.label) + '</span>' +
+          '<span class="aoc-step-sub">' + aocEscapeHtml(step.sub) + '</span>' +
+        '</span>' +
+      '</button>';
+    }).join('');
+  }
+
+  function renderPreprocessPopover() {
+    const shell = getDisciplineShell(state.discipline);
+    $preprocess.classList.toggle('aoc-visible', Boolean(state.preprocessOpen));
+    if (!state.preprocessOpen) return;
+
     const methods = listPreprocessMethods(state.discipline);
     const activeMethod = getPreprocessMethod(state.discipline, state.preprocessMethodId);
     state.preprocessMethodId = activeMethod.id;
 
-    const headHtml =
-      '<div class="aoc-card-head">' +
-        '<span class="aoc-section-label">' + renderAocIcon('mortar', 15) + ' 前道基础加工仪式位（磨粉 / 提露 / 熔锭 / 备料 / 纺线）</span>' +
-        '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="toggle-preprocess">' +
-          (state.preprocessOpen ? '折叠' : '展开') +
-        '</button>' +
-      '</div>';
-
-    if (!state.preprocessOpen) {
-      $preprocess.innerHTML = headHtml;
-      return;
-    }
+    const prepIconMap = {
+      alchemy: 'mortar',
+      forging: 'anvilHammer',
+      cooking: 'ladle',
+      tailoring: 'needle'
+    };
 
     const methodBtns = methods.map((m) => {
       const cls = m.id === activeMethod.id ? ' aoc-btn-active' : '';
@@ -4741,192 +6487,256 @@ function createCraftingWorkbench(options) {
 
     let bodyHtml = '';
     if (!state.preprocessItem) {
-      bodyHtml = '<div class="aoc-muted">可选：点击左侧素材的「前道」按钮放入整株草药或原矿，经研磨/提露柔化躁性后再入反应釜，或直接一键发起无检定基础加工。</div>';
+      bodyHtml = '<div class="aoc-muted">点击左侧素材格上的「研」字按钮投入原料，可先柔化转化再入主/副槽，或直接发起无检定基础加工。</div>';
     } else {
       const previewItem = applyPreprocessTransform(state.preprocessItem, activeMethod.id, state.discipline, state.preprocessQty);
       bodyHtml =
-        '<div class="aoc-inv-card-top">' +
-          '<span><strong>' + aocEscapeHtml(state.preprocessItem.displayName) + '</strong> (' + aocEscapeHtml(state.preprocessItem.quality) + ') → <strong>' + aocEscapeHtml(previewItem.displayName) + '</strong></span>' +
-          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-preprocess">' + renderAocIcon('trash', 12) + ' 清空</button>' +
+        '<div class="aoc-inv-title-row">' +
+          '<span class="aoc-section-label">' +
+            renderMaterialThumb(state.preprocessItem.profile, true) +
+            '<span>' + aocEscapeHtml(state.preprocessItem.displayName) + ' → ' + aocEscapeHtml(previewItem.displayName) + '</span>' +
+          '</span>' +
+          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-preprocess">' + renderAocIcon('trash', 12) + '</button>' +
         '</div>' +
         '<div class="aoc-filter-row">' + methodBtns + '</div>' +
-        '<div class="aoc-inv-actions">' +
-          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-active" data-aoc-action="commit-preprocess" data-aoc-slot="primary">前道转化并入主材</button>' +
-          '<button type="button" class="aoc-btn aoc-btn-sm" data-aoc-action="commit-preprocess" data-aoc-slot="secondary">前道转化并入副材</button>' +
-          '<button type="button" class="aoc-btn aoc-btn-sm" data-aoc-action="produce-preprocess-only">仅发起纯基础加工（填入输入框）</button>' +
+        '<div class="aoc-filter-row">' +
+          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-active" data-aoc-action="commit-preprocess" data-aoc-slot="primary">入' + aocEscapeHtml(shell.slots.primary.title) + '</button>' +
+          '<button type="button" class="aoc-btn aoc-btn-sm" data-aoc-action="commit-preprocess" data-aoc-slot="secondary">入' + aocEscapeHtml(shell.slots.secondary.title) + '</button>' +
+          '<button type="button" class="aoc-btn aoc-btn-sm" data-aoc-action="produce-preprocess-only">直发基础加工</button>' +
         '</div>';
     }
 
-    $preprocess.innerHTML = headHtml + bodyHtml;
+    $preprocess.innerHTML =
+      '<div class="aoc-inv-title-row">' +
+        '<span class="aoc-section-label">' + renderAocIcon(prepIconMap[state.discipline] || 'mortar', 14) + ' ' + aocEscapeHtml(shell.preprocessTitle) + '</span>' +
+        '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="close-popovers">' + renderAocIcon('close', 12) + '</button>' +
+      '</div>' +
+      bodyHtml;
   }
 
-  function renderVessel(reaction) {
-    $vesselHeading.innerHTML = renderAocIcon(state.discipline, 15) + ' 四槽反应釜 · ' + aocEscapeHtml(reaction.discipline.toolName);
+  function renderSlotCard(slotDef) {
+    const key = slotDef.key;
+    const item = state.slots[key];
+    const isTarget = state.pendingTargetSlot === key;
+    const cls = 'aoc-slot' + (item ? ' aoc-slot-filled' : '') + (isTarget ? ' aoc-slot-target' : '');
 
-    $tierToggle.innerHTML =
-      '<button type="button" class="aoc-btn aoc-btn-sm' + (state.craftTier === 'semi' ? ' aoc-btn-active' : '') + '" data-aoc-action="set-tier" data-aoc-value="semi">半成品</button>' +
-      '<button type="button" class="aoc-btn aoc-btn-sm' + (state.craftTier === 'final' ? ' aoc-btn-active' : '') + '" data-aoc-action="set-tier" data-aoc-value="final">成品</button>' +
-      '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-all-slots">' + renderAocIcon('trash', 12) + ' 清空全槽</button>';
-
-    $blueprintRow.innerHTML =
-      '<label style="display:inline-flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;">' +
-        '<input type="checkbox" data-aoc-input="blueprint"' + (state.hasBlueprint ? ' checked' : '') + ' />' +
-        '<span>持有对应制作图纸（允许成品批量与豁免非图纸降级）</span>' +
-      '</label>' +
-      '<span class="aoc-muted">原版基准 DC 保持不变：' + reaction.baseDc + '（' + reaction.effectiveQuality + '）</span>';
-
-    $slotsGrid.innerHTML = SLOT_DEFS.map((def) => {
-      const item = state.slots[def.key];
-      if (!item) {
-        return '<div class="aoc-slot" data-aoc-slot="' + def.key + '">' +
-          '<div class="aoc-slot-head"><span class="aoc-slot-title">' + def.label + '</span>' +
-            (def.required ? '<span class="aoc-badge aoc-badge-accent">必填</span>' : '<span class="aoc-badge">选填</span>') +
-          '</div>' +
-          '<div class="aoc-slot-empty" data-aoc-action="pick-slot" data-aoc-slot="' + def.key + '">点击择材或从左侧投入 · ' + def.hint + '</div>' +
-        '</div>';
-      }
-
-      const firstStar = item.profile.stars && item.profile.stars[0];
-      const prepBadge = item.preprocessMeta && item.preprocessMeta.applied
-        ? '<span class="aoc-badge aoc-badge-good">已前道·' + aocEscapeHtml(item.preprocessMeta.methodLabel) + '</span>'
-        : '';
-
-      return '<div class="aoc-slot aoc-slot-filled" data-aoc-slot="' + def.key + '">' +
+    if (!item) {
+      return '<div class="' + cls + '" data-aoc-slot="' + key + '" data-aoc-action="pick-slot">' +
         '<div class="aoc-slot-head">' +
-          '<span class="aoc-slot-title">' + def.label + '</span>' +
-          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-slot" data-aoc-slot="' + def.key + '" aria-label="清空槽位">' + renderAocIcon('close', 12) + '</button>' +
+          '<span class="aoc-slot-title">' + aocEscapeHtml(slotDef.title) + '</span>' +
+          (slotDef.required ? '<span class="aoc-badge aoc-badge-accent">必填</span>' : '<span class="aoc-badge">选填</span>') +
         '</div>' +
-        '<div class="aoc-slot-item-name">' +
-          (firstStar ? renderAocIcon(firstStar.luminary, 14) : renderAocIcon('spark', 14)) +
-          '<span>' + aocEscapeHtml(item.displayName) + '</span>' +
-          '<span class="aoc-badge">' + aocEscapeHtml(item.quality) + ' ×' + (item.useQty || 1) + '</span>' +
-          prepBadge +
-        '</div>' +
-        '<div class="aoc-muted">' + aocEscapeHtml(item.profile.occultRaw || item.profile.essenceHead) + '</div>' +
+        '<div class="aoc-slot-empty">' + renderAocIcon('plus', 13) + ' <span>' + aocEscapeHtml(slotDef.hint) + '</span></div>' +
       '</div>';
-    }).join('');
+    }
+
+    const prepBadge = item.preprocessMeta && item.preprocessMeta.applied
+      ? '<span class="aoc-badge aoc-badge-good">前道</span>'
+      : '';
+
+    return '<div class="' + cls + '" data-aoc-slot="' + key + '" data-aoc-action="pick-slot">' +
+      '<div class="aoc-slot-head">' +
+        '<span class="aoc-slot-title">' + aocEscapeHtml(slotDef.title) + '</span>' +
+        '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-slot" data-aoc-slot="' + key + '" aria-label="清空槽位" style="min-height:20px;padding:0 4px;">' + renderAocIcon('close', 11) + '</button>' +
+      '</div>' +
+      '<div class="aoc-slot-filled-body">' +
+        renderMaterialThumb(item.profile, true) +
+        '<div class="aoc-slot-meta">' +
+          '<div class="aoc-slot-item-name">' + aocEscapeHtml(item.displayName) + '</div>' +
+          '<div class="aoc-slot-sub">' +
+            '<span class="aoc-badge aoc-tabular">' + aocEscapeHtml(item.quality) + ' ×' + (item.useQty || 1) + '</span>' +
+            prepBadge +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function renderArenaAndTargetBar(reaction, composed) {
+    const shell = getDisciplineShell(state.discipline);
+    const stageState = resolveStageVisualState(reaction);
+    const bb = composed.blackbox;
+
+    // Update dynamic vessel hue & glow CSS variables on shell
+    $shell.style.setProperty('--aoc-vessel-hue', bb.vesselHex || '#6eb5c0');
+    $shell.style.setProperty('--aoc-vessel-glow', hexToRgbaGlow(bb.vesselHex || '#6eb5c0', 0.28));
+
+    $arena.innerHTML =
+      '<div class="aoc-slot-col">' +
+        renderSlotCard(shell.slots.primary) +
+        renderSlotCard(shell.slots.medium) +
+      '</div>' +
+      '<div class="aoc-stage-center">' +
+        '<div class="aoc-stage-wrap" data-aoc-stage-state="' + stageState + '">' +
+          '<div class="aoc-stage-aura"></div>' +
+          renderDisciplineStageSvg(state.discipline, stageState, state.slots) +
+        '</div>' +
+        '<div class="aoc-stage-caption">' +
+          '<span class="aoc-vessel-dot"></span>' +
+          '<span>' + aocEscapeHtml(shell.vesselStatusTitle + ' · ' + bb.vesselColorName) + '</span>' +
+          '<span class="aoc-muted">' + aocEscapeHtml(bb.thermalState) + '</span>' +
+        '</div>' +
+      '</div>' +
+      '<div class="aoc-slot-col">' +
+        renderSlotCard(shell.slots.secondary) +
+        renderSlotCard(shell.slots.catalyst) +
+      '</div>';
+
+    // Target bar controls
+    $tierToggle.innerHTML =
+      '<button type="button" class="' + (state.craftTier === 'semi' ? 'aoc-active' : '') + '" data-aoc-action="set-tier" data-aoc-value="semi">半成品</button>' +
+      '<button type="button" class="' + (state.craftTier === 'final' ? 'aoc-active' : '') + '" data-aoc-action="set-tier" data-aoc-value="final">成品</button>';
+    $targetNameInput.placeholder = shell.targetPlaceholder;
+    $blueprintCheckbox.checked = Boolean(state.hasBlueprint);
 
     const alerts = [];
     if (reaction.downgradeWarning) {
-      alerts.push('<div class="aoc-alert" data-aoc-warning="same-quality">' + renderAocIcon('warning', 14) + '<span>' + aocEscapeHtml(reaction.downgradeWarning) + '</span></div>');
+      alerts.push('<div class="aoc-alert" data-aoc-warning="same-quality">' + renderAocIcon('warning', 13) + '<span>' + aocEscapeHtml(reaction.downgradeWarning) + '</span></div>');
     }
     if (reaction.controlledLicenseWarning) {
-      alerts.push('<div class="aoc-alert aoc-alert-danger" data-aoc-warning="controlled">' + renderAocIcon('warning', 14) + '<span>' + aocEscapeHtml(reaction.controlledLicenseWarning) + '</span></div>');
+      alerts.push('<div class="aoc-alert aoc-alert-danger" data-aoc-warning="controlled">' + renderAocIcon('warning', 13) + '<span>' + aocEscapeHtml(reaction.controlledLicenseWarning) + '</span></div>');
     }
     if (reaction.blueprintWarning) {
-      alerts.push('<div class="aoc-alert" data-aoc-warning="blueprint">' + renderAocIcon('warning', 14) + '<span>' + aocEscapeHtml(reaction.blueprintWarning) + '</span></div>');
+      alerts.push('<div class="aoc-alert" data-aoc-warning="blueprint">' + renderAocIcon('warning', 13) + '<span>' + aocEscapeHtml(reaction.blueprintWarning) + '</span></div>');
     }
     $warningsArea.innerHTML = alerts.join('');
   }
 
-  function renderPreview(reaction, composed, actionText) {
+  function renderPreviewRail(reaction, composed) {
+    const isOpen = state.revealMode === 'open';
+    const tp = reaction.triPrima;
+    const bb = composed.blackbox;
+
+    const sPct = Math.round((tp.ratios.sulfur || 0) * 100);
+    const mPct = Math.round((tp.ratios.mercury || 0) * 100);
+    const lPct = Math.round((tp.ratios.salt || 0) * 100);
+
+    // Liquid heights: minimal 8% shimmer when ready so tubes feel alive, 0% when idle
+    const sH = reaction.ready ? Math.max(sPct > 0 ? 10 : 4, sPct) : 6;
+    const mH = reaction.ready ? Math.max(mPct > 0 ? 10 : 4, mPct) : 6;
+    const lH = reaction.ready ? Math.max(lPct > 0 ? 10 : 4, lPct) : 6;
+
+    $preview.setAttribute('data-aoc-preview-mode', state.revealMode);
+
+    const headHtml = isOpen
+      ? '<div class="aoc-preview-head">' +
+          '<span class="aoc-preview-title">' + renderAocIcon('eyeOpen', 13) + ' 明牌算子与检定加值解析</span>' +
+          '<span class="aoc-badge' + (tp.inGoldenMercuryBand ? ' aoc-badge-good' : '') + '">' +
+            (tp.inGoldenMercuryBand ? '黄金汞桥' : '三原素分布') +
+          '</span>' +
+        '</div>'
+      : '<div class="aoc-preview-head">' +
+          '<span class="aoc-preview-title">' + renderAocIcon('eyeClosed', 13) + ' 炉内黑箱感官视窗</span>' +
+          '<span class="aoc-badge">盲测态</span>' +
+        '</div>';
+
+    const gaugesHtml =
+      '<div class="aoc-gauges-rail">' +
+        '<div class="aoc-gauge-col">' +
+          '<span class="aoc-gauge-val">' + (isOpen ? sPct + '%' : '') + '</span>' +
+          '<div class="aoc-gauge-tube"><div class="aoc-gauge-liquid aoc-liq-s" style="height:' + sH + '%;"></div></div>' +
+          '<span class="aoc-gauge-label">' + renderAocIcon('sulfur', 11) + (isOpen ? ' 硫 S' : ' 硫') + '</span>' +
+        '</div>' +
+        '<div class="aoc-gauge-col">' +
+          '<span class="aoc-gauge-val">' + (isOpen ? mPct + '%' : '') + '</span>' +
+          '<div class="aoc-gauge-tube">' +
+            (isOpen ? '<div class="aoc-gauge-golden-band" title="25%-50% 黄金汞桥区间"></div>' : '') +
+            '<div class="aoc-gauge-liquid aoc-liq-m" style="height:' + mH + '%;"></div>' +
+          '</div>' +
+          '<span class="aoc-gauge-label">' + renderAocIcon('mercuryPrima', 11) + (isOpen ? ' 汞 M' : ' 汞') + '</span>' +
+        '</div>' +
+        '<div class="aoc-gauge-col">' +
+          '<span class="aoc-gauge-val">' + (isOpen ? lPct + '%' : '') + '</span>' +
+          '<div class="aoc-gauge-tube"><div class="aoc-gauge-liquid aoc-liq-l" style="height:' + lH + '%;"></div></div>' +
+          '<span class="aoc-gauge-label">' + renderAocIcon('salt', 11) + (isOpen ? ' 盐 L' : ' 盐') + '</span>' +
+        '</div>' +
+      '</div>';
+
+    let bottomHtml = '';
+    if (!isOpen) {
+      const fragsHtml = (bb.fragments || []).map((f) => '<span class="aoc-fragment">' + aocEscapeHtml(f) + '</span>').join('');
+      bottomHtml =
+        '<div class="aoc-thermo-wrap">' +
+          '<div class="aoc-thermo-bar" title="炉温感应"><div class="aoc-thermo-fill" style="width:' + bb.thermalLevel + '%;"></div></div>' +
+          '<div class="aoc-fragment-list">' + fragsHtml + '</div>' +
+        '</div>';
+    } else {
+      const bonusSignText = reaction.checkBonus > 0
+        ? '检定加成 ' + formatCheckBonus(reaction.checkBonus)
+        : (reaction.checkBonus < 0 ? '检定减值 ' + formatCheckBonus(reaction.checkBonus) : '检定 ±0');
+      bottomHtml =
+        '<div class="aoc-open-bonus-card" data-aoc-role="open-bonus-banner">' +
+          '<span class="aoc-bonus-big">' + aocEscapeHtml(bonusSignText) + '</span>' +
+          '<span class="aoc-bonus-sub">原版基准 DC 保持不变 (' + reaction.baseDc + ')</span>' +
+          (reaction.clampNote ? '<span class="aoc-bonus-sub">' + aocEscapeHtml(reaction.clampNote) + '</span>' : '') +
+        '</div>';
+    }
+
+    $preview.innerHTML = headHtml + gaugesHtml + bottomHtml;
+  }
+
+  function renderInspectorDrawer(reaction, composed, actionText) {
+    $inspector.classList.toggle('aoc-visible', Boolean(state.inspectorOpen));
+    if (!state.inspectorOpen) return;
+
     const isOpen = state.revealMode === 'open';
     const bb = composed.blackbox;
 
-    // Common sensory vessel card (always shown; numbers only in open mode)
-    const vesselCardHtml =
-      '<div class="aoc-vessel-meter" data-aoc-preview-mode="' + state.revealMode + '">' +
-        '<div class="aoc-vessel-swatch-row">' +
-          '<span class="aoc-section-label">' +
-            '<span class="aoc-vessel-dot" style="background:' + aocEscapeHtml(bb.vesselHex) + ';"></span>' +
-            '釜象 · ' + aocEscapeHtml(bb.vesselColorName) +
-          '</span>' +
-          '<span class="aoc-badge">' + aocEscapeHtml(bb.thermalState) + '</span>' +
-        '</div>' +
-        '<div class="aoc-thermo-bar" title="炉温指针"><div class="aoc-thermo-fill" style="width:' + bb.thermalLevel + '%;"></div></div>' +
-        '<div style="font-size:12px;">' + aocEscapeHtml(bb.sensoryVisual) + '</div>' +
-        '<div class="aoc-muted">' + aocEscapeHtml(bb.balanceHint) + '</div>' +
-        '<div class="aoc-muted">' + aocEscapeHtml(bb.skyWhisper) + '</div>' +
-      '</div>';
-
     if (!isOpen) {
-      // Pure Blackbox Mode: NO checkBonus numbers, NO S/M/L numbers, NO operator numeric deltas
-      const fragsHtml = (bb.fragments || []).map((f) => '<span class="aoc-fragment">' + aocEscapeHtml(f) + '</span>').join('');
-      $preview.innerHTML =
-        '<div class="aoc-card-head">' +
-          '<span class="aoc-section-label">' + renderAocIcon('eyeClosed', 15) + ' 炉内黑箱感官视窗</span>' +
-          '<span class="aoc-badge">数值隐藏</span>' +
+      $inspector.innerHTML =
+        '<div class="aoc-inv-title-row">' +
+          '<span class="aoc-section-label">' + renderAocIcon('eyeClosed', 14) + ' 炉内感官细察（黑箱态）</span>' +
+          '<div class="aoc-filter-row">' +
+            '<button type="button" class="aoc-btn aoc-btn-sm" data-aoc-action="set-reveal" data-aoc-value="open">' + renderAocIcon('eyeOpen', 12) + ' 切换明牌查看算子</button>' +
+            '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="toggle-inspector">' + renderAocIcon('close', 12) + '</button>' +
+          '</div>' +
         '</div>' +
-        vesselCardHtml +
-        '<div class="aoc-card">' +
-          '<span class="aoc-section-label">' + renderAocIcon('spark', 14) + ' 蒸气闪烁意象残片</span>' +
-          '<div class="aoc-fragment-list">' + fragsHtml + '</div>' +
-          '<div class="aoc-muted">当前处于默认黑箱模式：仅呈现物态感官与意象残片。点击【生产】时，确定性算出的检定加值与完整谜语将填入酒馆输入框供你审阅；也可随时切换顶部「明牌解析」查看全算子。</div>' +
+        '<div class="aoc-riddle-box">' +
+          '<div>' + aocEscapeHtml(bb.sensoryVisual) + '</div>' +
+          '<div class="aoc-muted" style="margin-top:4px;">' + aocEscapeHtml(bb.balanceHint + ' ' + bb.skyWhisper) + '</div>' +
         '</div>';
       return;
     }
 
-    // Open Mode: Full TriPrima, Golden Mercury Band, Operators, Sky Modifiers, Clamped checkBonus, Full Riddle & Action Preview
-    const tp = reaction.triPrima;
-    const sPct = Math.round(tp.ratios.sulfur * 100);
-    const mPct = Math.round(tp.ratios.mercury * 100);
-    const lPct = Math.round(tp.ratios.salt * 100);
-
-    const bonusSignText = reaction.checkBonus > 0
-      ? '检定加成 ' + formatCheckBonus(reaction.checkBonus)
-      : (reaction.checkBonus < 0 ? '检定减值 ' + formatCheckBonus(reaction.checkBonus) : '检定 ±0');
     const opRowsHtml = reaction.allModifiers.length > 0
       ? reaction.allModifiers.map((op) => {
           const badgeCls = op.delta > 0 ? 'aoc-badge-good' : 'aoc-badge-danger';
-          const deltaLabel = formatCheckBonusLabel(op.delta);
           return '<div class="aoc-op-item">' +
-            '<div class="aoc-op-top"><span>' + aocEscapeHtml(op.name) + '</span><span class="aoc-badge ' + badgeCls + '">' + deltaLabel + '</span></div>' +
+            '<div class="aoc-op-top"><span>' + aocEscapeHtml(op.name) + '</span><span class="aoc-badge ' + badgeCls + '">' + aocEscapeHtml(formatCheckBonusLabel(op.delta)) + '</span></div>' +
             '<div class="aoc-muted">' + aocEscapeHtml(op.detail) + '</div>' +
           '</div>';
         }).join('')
-      : '<div class="aoc-muted">当前尚未触发特殊配伍算子（检定 ±0）。</div>';
+      : '<div class="aoc-muted">当前未触发特殊神秘学配伍算子（检定 ±0）。</div>';
 
-    $preview.innerHTML =
-      '<div class="aoc-card-head">' +
-        '<span class="aoc-section-label">' + renderAocIcon('eyeOpen', 15) + ' 明牌算子与检定加值解析</span>' +
-        '<span class="aoc-badge aoc-badge-accent">完全透明</span>' +
+    $inspector.innerHTML =
+      '<div class="aoc-inv-title-row">' +
+        '<span class="aoc-section-label">' + renderAocIcon('sliders', 14) + ' 明牌算子明细与行动文本预览</span>' +
+        '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="toggle-inspector">' + renderAocIcon('close', 12) + '</button>' +
       '</div>' +
-      '<div class="aoc-dc-banner" data-aoc-role="open-bonus-banner">' +
+      '<div class="aoc-inspector-grid">' +
+        '<div class="aoc-op-list">' +
+          opRowsHtml +
+          (composed.riddle && composed.riddle.fullText
+            ? '<div class="aoc-riddle-box">' + aocEscapeHtml(composed.riddle.fullText) + '</div>'
+            : '') +
+        '</div>' +
         '<div>' +
-          '<div class="aoc-muted">原版基准 DC 保持不变（' + aocEscapeHtml(reaction.effectiveQuality) + '基准 DC <strong>' + reaction.baseDc + '</strong>）</div>' +
-          (reaction.clampNote ? '<div class="aoc-muted">' + aocEscapeHtml(reaction.clampNote) + '</div>' : '') +
+          (actionText
+            ? '<pre class="aoc-pre-preview">' + aocEscapeHtml(actionText) + '</pre>'
+            : '<div class="aoc-muted">请至少填入主材与副材以生成行动文本预览。</div>') +
         '</div>' +
-        '<span class="aoc-dc-big">' + aocEscapeHtml(bonusSignText) + '</span>' +
-      '</div>' +
-      '<div class="aoc-card">' +
-        '<div class="aoc-card-head">' +
-          '<span class="aoc-section-label">三原素分布</span>' +
-          '<span class="aoc-badge' + (tp.inGoldenMercuryBand ? ' aoc-badge-good' : '') + '">' +
-            (tp.inGoldenMercuryBand ? '汞桥落入黄金区间' : '汞占比 ' + mPct + '% (目标 25%-50%)') +
-          '</span>' +
-        '</div>' +
-        '<div class="aoc-triprima-row">' +
-          '<div class="aoc-triprima-item"><span>' + renderAocIcon('sulfur', 12) + ' 硫 S</span><div class="aoc-bar-track"><div class="aoc-bar-fill" style="width:' + sPct + '%;"></div></div><span>' + tp.sulfur + ' (' + sPct + '%)</span></div>' +
-          '<div class="aoc-triprima-item"><span>' + renderAocIcon('mercuryPrima', 12) + ' 汞 M</span><div class="aoc-bar-track"><div class="aoc-bar-fill" style="width:' + mPct + '%;"></div></div><span>' + tp.mercury + ' (' + mPct + '%)</span></div>' +
-          '<div class="aoc-triprima-item"><span>' + renderAocIcon('salt', 12) + ' 盐 L</span><div class="aoc-bar-track"><div class="aoc-bar-fill" style="width:' + lPct + '%;"></div></div><span>' + tp.salt + ' (' + lPct + '%)</span></div>' +
-        '</div>' +
-        '<div class="aoc-muted">寒热极性 Heat：' + reaction.polarity.avgHeat + '（极差 ' + reaction.polarity.heatSpan + '） · 动静秩序 Order：' + reaction.polarity.avgOrder + '</div>' +
-      '</div>' +
-      '<div class="aoc-card">' +
-        '<span class="aoc-section-label">触发算子与天时明细</span>' +
-        '<div class="aoc-op-list">' + opRowsHtml + '</div>' +
-      '</div>' +
-      (composed.riddle && composed.riddle.fullText
-        ? '<div class="aoc-card">' +
-            '<span class="aoc-section-label">三段式空泛谜语叙事方向</span>' +
-            '<div class="aoc-riddle-box">' + aocEscapeHtml(composed.riddle.fullText) + '</div>' +
-          '</div>'
-        : '') +
-      (actionText
-        ? '<div class="aoc-card">' +
-            '<span class="aoc-section-label">即将填入输入框的行动文本预览</span>' +
-            '<pre class="aoc-pre-preview">' + aocEscapeHtml(actionText) + '</pre>' +
-          '</div>'
-        : '');
+      '</div>';
   }
 
-  function renderFooter(reaction) {
+  function renderFooter(reaction, composed) {
+    const shell = getDisciplineShell(state.discipline);
+    const bb = composed.blackbox;
     let confirmHtml = '';
     if (state.pendingConfirm) {
       confirmHtml =
         '<div class="aoc-confirm-strip" data-aoc-role="overwrite-confirm">' +
           '<div class="aoc-confirm-text">' +
-            '<strong>检测到聊天输入框内已有草稿：</strong>「' + aocEscapeHtml(state.pendingConfirm.existingPreview) + '」——请选择处理方式（绝不静默覆盖）：' +
+            '<strong>输入框已有草稿：</strong>「' + aocEscapeHtml(state.pendingConfirm.existingPreview) + '」' +
           '</div>' +
           '<div class="aoc-confirm-btns">' +
             '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-active" data-aoc-action="confirm-append">追加到末尾</button>' +
@@ -4937,17 +6747,28 @@ function createCraftingWorkbench(options) {
         '</div>';
     }
 
+    const whisperMsg = state.statusMessage || (reaction.ready ? bb.sensoryVisual : bb.balanceHint);
     const canProduce = Boolean(reaction.canProduce);
+
     $footer.innerHTML =
       confirmHtml +
       '<div class="aoc-footer-main">' +
-        '<span class="aoc-muted" data-aoc-role="status-msg">' + aocEscapeHtml(state.statusMessage) + '</span>' +
+        '<div class="aoc-whisper-strip">' +
+          renderAocIcon('spark', 13) +
+          '<span class="aoc-whisper-text" data-aoc-role="status-msg" title="' + aocEscapeHtml(whisperMsg) + '">' + aocEscapeHtml(whisperMsg) + '</span>' +
+          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="toggle-inspector" title="展开算子明细与行动文本预览">' +
+            renderAocIcon(state.inspectorOpen ? 'chevronDown' : 'chevronUp', 12) + ' 明细' +
+          '</button>' +
+        '</div>' +
         '<div class="aoc-footer-actions">' +
-          '<button type="button" class="aoc-btn" data-aoc-action="copy-action"' + (!canProduce ? ' disabled' : '') + '>' +
-            renderAocIcon('copy', 14) + ' 仅复制' +
+          '<button type="button" class="aoc-btn aoc-btn-sm aoc-mobile-only" data-aoc-action="open-drawer">' +
+            renderAocIcon('drawer', 13) + ' 素材匣(' + state.inventory.length + ')' +
+          '</button>' +
+          '<button type="button" class="aoc-btn aoc-btn-sm" data-aoc-action="copy-action"' + (!canProduce ? ' disabled' : '') + '>' +
+            renderAocIcon('copy', 13) + ' 复制' +
           '</button>' +
           '<button type="button" class="aoc-btn aoc-btn-primary" data-aoc-action="produce"' + (!canProduce ? ' disabled' : '') + '>' +
-            renderAocIcon('spark', 14) + ' 生产并填入输入框' +
+            renderAocIcon('spark', 14) + ' ' + aocEscapeHtml(shell.produceLabel) +
           '</button>' +
         '</div>' +
       '</div>';
@@ -4958,21 +6779,32 @@ function createCraftingWorkbench(options) {
     overlay.classList.remove('aoc-theme-parchment', 'aoc-theme-obsidian');
     overlay.classList.add('aoc-theme-' + state.theme);
     const { skyContext, reaction, composed, actionText } = computeCurrentReaction();
-    renderHeader(skyContext);
-    renderSubbar(reaction);
+    renderHeader(skyContext, reaction);
+    renderSkyPopover(skyContext);
     renderInventory();
-    renderPreprocessStation();
-    renderVessel(reaction);
-    renderPreview(reaction, composed, actionText);
-    renderFooter(reaction);
+    renderStepper(reaction);
+    renderPreprocessPopover();
+    renderArenaAndTargetBar(reaction, composed);
+    renderPreviewRail(reaction, composed);
+    renderInspectorDrawer(reaction, composed, actionText);
+    renderFooter(reaction, composed);
   }
 
   function findInventoryByStackId(stackId) {
     return state.inventory.find((it) => it.stackId === stackId) || null;
   }
 
+  function pickAutoTargetSlot() {
+    if (state.pendingTargetSlot) return state.pendingTargetSlot;
+    if (!state.slots.primary) return 'primary';
+    if (!state.slots.secondary) return 'secondary';
+    if (!state.slots.medium) return 'medium';
+    if (!state.slots.catalyst) return 'catalyst';
+    return 'primary';
+  }
+
   function assignItemToSlot(slotKey, itemEntry) {
-    if (!itemEntry || !SLOT_DEFS.some((s) => s.key === slotKey)) return;
+    if (!itemEntry || ['primary', 'secondary', 'medium', 'catalyst'].indexOf(slotKey) < 0) return;
     state.slots[slotKey] = {
       ...itemEntry,
       useQty: itemEntry.useQty || 1
@@ -4984,8 +6816,9 @@ function createCraftingWorkbench(options) {
     state.pendingTargetSlot = null;
     state.drawerOpen = false;
     state.pendingConfirm = null;
-    state.statusMessage = '已将[' + itemEntry.displayName + ']置入' + (SLOT_DEFS.find((s) => s.key === slotKey).label);
+    state.statusMessage = '';
     renderAll();
+    triggerDropPulse();
   }
 
   async function dispatchActionText(actionText, mode, sourceLabel) {
@@ -4997,156 +6830,240 @@ function createCraftingWorkbench(options) {
         existingPreview: res.existingPreview || '（已有内容）',
         sourceLabel: sourceLabel || '生产行动文本'
       };
-      state.statusMessage = '输入框非空，请确认追加、替换或仅复制。';
+      state.statusMessage = '检测到聊天输入框非空，请选择追加、替换或仅复制。';
       renderAll();
       return;
     }
     state.pendingConfirm = null;
     if (res.status === 'written') {
-      state.statusMessage = '已将' + (sourceLabel || '生产行动文本') + '填入聊天输入框（' + (res.modeUsed === 'append' ? '已追加' : '已写入') + '）。';
+      state.statusMessage = '已将' + (sourceLabel || '生产行动文本') + '填入聊天输入框。';
       renderAll();
-      // Keep UI state clean; close workbench after short tick or immediately if desired
       close();
       return;
     }
     if (res.status === 'copied' || res.status === 'copied-no-textarea') {
       state.statusMessage = res.status === 'copied-no-textarea'
-        ? '未定位到聊天输入框，已自动复制到剪贴板。'
+        ? '未定位到聊天输入框，已复制到剪贴板。'
         : '已将行动文本复制到剪贴板。';
       renderAll();
       return;
     }
-    state.statusMessage = '未能写入输入框，请手动在明牌模式复制文本。';
+    state.statusMessage = '未能写入输入框，可在明牌明细中手动复制。';
     renderAll();
   }
 
-  // Event delegation on overlay
+  // Click delegation on overlay
   overlay.addEventListener('click', (ev) => {
     if (ev.target === overlay) {
       close();
       return;
     }
-    const target = ev.target && ev.target.closest ? ev.target.closest('[data-aoc-action]') : null;
-    if (!target) return;
 
-    const action = target.getAttribute('data-aoc-action');
-    const val = target.getAttribute('data-aoc-value');
-    const slotKey = target.getAttribute('data-aoc-slot');
-    const stackId = target.getAttribute('data-aoc-stack');
+    const actionEl = ev.target && ev.target.closest ? ev.target.closest('[data-aoc-action]') : null;
+    if (actionEl) {
+      const action = actionEl.getAttribute('data-aoc-action');
+      const val = actionEl.getAttribute('data-aoc-value');
+      const slotKey = actionEl.getAttribute('data-aoc-slot');
+      const stackId = actionEl.getAttribute('data-aoc-stack');
 
-    if (action === 'close') {
-      close();
-    } else if (action === 'refresh-inv') {
-      refreshInventoryFromHost();
-      state.statusMessage = '已重新只读扫描背包（发现 ' + state.inventory.length + ' 种可调剂素材）。';
-      renderAll();
-    } else if (action === 'toggle-theme') {
-      state.theme = state.theme === 'obsidian' ? 'parchment' : 'obsidian';
-      saveAocPrefs({ theme: state.theme }, win);
-      onThemeChange(state.theme);
-      renderAll();
-    } else if (action === 'set-discipline' && CRAFT_DISCIPLINES[val]) {
-      state.discipline = val;
-      const methods = listPreprocessMethods(val);
-      state.preprocessMethodId = methods[0].id;
-      saveAocPrefs({ discipline: val }, win);
-      renderAll();
-    } else if (action === 'set-reveal') {
-      state.revealMode = val === 'open' ? 'open' : 'blackbox';
-      saveAocPrefs({ revealMode: state.revealMode }, win);
-      renderAll();
-    } else if (action === 'set-inv-filter') {
-      state.invFilter = val || 'all';
-      renderInventory();
-    } else if (action === 'open-drawer') {
-      state.drawerOpen = true;
-      renderInventory();
-    } else if (action === 'close-drawer') {
-      state.drawerOpen = false;
-      state.pendingTargetSlot = null;
-      renderInventory();
-    } else if (action === 'pick-slot') {
-      state.pendingTargetSlot = slotKey;
-      state.drawerOpen = true;
-      state.statusMessage = '请从背包素材中择取放入「' + slotKey + '」槽位。';
-      renderAll();
-    } else if (action === 'assign-slot') {
-      const found = findInventoryByStackId(stackId);
-      if (found) assignItemToSlot(slotKey, found);
-    } else if (action === 'clear-slot' && slotKey) {
-      state.slots[slotKey] = null;
-      state.pendingConfirm = null;
-      renderAll();
-    } else if (action === 'clear-all-slots') {
-      state.slots = { primary: null, secondary: null, medium: null, catalyst: null };
-      state.pendingConfirm = null;
-      state.statusMessage = '已清空反应釜四槽。';
-      renderAll();
-    } else if (action === 'to-preprocess') {
-      const found = findInventoryByStackId(stackId);
-      if (found) {
-        state.preprocessItem = found;
-        state.preprocessOpen = true;
-        state.preprocessQty = 1;
+      if (action === 'close') {
+        close();
+      } else if (action === 'close-popovers') {
+        state.skyPopoverOpen = false;
+        state.preprocessOpen = false;
+        renderAll();
+      } else if (action === 'toggle-sky-popover') {
+        state.skyPopoverOpen = !state.skyPopoverOpen;
+        state.preprocessOpen = false;
+        renderAll();
+      } else if (action === 'toggle-inspector') {
+        state.inspectorOpen = !state.inspectorOpen;
+        renderAll();
+      } else if (action === 'toggle-inv-collapse') {
+        state.invCollapsed = !state.invCollapsed;
+        renderInventory();
+      } else if (action === 'refresh-inv') {
+        refreshInventoryFromHost();
+        state.statusMessage = '已刷新背包（识别 ' + state.inventory.length + ' 种原料）。';
+        renderAll();
+      } else if (action === 'toggle-theme') {
+        state.theme = state.theme === 'obsidian' ? 'parchment' : 'obsidian';
+        saveAocPrefs({ theme: state.theme }, win);
+        onThemeChange(state.theme);
+        renderAll();
+      } else if (action === 'set-discipline' && CRAFT_DISCIPLINES[val]) {
+        state.discipline = val;
+        const methods = listPreprocessMethods(val);
+        state.preprocessMethodId = methods[0].id;
+        saveAocPrefs({ discipline: val }, win);
+        renderAll();
+      } else if (action === 'set-reveal') {
+        state.revealMode = val === 'open' ? 'open' : 'blackbox';
+        saveAocPrefs({ revealMode: state.revealMode }, win);
+        renderAll();
+      } else if (action === 'set-inv-scope') {
+        state.invScope = val === 'occult' ? 'occult' : 'all';
+        saveAocPrefs({ invScope: state.invScope }, win);
+        refreshInventoryFromHost();
+        renderAll();
+      } else if (action === 'set-inv-filter') {
+        state.invFilter = val || 'all';
+        renderInventory();
+      } else if (action === 'open-drawer') {
+        state.drawerOpen = true;
+        renderInventory();
+      } else if (action === 'close-drawer') {
         state.drawerOpen = false;
-        state.statusMessage = '已将[' + found.displayName + ']置入前道基础加工仪式位。';
+        state.pendingTargetSlot = null;
+        renderInventory();
+      } else if (action === 'click-step') {
+        const stepIdx = parseInt(actionEl.getAttribute('data-aoc-step'), 10);
+        if (stepIdx === 0) {
+          state.preprocessOpen = !state.preprocessOpen;
+          state.skyPopoverOpen = false;
+          renderAll();
+        } else {
+          state.preprocessOpen = false;
+          let target = 'primary';
+          if (stepIdx === 1) target = 'primary';
+          else if (stepIdx === 2) target = !state.slots.secondary ? 'secondary' : 'medium';
+          else if (stepIdx === 3) target = 'catalyst';
+          state.pendingTargetSlot = target;
+          if ((win.innerWidth || 1280) <= 959) {
+            state.drawerOpen = true;
+          }
+          renderAll();
+        }
+      } else if (action === 'pick-slot' && slotKey) {
+        state.pendingTargetSlot = slotKey;
+        if ((win.innerWidth || 1280) <= 959) {
+          state.drawerOpen = true;
+        }
+        renderAll();
+      } else if (action === 'assign-slot') {
+        ev.stopPropagation();
+        const found = findInventoryByStackId(stackId);
+        if (found) assignItemToSlot(slotKey, found);
+      } else if (action === 'clear-slot' && slotKey) {
+        ev.stopPropagation();
+        state.slots[slotKey] = null;
+        state.pendingConfirm = null;
+        state.statusMessage = '';
+        renderAll();
+      } else if (action === 'clear-all-slots') {
+        state.slots = { primary: null, secondary: null, medium: null, catalyst: null };
+        state.pendingConfirm = null;
+        state.statusMessage = '已清空全槽。';
+        renderAll();
+      } else if (action === 'to-preprocess') {
+        ev.stopPropagation();
+        const found = findInventoryByStackId(stackId);
+        if (found) {
+          state.preprocessItem = found;
+          state.preprocessOpen = true;
+          state.skyPopoverOpen = false;
+          state.preprocessQty = 1;
+          state.drawerOpen = false;
+          renderAll();
+        }
+      } else if (action === 'set-prep-method') {
+        state.preprocessMethodId = val;
+        renderPreprocessPopover();
+      } else if (action === 'clear-preprocess') {
+        state.preprocessItem = null;
+        renderPreprocessPopover();
+      } else if (action === 'commit-preprocess') {
+        if (state.preprocessItem) {
+          const transformed = applyPreprocessTransform(
+            state.preprocessItem,
+            state.preprocessMethodId,
+            state.discipline,
+            state.preprocessQty
+          );
+          if (transformed) {
+            state.preprocessItem = null;
+            state.preprocessOpen = false;
+            assignItemToSlot(slotKey || 'primary', transformed);
+          }
+        }
+      } else if (action === 'produce-preprocess-only') {
+        if (state.preprocessItem) {
+          const transformed = applyPreprocessTransform(
+            state.preprocessItem,
+            state.preprocessMethodId,
+            state.discipline,
+            state.preprocessQty
+          );
+          const text = buildPreprocessActionText({
+            discipline: state.discipline,
+            preprocessedItem: transformed
+          });
+          state.preprocessOpen = false;
+          dispatchActionText(text, 'auto', '基础加工文本');
+        }
+      } else if (action === 'set-tier') {
+        state.craftTier = val === 'semi' ? 'semi' : 'final';
+        renderAll();
+      } else if (action === 'produce') {
+        const { actionText } = computeCurrentReaction();
+        dispatchActionText(actionText, 'auto', '生产制作文本');
+      } else if (action === 'copy-action') {
+        const { actionText } = computeCurrentReaction();
+        dispatchActionText(actionText, 'copy', '生产制作文本');
+      } else if (action === 'confirm-append' && state.pendingConfirm) {
+        dispatchActionText(state.pendingConfirm.actionText, 'append', state.pendingConfirm.sourceLabel);
+      } else if (action === 'confirm-replace' && state.pendingConfirm) {
+        dispatchActionText(state.pendingConfirm.actionText, 'replace', state.pendingConfirm.sourceLabel);
+      } else if (action === 'confirm-copy' && state.pendingConfirm) {
+        dispatchActionText(state.pendingConfirm.actionText, 'copy', state.pendingConfirm.sourceLabel);
+      } else if (action === 'confirm-cancel') {
+        state.pendingConfirm = null;
+        state.statusMessage = '已取消写入，保留原草稿。';
         renderAll();
       }
-    } else if (action === 'toggle-preprocess') {
-      state.preprocessOpen = !state.preprocessOpen;
-      renderPreprocessStation();
-    } else if (action === 'set-prep-method') {
-      state.preprocessMethodId = val;
-      renderPreprocessStation();
-    } else if (action === 'clear-preprocess') {
-      state.preprocessItem = null;
-      renderPreprocessStation();
-    } else if (action === 'commit-preprocess') {
-      if (state.preprocessItem) {
-        const transformed = applyPreprocessTransform(
-          state.preprocessItem,
-          state.preprocessMethodId,
-          state.discipline,
-          state.preprocessQty
-        );
-        if (transformed) {
-          state.preprocessItem = null;
-          assignItemToSlot(slotKey || 'primary', transformed);
-        }
+      return;
+    }
+
+    // Direct click on a material tile assigns to active/next empty slot
+    const cardEl = ev.target && ev.target.closest ? ev.target.closest('.aoc-inv-card[data-aoc-stack]') : null;
+    if (cardEl) {
+      const found = findInventoryByStackId(cardEl.getAttribute('data-aoc-stack'));
+      if (found) {
+        assignItemToSlot(pickAutoTargetSlot(), found);
       }
-    } else if (action === 'produce-preprocess-only') {
-      if (state.preprocessItem) {
-        const transformed = applyPreprocessTransform(
-          state.preprocessItem,
-          state.preprocessMethodId,
-          state.discipline,
-          state.preprocessQty
-        );
-        const text = buildPreprocessActionText({
-          discipline: state.discipline,
-          preprocessedItem: transformed
-        });
-        dispatchActionText(text, 'auto', '基础加工文本');
-      }
-    } else if (action === 'set-tier') {
-      state.craftTier = val === 'semi' ? 'semi' : 'final';
-      renderAll();
-    } else if (action === 'produce') {
-      const { actionText } = computeCurrentReaction();
-      dispatchActionText(actionText, 'auto', '生产制作文本');
-    } else if (action === 'copy-action') {
-      const { actionText } = computeCurrentReaction();
-      dispatchActionText(actionText, 'copy', '生产制作文本');
-    } else if (action === 'confirm-append' && state.pendingConfirm) {
-      dispatchActionText(state.pendingConfirm.actionText, 'append', state.pendingConfirm.sourceLabel);
-    } else if (action === 'confirm-replace' && state.pendingConfirm) {
-      dispatchActionText(state.pendingConfirm.actionText, 'replace', state.pendingConfirm.sourceLabel);
-    } else if (action === 'confirm-copy' && state.pendingConfirm) {
-      dispatchActionText(state.pendingConfirm.actionText, 'copy', state.pendingConfirm.sourceLabel);
-    } else if (action === 'confirm-cancel') {
-      state.pendingConfirm = null;
-      state.statusMessage = '已取消写入，保留输入框原草稿。';
-      renderAll();
+    }
+  });
+
+  // HTML5 Drag & Drop from Inventory Tile onto Any Satellite Crystal Slot
+  overlay.addEventListener('dragstart', (ev) => {
+    const cardEl = ev.target && ev.target.closest ? ev.target.closest('.aoc-inv-card[data-aoc-stack]') : null;
+    if (!cardEl || !ev.dataTransfer) return;
+    ev.dataTransfer.setData('text/plain', cardEl.getAttribute('data-aoc-stack') || '');
+    ev.dataTransfer.effectAllowed = 'copy';
+  });
+
+  overlay.addEventListener('dragover', (ev) => {
+    const slotEl = ev.target && ev.target.closest ? ev.target.closest('.aoc-slot[data-aoc-slot]') : null;
+    if (!slotEl) return;
+    ev.preventDefault();
+    slotEl.classList.add('aoc-slot-dragover');
+  });
+
+  overlay.addEventListener('dragleave', (ev) => {
+    const slotEl = ev.target && ev.target.closest ? ev.target.closest('.aoc-slot[data-aoc-slot]') : null;
+    if (slotEl) slotEl.classList.remove('aoc-slot-dragover');
+  });
+
+  overlay.addEventListener('drop', (ev) => {
+    const slotEl = ev.target && ev.target.closest ? ev.target.closest('.aoc-slot[data-aoc-slot]') : null;
+    if (!slotEl) return;
+    ev.preventDefault();
+    slotEl.classList.remove('aoc-slot-dragover');
+    const stackId = ev.dataTransfer ? ev.dataTransfer.getData('text/plain') : '';
+    const found = findInventoryByStackId(stackId);
+    const slotKey = slotEl.getAttribute('data-aoc-slot');
+    if (found && slotKey) {
+      assignItemToSlot(slotKey, found);
     }
   });
 
@@ -5158,8 +7075,10 @@ function createCraftingWorkbench(options) {
 
   $targetNameInput.addEventListener('input', () => {
     state.targetName = $targetNameInput.value;
-    const { reaction, composed, actionText } = computeCurrentReaction();
-    renderPreview(reaction, composed, actionText);
+    if (state.inspectorOpen) {
+      const { reaction, composed, actionText } = computeCurrentReaction();
+      renderInspectorDrawer(reaction, composed, actionText);
+    }
   });
 
   $targetQualitySelect.addEventListener('change', () => {
@@ -5188,9 +7107,15 @@ function createCraftingWorkbench(options) {
   });
 
   function onKeyDown(ev) {
-    if (state.open && ev.key === 'Escape') {
-      close();
+    if (!state.open || ev.key !== 'Escape') return;
+    if (state.skyPopoverOpen || state.preprocessOpen || state.inspectorOpen) {
+      state.skyPopoverOpen = false;
+      state.preprocessOpen = false;
+      state.inspectorOpen = false;
+      renderAll();
+      return;
     }
+    close();
   }
   win.addEventListener('keydown', onKeyDown);
 
@@ -5207,12 +7132,18 @@ function createCraftingWorkbench(options) {
     refreshInventoryFromHost();
     state.open = true;
     state.pendingConfirm = null;
+    state.skyPopoverOpen = false;
+    state.preprocessOpen = false;
+    state.inspectorOpen = false;
     renderAll();
   }
 
   function close() {
     state.open = false;
     state.drawerOpen = false;
+    state.skyPopoverOpen = false;
+    state.preprocessOpen = false;
+    state.inspectorOpen = false;
     state.pendingConfirm = null;
     overlay.classList.remove('aoc-open');
   }
@@ -5239,8 +7170,10 @@ function createCraftingWorkbench(options) {
         theme: state.theme,
         revealMode: state.revealMode,
         discipline: state.discipline,
+        invScope: state.invScope,
         craftTier: state.craftTier,
         inventoryCount: state.inventory.length,
+        plainCount: state.plainCount,
         filteredCount: state.filteredCount,
         sourceShape: state.sourceShape,
         skyContext,
@@ -5250,6 +7183,9 @@ function createCraftingWorkbench(options) {
       };
     },
     destroy() {
+      if (state.dropPulseTimer) clearTimeout(state.dropPulseTimer);
+      overlay.removeEventListener('load', onThumbImgLoad, true);
+      overlay.removeEventListener('error', onThumbImgError, true);
       win.removeEventListener('keydown', onKeyDown);
       if (typeof unsubProvider === 'function') {
         try { unsubProvider(); } catch (_) {}

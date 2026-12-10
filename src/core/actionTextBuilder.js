@@ -1,6 +1,6 @@
 'use strict';
 
-const { CRAFT_DISCIPLINES } = require('./occultLexicon.js');
+const { CRAFT_DISCIPLINES, getDisciplineShell } = require('./occultLexicon.js');
 const { sanitizeNoStatNumbers } = require('./riddleComposer.js');
 
 function formatCheckBonus(bonus) {
@@ -60,6 +60,7 @@ function buildReactionActionText(params) {
   }
 
   const disc = reaction.discipline || CRAFT_DISCIPLINES.alchemy;
+  const shell = getDisciplineShell(disc.id);
   const tierLabel = reaction.craftTier === 'semi' ? '半成品' : '成品';
   const qtyText = '×' + reaction.quantity;
   const blueprintNote = reaction.craftTier === 'final'
@@ -82,7 +83,7 @@ function buildReactionActionText(params) {
     }
   }
   if (preprocessSteps.length > 0) {
-    lines.push('- 前道处理：' + preprocessSteps.join('；') + '，再入釜配伍');
+    lines.push('- 前道处理：' + preprocessSteps.join('；') + shell.preprocessJoinText);
   }
 
   const slotMaterialList = reaction.entries.map(formatSlotMaterialItem).join(' + ');
@@ -108,10 +109,10 @@ function buildReactionActionText(params) {
 
   const riddleText = composed && composed.riddle && composed.riddle.fullText
     ? sanitizeNoStatNumbers(composed.riddle.fullText)
-    : '「釜中气机平稳流转，成器之韵静待开炉揭晓。」';
+    : '「器中气机平稳流转，成器之韵静待揭晓。」';
 
   lines.push(
-    '- 釜中征兆与成器叙事方向（仅作过程异象与检定成功/精益求精时的词条延伸方向，具体成败、损耗与数值区间严格服从d20检定与<品质效果限定规则>）：'
+    '- ' + shell.riddleHeading + '（仅作过程异象与检定成功/精益求精时的词条延伸方向，具体成败、损耗与数值区间严格服从d20检定与<品质效果限定规则>）：'
   );
   lines.push('  ' + riddleText);
 

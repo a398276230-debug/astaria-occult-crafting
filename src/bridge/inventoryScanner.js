@@ -257,19 +257,23 @@ function extractActorStats(statData) {
   };
 }
 
-function scanInventoryForCrafting(statData, catalog) {
+function scanInventoryForCrafting(statData, catalog, options) {
   const rawInv = locateInventorySource(statData);
   const extracted = extractRawInventoryItems(rawInv);
   const index = buildMatcherIndex(catalog || BUILTIN_OCCULT_CATALOG);
   const matched = [];
   let filteredCount = 0;
+  let plainCount = 0;
 
   for (let i = 0; i < extracted.items.length; i++) {
     const raw = extracted.items[i];
-    const hit = matchInventoryItem(raw, index);
+    const hit = matchInventoryItem(raw, index, options);
     if (!hit) {
       filteredCount++;
       continue;
+    }
+    if (hit.matchSource === 'plain-material') {
+      plainCount++;
     }
     matched.push({
       stackId: hit.profile.id + '::' + hit.quality + '::' + i,
@@ -289,6 +293,7 @@ function scanInventoryForCrafting(statData, catalog) {
   return {
     items: matched,
     filteredCount,
+    plainCount,
     totalRawCount: extracted.items.length,
     sourceShape: extracted.sourceShape,
     actorStats: extractActorStats(statData)

@@ -1,6 +1,6 @@
 'use strict';
 
-const AOC_VERSION = '0.1.0';
+const AOC_VERSION = '0.3.0';
 const AOC_MOD_ID = 'astaria-occult-crafting';
 const AOC_SCRIPT_NAME = '阿斯塔利亚 · 神秘学生产调剂台';
 const AOC_STORAGE_KEY = 'aoc_prefs_v1';
@@ -11,7 +11,7 @@ const AOC_BUILD_META = Object.freeze({
   modId: AOC_MOD_ID,
   scriptName: AOC_SCRIPT_NAME,
   storageKey: AOC_STORAGE_KEY,
-  specVersion: 'v0.2'
+  specVersion: 'v0.3'
 });
 
 function aocClamp(value, min, max) {

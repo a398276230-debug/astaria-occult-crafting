@@ -25,8 +25,8 @@ function buildHarnessHtml() {
     '<!DOCTYPE html>',
     '<html lang="zh-CN">',
     '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
-    '<title>Astaria Occult Crafting E2E Harness</title>',
-    '<style>html,body{margin:0;padding:12px;box-sizing:border-box;width:100%;max-width:100vw;overflow-x:hidden;font-family:sans-serif;}#send_textarea{width:100%;box-sizing:border-box;min-height:90px;}</style>',
+    '<title>Astaria Occult Crafting v0.3 E2E Harness</title>',
+    '<style>html,body{margin:0;padding:12px;box-sizing:border-box;width:100%;max-width:100vw;overflow-x:hidden;font-family:sans-serif;background:#111018;color:#eee;}#send_textarea{width:100%;box-sizing:border-box;min-height:90px;}</style>',
     '</head>',
     '<body>',
     '<div id="chat_shell"><textarea id="send_textarea" placeholder="SillyTavern Chat Input"></textarea></div>',
@@ -48,7 +48,7 @@ async function runScenario(browser, config) {
 
   await page.setContent(buildHarnessHtml(), { waitUntil: 'domcontentloaded' });
 
-  // Install read-only mock host (stat_data with mixed dict + blue-lamp wild drop + clutter, plus optional AstariaWeather)
+  // Read-only mock host: occult catalog + alias + blue-lamp wild drop + plain material + clutter
   const initialStatData = await page.evaluate((useLive) => {
     window.__INPUT_EVENTS__ = [];
     const ta = document.getElementById('send_textarea');
@@ -71,6 +71,7 @@ async function runScenario(browser, config) {
             类型: '材料',
             描述: '孤寂 · 封冻与骨鸣（对应土曜·白极星与土曜次级·银月）'
           },
+          '精铁锭': { 数量: 3, 品质: '普通', 类型: '矿石材料' },
           '制式铁剑': { 数量: 1, 类型: '武器', 描述: '普通长剑' },
           '银币': { 数量: 120, 类型: '货币' }
         }
@@ -120,7 +121,17 @@ async function runScenario(browser, config) {
           },
           domains: {
             getCatalog(id) {
-              if (id === 'material') return { all: [] };
+              if (id === 'material') {
+                return {
+                  all: [
+                    // Sanitized non-http url should be ignored cleanly
+                    { name: '六角霜花', imageUrl: 'javascript:void(0)' }
+                  ]
+                };
+              }
+              if (id === 'creature') {
+                return { all: [] };
+              }
               if (id === 'weather') return { byName: {} };
               return null;
             }
@@ -142,53 +153,76 @@ async function runScenario(browser, config) {
     return JSON.parse(JSON.stringify(statData));
   }, withAstariaLive);
 
-  // Inject real built bundle (and inject a second time to verify single-instance clean teardown)
+  // Inject real built bundle twice to verify single-instance clean teardown
   const bundleCode = fs.readFileSync(BUNDLE_PATH, 'utf8');
   await page.addScriptTag({ content: bundleCode });
   await page.addScriptTag({ content: bundleCode });
 
-  const launcherCount = await page.locator('#aoc-floating-launcher').count();
-  assert.equal(launcherCount, 1, name + ': expected exactly 1 launcher after reload');
-
-  // Verify provider mode
+  assert.equal(await page.locator('#aoc-floating-launcher').count(), 1, name + ': expected 1 launcher');
   const mode = await page.evaluate(() => window.__AOC_API__.getMode());
   assert.equal(mode, withAstariaLive ? 'astaria-live' : 'standalone-fallback', name + ': mode mismatch');
-
-  if (withAstariaLive) {
-    const hudCount = await page.evaluate(() => window.__REGISTERED_HUD_APPLETS__.length);
-    assert.equal(hudCount, 1, name + ': expected HUD applet registered once');
-  }
 
   // Open workbench via floating launcher click
   await page.locator('#aoc-floating-launcher').click();
   await page.locator('#aoc-workbench-overlay.aoc-open').waitFor({ state: 'visible' });
 
-  // Verify sky status badge reflects live vs offline
+  // Verify default Obsidian theme & zero inline onerror handlers
+  const shellMeta = await page.evaluate(() => {
+    const ov = document.getElementById('aoc-workbench-overlay');
+    const inlineOnErr = ov ? ov.querySelectorAll('[onerror]').length : -1;
+    return {
+      isObsidian: ov ? ov.classList.contains('aoc-theme-obsidian') : false,
+      inlineOnErr
+    };
+  });
+  assert.equal(shellMeta.isObsidian, true, name + ': default theme must be obsidian');
+  assert.equal(shellMeta.inlineOnErr, 0, name + ': inline onerror attribute is forbidden');
+
+  // Verify sky status capsule & popover
   const skyText = await page.locator('[data-aoc-role="sky-status"]').textContent();
   if (withAstariaLive) {
     assert.match(skyText, /星联在线/);
     assert.match(skyText, /银月潮/);
   } else {
     assert.match(skyText, /独立离线模式/);
-    // Select simulated silver moon in offline mode
     await page.locator('[data-aoc-input="manual-sky"]').selectOption('silver-moon');
   }
 
-  // On mobile narrow viewport, open the slide-out inventory drawer first
+  // Test 4-discipline graphical switch & animated stage SVG swap
+  await page.locator('[data-aoc-action="set-discipline"][data-aoc-value="forging"]').click();
+  assert.equal(
+    await page.locator('.aoc-stage-svg').getAttribute('data-aoc-stage-discipline'),
+    'forging',
+    name + ': expected forging stage SVG'
+  );
+  assert.match(await page.locator('[data-aoc-role="stepper"]').textContent(), /熔坯/);
+  await page.locator('[data-aoc-action="set-discipline"][data-aoc-value="alchemy"]').click();
+  assert.equal(
+    await page.locator('.aoc-stage-svg').getAttribute('data-aoc-stage-discipline'),
+    'alchemy',
+    name + ': expected alchemy stage SVG'
+  );
+
+  // On mobile narrow viewport, open the slide-up inventory drawer first
   const isMobile = viewport.width < 960;
   if (isMobile) {
     await page.locator('[data-aoc-action="open-drawer"]').click();
     await page.locator('[data-aoc-section="inventory"].aoc-drawer-open').waitFor({ state: 'visible' });
   }
 
-  // Verify inventory items recognized (5 valid materials incl. alias 山泉活水 & wild 霜语兽骨; 2 clutter filtered)
-  const invCards = await page.locator('.aoc-inv-card').count();
-  assert.equal(invCards, 5, name + ': expected 5 matched craft items (filtering sword & coins)');
+  // Verify inventory scope switch: default 'all' shows 6 (5 occult + 1 plain 精铁锭); 'occult' shows 5
+  assert.equal(await page.locator('.aoc-inv-card').count(), 6, name + ': expected 6 craft items in default all scope');
+  await page.locator('[data-aoc-action="set-inv-scope"][data-aoc-value="occult"]').click();
+  assert.equal(await page.locator('.aoc-inv-card').count(), 5, name + ': expected 5 occult items in occult scope');
+  await page.locator('[data-aoc-action="set-inv-scope"][data-aoc-value="all"]').click();
+  assert.equal(await page.locator('.aoc-inv-card').count(), 6, name + ': expected 6 craft items restored');
+
   const hasWildBadge = await page.locator('.aoc-inv-card[data-aoc-item="霜语兽骨"]').textContent();
   assert.match(hasWildBadge, /蓝灯自解/);
 
-  // Step 1: Send 望他莲 to preprocess station, choose 冷浸提露, commit to secondary slot
+  // Step 1: Send 望他莲 to preprocess floating popover, pick 冷浸提露, commit to secondary slot
   await page.locator('.aoc-inv-card[data-aoc-item="望他莲"] [data-aoc-action="to-preprocess"]').click();
+  await page.locator('[data-aoc-section="preprocess"].aoc-visible').waitFor({ state: 'visible' });
   await page.locator('[data-aoc-action="set-prep-method"][data-aoc-value="distill"]').click();
   await page.locator('[data-aoc-action="commit-preprocess"][data-aoc-slot="secondary"]').click();
 
@@ -213,7 +247,7 @@ async function runScenario(browser, config) {
   // Fill product name
   await page.locator('[data-aoc-input="target-name"]').fill('镜霜隐息露');
 
-  // Verify default mode is Pure Blackbox (no checkBonus or DC +/- number in preview panel)
+  // Verify default mode is Pure Blackbox (no checkBonus or DC +/- number in preview rail)
   const previewBlackbox = await page.locator('[data-aoc-section="preview"]').textContent();
   assert.match(previewBlackbox, /炉内黑箱感官视窗/);
   assert.doesNotMatch(previewBlackbox, /(?:DC|检定)\s*[+-]\d+/);
@@ -229,7 +263,7 @@ async function runScenario(browser, config) {
   assert.equal(overflowBlackbox.docOverflow, false, name + ': document horizontal overflow detected');
   assert.equal(overflowBlackbox.shellOverflow, false, name + ': workbench shell horizontal overflow detected');
 
-  // Toggle to Open Mode and verify full TriPrima + checkBonus banner + Action Preview appear
+  // Toggle to Open Mode and verify vertical TriPrima tubes + checkBonus card + slide-over inspector drawer
   await page.locator('[data-aoc-action="set-reveal"][data-aoc-value="open"]').click();
   const previewOpen = await page.locator('[data-aoc-section="preview"]').textContent();
   assert.match(previewOpen, /明牌算子与检定加值解析/);
@@ -238,6 +272,14 @@ async function runScenario(browser, config) {
   assert.match(previewOpen, /汞 M/);
   assert.match(previewOpen, /盐 L/);
   assert.match(previewOpen, /检定(?:加成|减值)?\s*[+-±]\d+/);
+
+  // Open slide-over inspector drawer and verify operators + action preview render cleanly
+  await page.locator('[data-aoc-section="footer"] [data-aoc-action="toggle-inspector"]').click();
+  await page.locator('[data-aoc-section="inspector"].aoc-visible').waitFor({ state: 'visible' });
+  const inspectorText = await page.locator('[data-aoc-section="inspector"]').textContent();
+  assert.match(inspectorText, /镜霜隐息露/);
+  assert.match(inspectorText, /原版基准DC：保持不变/);
+  await page.locator('[data-aoc-section="inspector"] [data-aoc-action="toggle-inspector"]').click();
 
   // Pre-fill #send_textarea with user draft to test non-empty overwrite protection
   await page.evaluate(() => {

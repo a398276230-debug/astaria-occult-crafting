@@ -1,6 +1,7 @@
 'use strict';
 
 const { aocClamp } = require('../versioning.js');
+const { getDisciplineShell } = require('./occultLexicon.js');
 
 const INVERSION_PHRASE_MAP = {
   '丰饶': '虚妄饱腹',
@@ -95,17 +96,20 @@ function describeVesselVisual(reaction) {
   if (flags.isCookingTaboo) {
     return '锅中汤汁泛起诡异的墨紫冷泡，蒸气带着刺鼻苦涩与寒意，宛如禁忌阴影在汤面翻卷';
   }
+  const vesselPlace = discId === 'forging'
+    ? '砧火中'
+    : (discId === 'cooking' ? '锅中' : (discId === 'tailoring' ? '绷面上' : '釜中'));
   if (flags.isThermalClash) {
-    return '釜内冷焰与霜雾剧烈冲撞，壁面发出细密的脆响与爆裂火星，气机躁烈难驯';
+    return vesselPlace + '冷焰与霜雾剧烈冲撞，壁面发出细密的脆响与爆裂火星，气机躁烈难驯';
   }
   if (flags.isThermalSublimated) {
-    return '柔润灵液化作桥梁托住冰火两极，釜中浮起半澄半炽的双色光环，静极而生威';
+    return '柔润灵媒化作桥梁托住冰火两极，' + vesselPlace + '浮起半澄半炽的双色光环，静极而生威';
   }
   if (flags.hasOverload) {
     return '过载的同源星力在器皿深处呼啸堆叠，炉壁嗡鸣震颤，光晕刺目欲溢';
   }
   if (flags.isInverted) {
-    return '釜面浮起一层暗银镜膜，原本升腾的光色悄然倒卷沉入器底，映出与常理相反的幽微倒影';
+    return vesselPlace + '浮起一层暗银镜膜，原本升腾的光色悄然倒卷沉入器底，映出与常理相反的幽微倒影';
   }
   if (flags.isDryStagnant) {
     return '器底干涩焦鸣，结晶与灰屑彼此排斥凝滞，似缺一缕灵液牵引成流';
@@ -165,14 +169,19 @@ function describeMetaphorTail(reaction, themes) {
 }
 
 function composeBlackboxAndRiddle(reaction) {
+  const shell = getDisciplineShell(reaction && reaction.discipline && reaction.discipline.id);
+  const allPlain = reaction && Array.isArray(reaction.entries) && reaction.entries.length > 0 &&
+    reaction.entries.every((e) => e.item.profile.domain === 'plain');
+
   if (!reaction || !reaction.ready) {
     return {
       blackbox: {
+        vesselStatusTitle: shell.vesselStatusTitle,
         vesselColorName: '素白静置',
         vesselHex: '#8d867a',
         thermalState: '静冷未燃',
         thermalLevel: 15,
-        sensoryVisual: '器皿洁净待料，尚未引燃炉火。请先自左侧背包择取主材与副材入釜。',
+        sensoryVisual: '器皿洁净待料，尚未引燃炉火。请择取主材与副材入槽。',
         balanceHint: '炉中空明，三原素尚未入席。',
         skyWhisper: '天幕静候开炉。',
         fragments: ['待料', '静炉']
@@ -210,7 +219,9 @@ function composeBlackboxAndRiddle(reaction) {
   }
 
   // Sensory balance hint (strictly no numbers!)
-  let balanceHint = '器中气机平稳流转，静待合炼定型。';
+  let balanceHint = allPlain
+    ? '凡尘胚料质朴稳重，无星曜偏性干涉，全凭匠艺本功成器。'
+    : '器中气机平稳流转，静待合炼定型。';
   if (reaction.triPrima && reaction.triPrima.inGoldenMercuryBand) {
     balanceHint = '液面旋涡匀称，硫汞盐气机浑圆顺服，毫无滞涩之感。';
   } else if (flags.isDryStagnant) {
@@ -254,10 +265,11 @@ function composeBlackboxAndRiddle(reaction) {
 
   return {
     blackbox: {
-      vesselColorName: palette.name,
-      vesselHex: palette.hex,
-      thermalState,
-      thermalLevel,
+      vesselStatusTitle: shell.vesselStatusTitle,
+      vesselColorName: allPlain ? '素朴原色' : palette.name,
+      vesselHex: allPlain ? '#8e887f' : palette.hex,
+      thermalState: allPlain ? '常火平缓' : thermalState,
+      thermalLevel: allPlain ? 42 : thermalLevel,
       sensoryVisual: phase1Visual + '。',
       balanceHint: sanitizeNoStatNumbers(balanceHint),
       skyWhisper: sanitizeNoStatNumbers(skyWhisper),

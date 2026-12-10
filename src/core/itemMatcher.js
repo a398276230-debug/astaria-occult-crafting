@@ -14,13 +14,22 @@ const DISQUALIFIED_TYPE_KEYWORDS = [
   '武器', '兵器', '长剑', '短剑', '法杖', '弓箭', '防具', '护甲', '头盔', '靴子', '盾牌',
   '装备', '饰品', '戒指', '项链', '货币', '金币', '银币', '铜币', '钱币', '金钱',
   '钥匙', '信物', '任务物品', '任务道具', '证件', '许可', '图纸', '配方书', '卷轴成品',
-  '药水', '药剂成品', '料理成品', '餐食成品', '时装', '消耗品成品'
+  '药水', '药剂成品', '料理成品', '餐食成品', '时装', '消耗品成品',
+  '地图', '书信', '信件', '日记', '笔记', '书籍', '古籍', '杂物', '垃圾', '损坏', '腐烂', '发霉'
 ];
 
 const DISQUALIFIED_NAME_SUFFIXES = [
   '铁剑', '长剑', '短剑', '长弓', '战斧', '匕首', '法杖', '盾牌', '胸甲', '头盔', '战靴',
-  '金币', '银币', '铜币', '通行证', '许可证', '介绍信', '门钥匙', '密室钥匙', '药水', '汤药'
+  '金币', '银币', '铜币', '通行证', '许可证', '介绍信', '门钥匙', '密室钥匙', '药水', '汤药',
+  '地图', '海图', '信件', '手札', '日记', '账本', '徽章', '勋章', '戒指', '项链', '耳环', '手镯',
+  '法袍', '长袍', '斗篷', '披风', '皮靴', '布鞋', '护手', '面包'
 ];
+
+const DISQUALIFIED_NAME_PREFIXES_RE = /^(?:发霉的?|腐烂的?|破损的?|废弃的?|残破的?)/;
+
+const PLAIN_TYPE_POSITIVE_RE = /材料|素材|原料|原材|半成品|矿|金属|锭|石|晶|木|草|花|植|药|食|食材|肉|鱼|蔬|果|谷|麦|米|调料|香料|皮|革|毛|绒|羽|布|丝|线|纤维|骨|角|鳞|壳|液|水|油|粉|灰/;
+
+const PLAIN_NAME_POSITIVE_RE = /(?:矿|矿石|铁|铜|锡|铅|银|金|钢|炭|煤|粗锭|锭|木|木材|原木|木板|树枝|藤|竹|草|叶|花|根|果|籽|菇|菌|麦|米|面粉|豆|肉|鱼|虾|蟹|蛋|奶|油|盐|糖|蜜|香料|胡椒|薄荷|水|泉|露|冰|皮|毛皮|兽皮|皮革|毛|绒|羽|丝|线|麻|棉|布|绸|缎|骨|牙|角|鳞|壳|爪|筋|血|脂|蜡|粉|砂|灰|泥|黏土)$/;
 
 const PREPROCESS_SUFFIXES = [
   '精纺线', '碎屑粉', '提纯粉', '研磨粉', '提取露', '精馏液',
@@ -103,12 +112,48 @@ function isDisqualifiedByType(typeText) {
 
 function isDisqualifiedByName(baseName) {
   if (!baseName) return true;
+  if (DISQUALIFIED_NAME_PREFIXES_RE.test(baseName)) return true;
   for (let i = 0; i < DISQUALIFIED_NAME_SUFFIXES.length; i++) {
     if (baseName.endsWith(DISQUALIFIED_NAME_SUFFIXES[i])) {
       return true;
     }
   }
   return false;
+}
+
+function isPlainCraftableMaterial(baseName, rawItem) {
+  if (!baseName) return false;
+  const typeText = String((rawItem && (rawItem.type || rawItem.category)) || '').trim();
+  if (typeText) {
+    if (isDisqualifiedByType(typeText)) return false;
+    return PLAIN_TYPE_POSITIVE_RE.test(typeText);
+  }
+  if (isDisqualifiedByName(baseName)) return false;
+  return PLAIN_NAME_POSITIVE_RE.test(baseName);
+}
+
+function buildPlainMaterialProfile(baseName, rawItem, qualityText) {
+  const quality = qualityText || '普通';
+  const cat = String((rawItem && (rawItem.category || rawItem.type)) || '常规制作原料').trim();
+  return {
+    id: 'plain:' + baseName,
+    domain: 'plain',
+    name: baseName,
+    aliases: [],
+    category: cat,
+    requiresPreprocess: /原矿|矿石|原木|生皮|兽皮|草|花|麦|谷/.test(baseName + cat),
+    preprocessForm: '精制' + baseName,
+    gradeText: quality,
+    gradeTiers: [quality],
+    occultRaw: '素朴 · 凡尘常规胚料（未具星曜定性，供基础加工与常规配伍）',
+    essenceHead: '凡尘',
+    aspectKeywords: ['素朴成器'],
+    stars: [],
+    imageUrl: null,
+    // Mathematical guardrail: strictly zero TriPrima so pure plain crafting never fakes +2 occult harmony
+    triPrima: { sulfur: 0, mercury: 0, salt: 0 },
+    polarity: { heat: 0, order: 0 }
+  };
 }
 
 function buildMatcherIndex(catalog) {
@@ -215,12 +260,13 @@ function parseWildBlueLampProfile(baseName, descriptionText, categoryText, quali
       ? parsed.aspectKeywords
       : [LUMINARIES[finalStars[0].luminary].name + '之气'],
     stars: finalStars,
+    imageUrl: null,
     triPrima: parsed.triPrima,
     polarity: parsed.polarity
   };
 }
 
-function matchInventoryItem(rawItem, matcherIndex) {
+function matchInventoryItem(rawItem, matcherIndex, options) {
   if (!rawItem || !rawItem.rawName) return null;
   const cleaned = cleanItemName(rawItem.rawName);
   if (!cleaned.baseName) return null;
@@ -246,8 +292,9 @@ function matchInventoryItem(rawItem, matcherIndex) {
     };
   }
 
-  // Filter non-material gear/currency names before wild parsing
-  if (isDisqualifiedByName(cleaned.baseName)) {
+  // Filter non-material gear/currency/rotten names before wild or plain parsing
+  const explicitMaterialType = /材料|素材|原料|原材|半成品/.test(String(rawItem.type || rawItem.category || ''));
+  if (!explicitMaterialType && isDisqualifiedByName(cleaned.baseName)) {
     return null;
   }
 
@@ -278,6 +325,19 @@ function matchInventoryItem(rawItem, matcherIndex) {
     };
   }
 
+  // Track 3: Plain craftable materials (opt-in via options.includePlainMaterials === true)
+  if (options && options.includePlainMaterials === true && isPlainCraftableMaterial(cleaned.baseName, rawItem)) {
+    const quality = rawItem.quality || cleaned.detectedQuality || '普通';
+    return {
+      profile: buildPlainMaterialProfile(cleaned.baseName, rawItem, quality),
+      matchSource: 'plain-material',
+      matchKind: 'plain-craftable',
+      baseName: cleaned.baseName,
+      quality,
+      alreadyPreprocessed: false
+    };
+  }
+
   return null;
 }
 
@@ -287,6 +347,8 @@ module.exports = {
   cleanItemName,
   isDisqualifiedByType,
   isDisqualifiedByName,
+  isPlainCraftableMaterial,
+  buildPlainMaterialProfile,
   buildMatcherIndex,
   lookupCatalogByName,
   parseWildBlueLampProfile,

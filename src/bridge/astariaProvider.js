@@ -7,6 +7,7 @@ const {
   buildCatalogProfile
 } = require('../core/occultLexicon.js');
 const {
+  normalizeMatchKey,
   buildMatcherIndex,
   matchInventoryItem
 } = require('../core/itemMatcher.js');
@@ -173,27 +174,99 @@ function calcMoonTidalStrength(moonObj, isBlueMoon) {
   return 0;
 }
 
-function convertLiveCatalogEntry(rawEntry) {
+function sanitizeCatalogImageUrl(rawUrl) {
+  if (typeof rawUrl !== 'string') return null;
+  const cleaned = rawUrl.trim().replace(/^["'<]+|["'>]+$/g, '').trim();
+  if (!cleaned) return null;
+  if (!/^https?:\/\/[^\s"'<>]+$/i.test(cleaned)) return null;
+  return cleaned;
+}
+
+function extractEntryImageUrl(rawEntry) {
+  if (!rawEntry || typeof rawEntry !== 'object') return null;
+  const direct = sanitizeCatalogImageUrl(rawEntry.imageUrl || rawEntry.img || rawEntry.avatar || '');
+  if (direct) return direct;
+  if (Array.isArray(rawEntry.imageUrls)) {
+    for (let i = 0; i < rawEntry.imageUrls.length; i++) {
+      const candidate = sanitizeCatalogImageUrl(rawEntry.imageUrls[i]);
+      if (candidate) return candidate;
+    }
+  }
+  return null;
+}
+
+function resolveCreatureDropImageUrl(profileName, aliases, sourceCreature, creatureImageMap) {
+  if (!creatureImageMap || creatureImageMap.size === 0) return null;
+  if (sourceCreature) {
+    const key = normalizeMatchKey(sourceCreature);
+    if (key && creatureImageMap.has(key)) return creatureImageMap.get(key);
+  }
+  const namesToTry = [profileName, ...(Array.isArray(aliases) ? aliases : [])].filter(Boolean);
+  for (let i = 0; i < namesToTry.length; i++) {
+    const nk = normalizeMatchKey(namesToTry[i]);
+    if (!nk) continue;
+    if (creatureImageMap.has(nk)) return creatureImageMap.get(nk);
+    for (const [cKey, url] of creatureImageMap.entries()) {
+      if (cKey.length >= 2 && (nk.startsWith(cKey) || nk.indexOf(cKey) >= 0)) {
+        return url;
+      }
+    }
+  }
+  return null;
+}
+
+function isPlantCatalogEntry(rawEntry) {
+  if (!rawEntry || typeof rawEntry !== 'object') return false;
+  return rawEntry.subkind === 'plant' ||
+    rawEntry.domain === 'plant' ||
+    Boolean(rawEntry.fields && (rawEntry.fields['植物分类'] || rawEntry.fields['生长环境']));
+}
+
+function convertLiveCatalogEntry(rawEntry, creatureImageMap) {
   if (!rawEntry || !rawEntry.name) return null;
   const occultText = rawEntry.occultProperty ||
     (rawEntry.fields && rawEntry.fields['性质与神秘学定性']) ||
     '';
   if (!occultText) return null;
-  const domain = rawEntry.subkind === 'plant' || rawEntry.domain === 'plant'
+  const domain = isPlantCatalogEntry(rawEntry)
     ? 'plant'
     : (rawEntry.domain === 'creature' ? 'creature_drop' : 'material');
+  let imageUrl = extractEntryImageUrl(rawEntry);
+  if (!imageUrl && (domain === 'creature_drop' || rawEntry.sourceCreature)) {
+    imageUrl = resolveCreatureDropImageUrl(rawEntry.name, rawEntry.aliases, rawEntry.sourceCreature, creatureImageMap);
+  }
   return buildCatalogProfile({
     domain,
     name: rawEntry.name,
     aliases: rawEntry.aliases || [],
     category: rawEntry.category || rawEntry.classification || '',
     grade: rawEntry.grade || '',
-    occult: occultText
+    occult: occultText,
+    imageUrl
   });
+}
+
+function collectCatalogEntries(cat) {
+  if (!cat || typeof cat !== 'object') return [];
+  const out = [];
+  if (Array.isArray(cat.all)) out.push(...cat.all);
+  else {
+    if (Array.isArray(cat.materials)) out.push(...cat.materials);
+    if (Array.isArray(cat.plants)) out.push(...cat.plants);
+    if (Array.isArray(cat.creatures)) out.push(...cat.creatures);
+    if (Array.isArray(cat.items)) out.push(...cat.items);
+  }
+  // Some versions expose plants separately alongside all
+  if (Array.isArray(cat.plants) && Array.isArray(cat.all)) {
+    out.push(...cat.plants);
+  }
+  return out;
 }
 
 function readLiveCatalog(astariaApi) {
   const mergedMap = new Map();
+  const creatureImageMap = new Map();
+
   // Seed with builtin authoritative catalog first
   for (let i = 0; i < BUILTIN_OCCULT_CATALOG.length; i++) {
     mergedMap.set(BUILTIN_OCCULT_CATALOG[i].name, BUILTIN_OCCULT_CATALOG[i]);
@@ -201,19 +274,67 @@ function readLiveCatalog(astariaApi) {
   try {
     if (astariaApi && astariaApi.domains && typeof astariaApi.domains.getCatalog === 'function') {
       const matCat = astariaApi.domains.getCatalog('material');
-      const allLive = [];
-      if (matCat) {
-        if (Array.isArray(matCat.all)) allLive.push(...matCat.all);
-        else {
-          if (Array.isArray(matCat.materials)) allLive.push(...matCat.materials);
-          if (Array.isArray(matCat.plants)) allLive.push(...matCat.plants);
+      const plantCat = astariaApi.domains.getCatalog('plant');
+      const creatureCat = astariaApi.domains.getCatalog('creature');
+
+      // Pass 1: Index creature artwork for creature_drop inheritance
+      const creatureEntries = collectCatalogEntries(creatureCat);
+      const livePlantsFromCreature = [];
+      for (let i = 0; i < creatureEntries.length; i++) {
+        const entry = creatureEntries[i];
+        if (!entry || !entry.name) continue;
+        if (isPlantCatalogEntry(entry)) {
+          livePlantsFromCreature.push(entry);
+          continue;
+        }
+        const imgUrl = extractEntryImageUrl(entry);
+        if (imgUrl) {
+          const k = normalizeMatchKey(entry.name);
+          if (k && !creatureImageMap.has(k)) creatureImageMap.set(k, imgUrl);
+          if (Array.isArray(entry.aliases)) {
+            for (let j = 0; j < entry.aliases.length; j++) {
+              const ak = normalizeMatchKey(entry.aliases[j]);
+              if (ak && !creatureImageMap.has(ak)) creatureImageMap.set(ak, imgUrl);
+            }
+          }
         }
       }
+
+      // Pass 2: Merge materials, explicit plant catalog, and creature-domain plants
+      const allLive = [
+        ...collectCatalogEntries(matCat),
+        ...collectCatalogEntries(plantCat),
+        ...livePlantsFromCreature
+      ];
       for (let i = 0; i < allLive.length; i++) {
-        const dto = convertLiveCatalogEntry(allLive[i]);
+        const raw = allLive[i];
+        const dto = convertLiveCatalogEntry(raw, creatureImageMap);
         if (dto) {
-          mergedMap.set(dto.name, dto);
+          const existing = mergedMap.get(dto.name);
+          mergedMap.set(dto.name, {
+            ...dto,
+            imageUrl: dto.imageUrl || (existing && existing.imageUrl) || null
+          });
+        } else if (raw && raw.name && mergedMap.has(raw.name)) {
+          // Even if live entry omits occult text, attach its sanitized imageUrl onto builtin profile
+          const imgUrl = extractEntryImageUrl(raw);
+          if (imgUrl) {
+            const existing = mergedMap.get(raw.name);
+            mergedMap.set(raw.name, { ...existing, imageUrl: imgUrl });
+          }
         }
+      }
+
+      // Pass 3: Backfill creature_drop artwork from creatureImageMap when still null
+      if (creatureImageMap.size > 0) {
+        mergedMap.forEach((profile, name) => {
+          if (profile.domain === 'creature_drop' && !profile.imageUrl) {
+            const inherited = resolveCreatureDropImageUrl(profile.name, profile.aliases, null, creatureImageMap);
+            if (inherited) {
+              mergedMap.set(name, { ...profile, imageUrl: inherited });
+            }
+          }
+        });
       }
     }
   } catch (_) {
@@ -535,6 +656,7 @@ module.exports = {
   MANUAL_SKY_PRESETS,
   inferExtremeTag,
   calcMoonTidalStrength,
+  sanitizeCatalogImageUrl,
   readLiveCatalog,
   buildLiveSkyContext,
   createOccultWorldProvider

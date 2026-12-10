@@ -121,3 +121,33 @@ test('Inventory scanner handles all 3 stat_data shapes (dict, array, string) and
   assert.equal(resStr.items[2].quality, '优良');
   assert.equal(resStr.items[2].quantity, 4);
 });
+
+test('Track 3 opt-in includePlainMaterials recognizes ordinary craftables while still rejecting clutter', () => {
+  const statMix = {
+    主角: {
+      背包: {
+        '六角霜花': { 数量: 2, 品质: '优良', 类型: '元素材料' },
+        '精铁锭': { 数量: 3, 品质: '普通', 类型: '矿石材料' },
+        '粗麻布': 4,
+        '旧地图': 1,
+        '发霉的面包': 2,
+        '旅行皮靴': { 数量: 1, 类型: '防具' }
+      }
+    }
+  };
+  // Default (opt-out) only matches occult catalog items
+  const occultOnly = scanInventoryForCrafting(statMix, BUILTIN_OCCULT_CATALOG);
+  assert.equal(occultOnly.items.length, 1);
+  assert.equal(occultOnly.plainCount, 0);
+
+  // Opt-in includes plain craftables (精铁锭 + 粗麻布) and still filters 旧地图 / 发霉的面包 / 旅行皮靴
+  const withPlain = scanInventoryForCrafting(statMix, BUILTIN_OCCULT_CATALOG, { includePlainMaterials: true });
+  assert.equal(withPlain.items.length, 3);
+  assert.equal(withPlain.plainCount, 2);
+  assert.equal(withPlain.filteredCount, 3);
+  const iron = withPlain.items.find((x) => x.displayName === '精铁锭');
+  assert.ok(iron);
+  assert.equal(iron.matchSource, 'plain-material');
+  assert.equal(iron.profile.domain, 'plain');
+  assert.deepEqual(iron.profile.triPrima, { sulfur: 0, mercury: 0, salt: 0 });
+});

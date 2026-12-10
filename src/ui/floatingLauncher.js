@@ -32,7 +32,7 @@ function createFloatingLauncher(options) {
   const btn = doc.createElement('button');
   btn.id = AOC_LAUNCHER_ID;
   btn.type = 'button';
-  btn.className = 'aoc-portal-root aoc-launcher aoc-theme-' + (prefs.theme || 'parchment');
+  btn.className = 'aoc-portal-root aoc-launcher aoc-theme-' + (prefs.theme || 'obsidian');
   btn.setAttribute('aria-label', '打开阿斯塔利亚神秘学生产调剂台');
   btn.setAttribute('data-aoc-role', 'launcher');
   btn.innerHTML =
@@ -159,7 +159,7 @@ function createFloatingLauncher(options) {
     element: btn,
     updateTheme(themeName) {
       btn.classList.remove('aoc-theme-parchment', 'aoc-theme-obsidian');
-      btn.classList.add('aoc-theme-' + (themeName === 'obsidian' ? 'obsidian' : 'parchment'));
+      btn.classList.add('aoc-theme-' + (themeName === 'parchment' ? 'parchment' : 'obsidian'));
     },
     updateModeBadge(mode) {
       const badge = btn.querySelector('[data-aoc-role="launcher-badge"]');

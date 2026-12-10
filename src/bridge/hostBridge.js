@@ -4,8 +4,9 @@ const { AOC_STORAGE_KEY } = require('../versioning.js');
 
 const DEFAULT_AOC_PREFS = Object.freeze({
   revealMode: 'blackbox',
-  theme: 'parchment',
+  theme: 'obsidian',
   discipline: 'alchemy',
+  invScope: 'all',
   fontScale: 1,
   launcherPos: null,
   manualSkyPreset: 'none'
@@ -148,10 +149,11 @@ function loadAocPrefs(fallbackWin) {
     return {
       ...DEFAULT_AOC_PREFS,
       revealMode: parsed.revealMode === 'open' ? 'open' : 'blackbox',
-      theme: parsed.theme === 'obsidian' ? 'obsidian' : 'parchment',
+      theme: parsed.theme === 'parchment' ? 'parchment' : 'obsidian',
       discipline: ['alchemy', 'forging', 'cooking', 'tailoring'].indexOf(parsed.discipline) >= 0
         ? parsed.discipline
         : 'alchemy',
+      invScope: parsed.invScope === 'occult' ? 'occult' : 'all',
       fontScale: Number.isFinite(parsed.fontScale)
         ? Math.min(1.3, Math.max(0.9, parsed.fontScale))
         : 1,

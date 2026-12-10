@@ -7,8 +7,10 @@ const {
   STAR_LEXICON,
   BUILTIN_OCCULT_CATALOG,
   getStarInfo,
-  computeTriPrimaFromStars
+  computeTriPrimaFromStars,
+  resolveMaterialVisualEmblem
 } = require('../src/core/occultLexicon.js');
+const { buildPlainMaterialProfile } = require('../src/core/itemMatcher.js');
 const { applyPreprocessTransform } = require('../src/core/preprocessEngine.js');
 const { evaluateCraftingReaction } = require('../src/core/reactionOperators.js');
 const { composeBlackboxAndRiddle } = require('../src/core/riddleComposer.js');
@@ -323,4 +325,70 @@ test('Same-quality dual-material downgrade check & blueprint batch restriction',
   assert.ok(mismatch.downgradeWarning);
   assert.equal(mismatch.quantity, 1);
   assert.ok(mismatch.blueprintWarning);
+});
+
+test('Plain materials strictly keep zero TriPrima (even after preprocess) and checkBonus === 0 across all 4 disciplines', () => {
+  const ironProfile = buildPlainMaterialProfile('精铁锭', { type: '矿石材料' }, '优良');
+  const woodProfile = buildPlainMaterialProfile('橡木原木', { type: '木材原料' }, '优良');
+  assert.deepEqual(ironProfile.triPrima, { sulfur: 0, mercury: 0, salt: 0 });
+  assert.deepEqual(ironProfile.polarity, { heat: 0, order: 0 });
+
+  const plainPrimary = { displayName: '精铁锭', quality: '优良', useQty: 1, profile: ironProfile };
+  const plainSecondary = { displayName: '橡木原木', quality: '优良', useQty: 1, profile: woodProfile };
+  const prepWood = applyPreprocessTransform(plainSecondary, 'grind', 'alchemy', 1);
+  assert.deepEqual(prepWood.profile.triPrima, { sulfur: 0, mercury: 0, salt: 0 });
+  assert.deepEqual(prepWood.profile.polarity, { heat: 0, order: 0 });
+
+  const fullTideSky = {
+    ready: true,
+    source: 'astaria-live',
+    time: { month: 5, day: 15, period: 'night' },
+    location: { regionName: '旷野', gateMode: 'wild' },
+    activeSkyOccult: [],
+    ephemeris: {
+      active: true,
+      threeMoons: {
+        redMoon: { visible: true, phaseText: '赤月满辉', tidalStrength: 2 },
+        silverMoon: { visible: true, phaseText: '银月满辉', tidalStrength: 2 },
+        cyanMoon: { visible: true, phaseText: '青月满辉', tidalStrength: 2 }
+      },
+      highlightedStars: [{ starName: '太阳', luminary: 'sun', tier: 'primary' }]
+    }
+  };
+
+  for (const disc of ['alchemy', 'forging', 'cooking', 'tailoring']) {
+    const res = evaluateCraftingReaction({
+      discipline: disc,
+      craftTier: 'final',
+      targetQuality: '优良',
+      skyContext: fullTideSky,
+      slots: { primary: plainPrimary, secondary: prepWood }
+    });
+    assert.equal(res.checkBonus, 0, 'Pure plain checkBonus must equal 0 in ' + disc);
+    assert.equal(res.operators.length, 0, 'Pure plain must trigger 0 occult operators in ' + disc);
+    assert.deepEqual(
+      { sulfur: res.triPrima.sulfur, mercury: res.triPrima.mercury, salt: res.triPrima.salt },
+      { sulfur: 0, mercury: 0, salt: 0 }
+    );
+  }
+
+  // Mixing plain core with a true occult catalyst still participates in occult reaction
+  const mixed = evaluateCraftingReaction({
+    discipline: 'alchemy',
+    craftTier: 'final',
+    targetQuality: '优良',
+    slots: {
+      primary: plainPrimary,
+      secondary: plainSecondary,
+      catalyst: makeSlot('罪人盐', '优良')
+    }
+  });
+  assert.ok(mixed.operators.some((op) => op.id === 'mirror-inversion' && op.delta === -2));
+  assert.equal(mixed.checkBonus, -2);
+
+  // Visual provenance emblems
+  assert.equal(resolveMaterialVisualEmblem(findProfile('熔岩火岩')).key, 'emblemSulfur');
+  assert.equal(resolveMaterialVisualEmblem(findProfile('山泉活水')).key, 'emblemMercury');
+  assert.equal(resolveMaterialVisualEmblem(findProfile('冰元素结晶')).key, 'emblemSalt');
+  assert.equal(resolveMaterialVisualEmblem(ironProfile).key, 'emblemPlain');
 });

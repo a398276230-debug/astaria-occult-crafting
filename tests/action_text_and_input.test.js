@@ -8,7 +8,7 @@ const { applyPreprocessTransform } = require('../src/core/preprocessEngine.js');
 const { evaluateCraftingReaction } = require('../src/core/reactionOperators.js');
 const { composeBlackboxAndRiddle } = require('../src/core/riddleComposer.js');
 const { buildReactionActionText, buildPreprocessActionText } = require('../src/core/actionTextBuilder.js');
-const { createOccultWorldProvider } = require('../src/bridge/astariaProvider.js');
+const { createOccultWorldProvider, sanitizeCatalogImageUrl, readLiveCatalog } = require('../src/bridge/astariaProvider.js');
 const { writeTextToChatInput } = require('../src/bridge/chatInputWriter.js');
 
 function slotOf(name, quality) {
@@ -218,4 +218,82 @@ test('AstariaProvider works seamlessly in both live AstariaWeather mode and stan
   assert.equal(sky.ephemeris.threeMoons.cyanMoon.tidalStrength, 2);
   assert.equal(sky.activeSkyOccult[0].extremeTag, 'blizzard');
   liveProv.destroy();
+});
+
+test('Four-discipline shells customize slot prefixes and action text headings while preserving MVU anchors', () => {
+  const cases = [
+    {
+      disc: 'forging',
+      expectPrefix: /器胚主材\[熔岩火岩\(优良\)\]×1 \+ 骨架副材\[黑铅与铅白\(优良\)\]×1/,
+      expectHeading: /砧火征兆与成器叙事方向/
+    },
+    {
+      disc: 'cooking',
+      expectPrefix: /主食材\(主材\)\[熔岩火岩\(优良\)\]×1 \+ 配膳副材\[黑铅与铅白\(优良\)\]×1/,
+      expectHeading: /锅气征兆与成肴叙事方向/
+    },
+    {
+      disc: 'tailoring',
+      expectPrefix: /主料\(主材\)\[熔岩火岩\(优良\)\]×1 \+ 里衬副材\[黑铅与铅白\(优良\)\]×1/,
+      expectHeading: /梭影征兆与成衣叙事方向/
+    }
+  ];
+  for (const tc of cases) {
+    const reaction = evaluateCraftingReaction({
+      discipline: tc.disc,
+      craftTier: 'final',
+      targetQuality: '优良',
+      slots: {
+        primary: slotOf('熔岩火岩', '优良'),
+        secondary: slotOf('黑铅与铅白', '优良')
+      }
+    });
+    const composed = composeBlackboxAndRiddle(reaction);
+    const text = buildReactionActionText({ reaction, composed, targetName: '测试造物' });
+    assert.match(text, tc.expectPrefix, tc.disc + ' slot prefix mismatch');
+    assert.match(text, tc.expectHeading, tc.disc + ' heading mismatch');
+  }
+});
+
+test('AstariaProvider merges creature/plant/material catalogs, sanitizes https?:// imageUrls, and inherits creature artwork', () => {
+  assert.equal(sanitizeCatalogImageUrl('https://cdn.example.com/a.webp'), 'https://cdn.example.com/a.webp');
+  assert.equal(sanitizeCatalogImageUrl('http://img.test/p.png'), 'http://img.test/p.png');
+  assert.equal(sanitizeCatalogImageUrl('javascript:alert(1)'), null);
+  assert.equal(sanitizeCatalogImageUrl('data:image/svg+xml;base64,abc'), null);
+  assert.equal(sanitizeCatalogImageUrl('relative/path.png'), null);
+
+  const mockApi = {
+    domains: {
+      getCatalog(id) {
+        if (id === 'material') {
+          return {
+            all: [
+              { name: '六角霜花', imageUrl: 'https://cdn.example.com/frostflower.png', occultProperty: '凝晶 · 霜花与冬华（对应土曜次级·银月与月曜次级·月坠）' },
+              { name: '熔岩火岩', imageUrl: 'javascript:evil()' }
+            ]
+          };
+        }
+        if (id === 'creature') {
+          return {
+            all: [
+              { name: '深海蛇妖', imageUrl: 'https://cdn.example.com/serpent.webp' },
+              { name: '望他莲', subkind: 'plant', imageUrl: 'https://cdn.example.com/lotus.webp', occultProperty: '遗忘 · 清冷与镜面（对应土曜次级·银月与月曜·双子星）' }
+            ]
+          };
+        }
+        return null;
+      }
+    }
+  };
+
+  const merged = readLiveCatalog(mockApi);
+  const frost = merged.find((x) => x.name === '六角霜花');
+  const lava = merged.find((x) => x.name === '熔岩火岩');
+  const lotus = merged.find((x) => x.name === '望他莲');
+  const scale = merged.find((x) => x.name === '蛇妖深海鳞');
+
+  assert.equal(frost.imageUrl, 'https://cdn.example.com/frostflower.png');
+  assert.equal(lava.imageUrl, null);
+  assert.equal(lotus.imageUrl, 'https://cdn.example.com/lotus.webp');
+  assert.equal(scale.imageUrl, 'https://cdn.example.com/serpent.webp');
 });

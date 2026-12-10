@@ -6,26 +6,24 @@ const {
   QUALITY_TIERS,
   CRAFT_DISCIPLINES,
   getStarInfo,
-  getQualityInfo
+  getQualityInfo,
+  getDisciplineShell
 } = require('./occultLexicon.js');
 
 const INVERSION_KEYWORD_RE = /反转|悖论|双相|剥离|颠倒|死寂|镜影|逆转/;
 const TAILORING_KEYWORD_RE = /纤维|亚麻|皮|绒|羽|膜|织|隔绝|轻盈|柔润|庇护|流光|丝|壳/;
 
-function collectSlotEntries(slots) {
+function collectSlotEntries(slots, disciplineId) {
   const ordered = [];
-  const defs = [
-    { key: 'primary', label: '主材' },
-    { key: 'secondary', label: '副材' },
-    { key: 'medium', label: '辅料中和' },
-    { key: 'catalyst', label: '引星催化' }
-  ];
-  for (let i = 0; i < defs.length; i++) {
-    const item = slots && slots[defs[i].key];
+  const shell = getDisciplineShell(disciplineId || 'alchemy');
+  const keys = ['primary', 'secondary', 'medium', 'catalyst'];
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
+    const item = slots && slots[key];
     if (item && item.profile) {
       ordered.push({
-        slotKey: defs[i].key,
-        slotLabel: defs[i].label,
+        slotKey: key,
+        slotLabel: shell.slots[key].actionPrefix,
         item
       });
     }
@@ -89,7 +87,7 @@ function evaluateCraftingReaction(input) {
   const hasBlueprint = Boolean(input && input.hasBlueprint);
   const actorStats = (input && input.actorStats) || null;
 
-  const entries = collectSlotEntries(slots);
+  const entries = collectSlotEntries(slots, disciplineId);
   const primary = slots.primary && slots.primary.profile ? slots.primary : null;
   const secondary = slots.secondary && slots.secondary.profile ? slots.secondary : null;
   const medium = slots.medium && slots.medium.profile ? slots.medium : null;
@@ -160,8 +158,10 @@ function evaluateCraftingReaction(input) {
   for (let i = 0; i < entries.length; i++) {
     const { slotKey, item } = entries[i];
     const p = item.profile;
-    const tp = p.triPrima || { sulfur: 0, mercury: 0, salt: 0 };
-    const pol = p.polarity || { heat: 0, order: 0 };
+    const isPlain = p.domain === 'plain';
+    // Mathematical guardrail: plain materials contribute strictly zero TriPrima & polarity
+    const tp = isPlain ? { sulfur: 0, mercury: 0, salt: 0 } : (p.triPrima || { sulfur: 0, mercury: 0, salt: 0 });
+    const pol = isPlain ? { heat: 0, order: 0 } : (p.polarity || { heat: 0, order: 0 });
 
     sumS += tp.sulfur;
     sumM += tp.mercury;
@@ -177,7 +177,7 @@ function evaluateCraftingReaction(input) {
       dryPenaltyReduction = Math.max(dryPenaltyReduction, item.preprocessMeta.dryPenaltyReduction || 0.15);
     }
 
-    const stars = Array.isArray(p.stars) ? p.stars : [];
+    const stars = isPlain ? [] : (Array.isArray(p.stars) ? p.stars : []);
     const thisLums = new Set();
     for (let j = 0; j < stars.length; j++) {
       const st = stars[j];
@@ -195,6 +195,8 @@ function evaluateCraftingReaction(input) {
   }
 
   const count = entries.length;
+  const occultEntryCount = entries.filter((e) => e.item.profile.domain !== 'plain').length;
+  const hasOccultInput = occultEntryCount > 0;
   const totalTri = sumS + sumM + sumL;
   const mercuryRatio = totalTri > 0 ? aocRound2(sumM / totalTri) : 0;
   const sulfurRatio = totalTri > 0 ? aocRound2(sumS / totalTri) : 0;
@@ -212,7 +214,7 @@ function evaluateCraftingReaction(input) {
   let isCookingTaboo = false;
   let hasOverload = false;
 
-  if (count > 0) {
+  if (count > 0 && hasOccultInput) {
     // Operator 1: TriPrima Golden Bridge (+2) vs Dry Stagnation (-2)
     if (sumS >= 0.5 && sumM >= 0.5 && sumL >= 0.5 && mercuryRatio >= 0.25 && mercuryRatio <= 0.5) {
       operators.push({
@@ -270,8 +272,8 @@ function evaluateCraftingReaction(input) {
       }
     });
 
-    const allMarsOnly = count >= 3 && luminarySet.size === 1 && luminarySet.has('mars');
-    const allSaturnOnly = count >= 3 && luminarySet.size === 1 && luminarySet.has('saturn');
+    const allMarsOnly = occultEntryCount >= 3 && luminarySet.size === 1 && luminarySet.has('mars');
+    const allSaturnOnly = occultEntryCount >= 3 && luminarySet.size === 1 && luminarySet.has('saturn');
     if (allMarsOnly || allSaturnOnly) {
       hasOverload = true;
       const overloadLabel = allMarsOnly ? '全火曜' : '全土曜';
@@ -363,7 +365,7 @@ function evaluateCraftingReaction(input) {
       }
     } else if (disciplineId === 'tailoring') {
       const hasTailorTrait = luminarySet.has('venus') || luminarySet.has('moon') || luminarySet.has('jupiter') ||
-        entries.some((e) => TAILORING_KEYWORD_RE.test(
+        entries.some((e) => e.item.profile.domain !== 'plain' && TAILORING_KEYWORD_RE.test(
           (e.item.profile.category || '') + ' ' + (e.item.profile.occultRaw || '') + ' ' + (e.item.profile.name || '')
         ));
       if (hasTailorTrait) {

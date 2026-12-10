@@ -15,14 +15,25 @@ const AOC_SVG_PATHS = Object.freeze({
   mercuryPrima: '<circle cx="12" cy="11" r="3.8"/><path d="M8.5 5.2a4 4 0 0 0 7 0M12 14.8v5.7M9.2 17.8h5.6"/>',
   salt: '<circle cx="12" cy="12" r="7"/><path d="M5 12h14"/>',
 
-  // Four Crafting Disciplines
-  alchemy: '<path d="M9.5 3.5h5M10.5 3.5v5.2L5.6 17.4A2 2 0 0 0 7.3 20.5h9.4a2 2 0 0 0 1.7-3.1l-4.9-8.7V3.5"/><path d="M7.5 14.5h9"/>',
-  forging: '<path d="M3.5 9.5h17v2.5c0 1.8-1.6 3-3.5 3H15l1.5 4.5H7.5L9 15H7c-2 0-3.5-1.2-3.5-3V9.5Z"/><path d="M6.5 9.5V7h11v2.5"/>',
+  // Four Material Visual Provenance Emblems (v0.3 thumbnail fallback)
+  emblemSulfur: '<polygon points="12 2.2 19.2 6.8 19.2 15.2 12 19.8 4.8 15.2 4.8 6.8" opacity=".28"/><path d="M12 4.5L16.8 12.2H7.2L12 4.5Z"/><path d="M12 12.2v8M9 16.5h6M12 4.5v4.2" opacity=".95"/>',
+  emblemMercury: '<path d="M12 4.2c2.8 4.2 5.2 7.1 5.2 10a5.2 5.2 0 1 1-10.4 0c0-2.9 2.4-5.8 5.2-10Z"/><path d="M9.5 14.2a2.6 2.6 0 0 0 2.5 2.5" opacity=".75"/><path d="M8.2 3.5a5 5 0 0 0 7.6 0" opacity=".8"/><path d="M6 20.5c1.8.8 10.2.8 12 0" opacity=".45"/>',
+  emblemSalt: '<polygon points="12 3 18.8 7 18.8 17 12 21 5.2 17 5.2 7"/><path d="M5.2 12h13.6M12 3v18M8.6 5.2L15.4 18.8M15.4 5.2L8.6 18.8" opacity=".62"/><circle cx="12" cy="12" r="2.2" fill="currentColor" stroke="none" opacity=".75"/>',
+  emblemPlain: '<path d="M6.5 7.5L12 4l5.5 3.5 1.5 7-4 5.5H9L5 14.5l1.5-7Z"/><path d="M9.5 15.5l5-7M11.5 11.2l2.2 1.2M10.2 13.6l2.2 1.2" opacity=".72"/>',
+
+  // Four Crafting Disciplines (graphical switcher icons)
+  alchemy: '<path d="M9.5 3.5h5M10.5 3.5v5.2L5.6 17.4A2 2 0 0 0 7.3 20.5h9.4a2 2 0 0 0 1.7-3.1l-4.9-8.7V3.5"/><path d="M7.5 14.5h9"/><circle cx="11" cy="17" r=".9" fill="currentColor" stroke="none"/><circle cx="14" cy="16" r=".7" fill="currentColor" stroke="none"/>',
+  forging: '<path d="M3.5 9.5h17v2.5c0 1.8-1.6 3-3.5 3H15l1.5 4.5H7.5L9 15H7c-2 0-3.5-1.2-3.5-3V9.5Z"/><path d="M6.5 9.5V7h11v2.5"/><path d="M12 3.5v2M15.5 4.2l-1 1.4M8.5 4.2l1 1.4"/>',
   cooking: '<path d="M4.5 10.5h15v5.5a4 4 0 0 1-4 4h-7a4 4 0 0 1-4-4v-5.5Z"/><path d="M2.5 11.5h2M19.5 11.5h2M8.5 7.5c0-1.2.8-2 .8-3M12 7.5c0-1.2.8-2 .8-3M15.5 7.5c0-1.2.8-2 .8-3"/>',
-  tailoring: '<path d="M4 12c2.5-4.2 5.3-6 8-6s5.5 1.8 8 6c-2.5 4.2-5.3 6-8 6s-5.5-1.8-8-6Z"/><circle cx="12" cy="12" r="2"/><path d="M9 12h-2M17 12h-2"/>',
+  tailoring: '<circle cx="12" cy="12" r="7.5"/><path d="M10.5 3.2h3M7 15.5L17 8.5"/><path d="M9 9.5c2 1.8 4 3.2 6 5" opacity=".7"/>',
+
+  // Stage & Discipline Prep Icons
+  mortar: '<path d="M4.5 11.5h15a7.5 7.5 0 0 1-15 0Z"/><path d="M8 19h8M14 11.5l4.2-6.2a1.2 1.2 0 0 1 2 1.3l-3.4 4.9"/>',
+  anvilHammer: '<path d="M14.5 4.5l5 5-2.5 2.5-5-5 2.5-2.5Z"/><path d="M13 11l-7.5 7.5"/>',
+  ladle: '<path d="M5 14a4.5 4.5 0 0 0 9 0H5Z"/><path d="M14 14l4.5-9.5"/>',
+  needle: '<path d="M19 5L5 19"/><circle cx="17.2" cy="6.8" r="1.2"/><path d="M6 12c3.5-2.5 7.5 2.5 11 0" opacity=".68"/>',
 
   // Workbench Controls
-  mortar: '<path d="M4.5 11.5h15a7.5 7.5 0 0 1-15 0Z"/><path d="M8 19h8M14 11.5l4.2-6.2a1.2 1.2 0 0 1 2 1.3l-3.4 4.9"/>',
   eyeClosed: '<path d="M3 12s3.6-5.5 9-5.5S21 12 21 12s-3.6 5.5-9 5.5S3 12 3 12Z"/><path d="M4 4l16 16"/>',
   eyeOpen: '<path d="M2.5 12s3.8-6 9.5-6 9.5 6 9.5 6-3.8 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.8"/>',
   warning: '<path d="M12 3.8L20.5 19H3.5L12 3.8Z"/><path d="M12 9.5v4.5"/><circle cx="12" cy="16.5" r=".7" fill="currentColor" stroke="none"/>',
@@ -36,6 +47,12 @@ const AOC_SVG_PATHS = Object.freeze({
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
   search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l4.5 4.5"/>',
   chevronDown: '<path d="M6.5 9.5L12 15l5.5-5.5"/>',
+  chevronUp: '<path d="M6.5 14.5L12 9l5.5 5.5"/>',
+  collapseLeft: '<path d="M15 6l-6 6 6 6"/><path d="M5 5v14" opacity=".6"/>',
+  expandRight: '<path d="M9 6l6 6-6 6"/><path d="M19 5v14" opacity=".6"/>',
+  sliders: '<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="11" cy="17" r="2" fill="currentColor"/>',
+  info: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".8" fill="currentColor" stroke="none"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
   launcher: '<path d="M12 3L19.5 7.5v9L12 21l-7.5-4.5v-9L12 3Z"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6"/>'
 });
 

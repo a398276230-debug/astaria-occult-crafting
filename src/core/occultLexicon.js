@@ -413,9 +413,131 @@ function buildCatalogProfile(raw) {
     essenceHead: parsed.essenceHead,
     aspectKeywords: parsed.aspectKeywords,
     stars: parsed.stars,
+    imageUrl: raw.imageUrl || null,
     triPrima: parsed.triPrima,
     polarity: parsed.polarity
   };
+}
+
+// Four-Discipline "One Engine, Four Craft Shells" authoritative presentation dictionary (v0.3)
+const DISCIPLINE_WORKSHOP_SHELLS = aocDeepFreeze({
+  alchemy: {
+    id: 'alchemy',
+    vesselStatusTitle: '釜象',
+    preprocessTitle: '黑化研炼台（基础加工）',
+    steps: [
+      { index: 0, roman: 'I', label: '黑化', sub: '前道研炼', slotTarget: 'preprocess' },
+      { index: 1, roman: 'II', label: '白化', sub: '主材基液', slotTarget: 'primary' },
+      { index: 2, roman: 'III', label: '中化', sub: '辅材调和', slotTarget: 'secondary' },
+      { index: 3, roman: 'IV', label: '黄化', sub: '引星结晶', slotTarget: 'catalyst' }
+    ],
+    slots: {
+      primary: { key: 'primary', title: '主材基液', hint: '定药体与基准品阶', required: true, actionPrefix: '主材' },
+      secondary: { key: 'secondary', title: '辅材药魂', hint: '合炼配伍保品阶', required: true, actionPrefix: '副材' },
+      medium: { key: 'medium', title: '中和灵媒', hint: '柔汞桥接化冲突', required: false, actionPrefix: '辅料中和' },
+      catalyst: { key: 'catalyst', title: '引星药引', hint: '借星潮或镜像翻转', required: false, actionPrefix: '引星催化' }
+    },
+    targetPlaceholder: '例：镜霜隐息露 / 赤月爆燃瓶',
+    produceLabel: '凝炼成器',
+    preprocessJoinText: '，再入釜配伍',
+    riddleHeading: '釜中征兆与成器叙事方向'
+  },
+  forging: {
+    id: 'forging',
+    vesselStatusTitle: '砧火',
+    preprocessTitle: '熔坯除杂炉（基础加工）',
+    steps: [
+      { index: 0, roman: 'I', label: '熔坯', sub: '熔锭碎矿', slotTarget: 'preprocess' },
+      { index: 1, roman: 'II', label: '锻打', sub: '定骨咬合', slotTarget: 'primary' },
+      { index: 2, roman: 'III', label: '淬火', sub: '冷却敛锋', slotTarget: 'medium' },
+      { index: 3, roman: 'IV', label: '铭纹', sub: '嵌晶点化', slotTarget: 'catalyst' }
+    ],
+    slots: {
+      primary: { key: 'primary', title: '器胚 / 刃身', hint: '主材定骨与品阶', required: true, actionPrefix: '器胚主材' },
+      secondary: { key: 'secondary', title: '护手 / 柄材骨架', hint: '辅件咬合保品阶', required: true, actionPrefix: '骨架副材' },
+      medium: { key: 'medium', title: '淬火油 / 冷却液', hint: '中和炉温防脆裂', required: false, actionPrefix: '淬火中和' },
+      catalyst: { key: 'catalyst', title: '铭文 / 嵌晶', hint: '引星点化赋器魂', required: false, actionPrefix: '铭文催化' }
+    },
+    targetPlaceholder: '例：白极寒铁短刃 / 守望重盾',
+    produceLabel: '锻打成器',
+    preprocessJoinText: '，再上砧锻合',
+    riddleHeading: '砧火征兆与成器叙事方向'
+  },
+  cooking: {
+    id: 'cooking',
+    vesselStatusTitle: '锅气',
+    preprocessTitle: '切配腌渍案（基础加工）',
+    steps: [
+      { index: 0, roman: 'I', label: '备料', sub: '切配腌渍', slotTarget: 'preprocess' },
+      { index: 1, roman: 'II', label: '文火', sub: '主材入锅', slotTarget: 'primary' },
+      { index: 2, roman: 'III', label: '融味', sub: '高汤调和', slotTarget: 'secondary' },
+      { index: 3, roman: 'IV', label: '收汁', sub: '秘辛点睛', slotTarget: 'catalyst' }
+    ],
+    slots: {
+      primary: { key: 'primary', title: '主食材', hint: '菜肴主体与品阶', required: true, actionPrefix: '主食材(主材)' },
+      secondary: { key: 'secondary', title: '配膳辅材', hint: '风味衬底保品阶', required: true, actionPrefix: '配膳副材' },
+      medium: { key: 'medium', title: '提鲜高汤 / 佐料', hint: '味觉调和融寒热', required: false, actionPrefix: '高汤调和' },
+      catalyst: { key: 'catalyst', title: '星露秘辛', hint: '引星调味点睛', required: false, actionPrefix: '秘辛点睛' }
+    },
+    targetPlaceholder: '例：青月安神浓汤 / 祝圣金麦饼',
+    produceLabel: '起锅成肴',
+    preprocessJoinText: '，再入锅烹调',
+    riddleHeading: '锅气征兆与成肴叙事方向'
+  },
+  tailoring: {
+    id: 'tailoring',
+    vesselStatusTitle: '梭韵',
+    preprocessTitle: '纺线熟制架（基础加工）',
+    steps: [
+      { index: 0, roman: 'I', label: '理线', sub: '纺线熟制', slotTarget: 'preprocess' },
+      { index: 1, roman: 'II', label: '剪裁', sub: '衣料立型', slotTarget: 'primary' },
+      { index: 2, roman: 'III', label: '缀饰', sub: '丝线染合', slotTarget: 'medium' },
+      { index: 3, roman: 'IV', label: '封边', sub: '绣饰赋纹', slotTarget: 'catalyst' }
+    ],
+    slots: {
+      primary: { key: 'primary', title: '主布匹 / 魔皮', hint: '衣料主体与品阶', required: true, actionPrefix: '主料(主材)' },
+      secondary: { key: 'secondary', title: '里衬与骨撑', hint: '辅材定型保品阶', required: true, actionPrefix: '里衬副材' },
+      medium: { key: 'medium', title: '秘法丝线 / 染剂', hint: '缝合调和顺气机', required: false, actionPrefix: '丝染调和' },
+      catalyst: { key: 'catalyst', title: '星纹纽扣 / 封印绣饰', hint: '引星点缀锁灵韵', required: false, actionPrefix: '绣饰点缀' }
+    },
+    targetPlaceholder: '例：银月敛息斗篷 / 暮光丝绒手套',
+    produceLabel: '封针成衣',
+    preprocessJoinText: '，再上绷织造',
+    riddleHeading: '梭影征兆与成衣叙事方向'
+  }
+});
+
+function getDisciplineShell(disciplineId) {
+  return DISCIPLINE_WORKSHOP_SHELLS[disciplineId] || DISCIPLINE_WORKSHOP_SHELLS.alchemy;
+}
+
+function resolveMaterialVisualEmblem(profile) {
+  if (!profile || profile.domain === 'plain') {
+    return { key: 'emblemPlain', prima: 'plain', label: '素·凡尘原料', cssVar: '--aoc-prima-p' };
+  }
+  const tp = profile.triPrima || { sulfur: 0, mercury: 0, salt: 0 };
+  const s = Number(tp.sulfur) || 0;
+  const m = Number(tp.mercury) || 0;
+  const l = Number(tp.salt) || 0;
+  if (s + m + l <= 0.01) {
+    return { key: 'emblemPlain', prima: 'plain', label: '素·凡尘原料', cssVar: '--aoc-prima-p' };
+  }
+  const heat = (profile.polarity && Number(profile.polarity.heat)) || 0;
+  if (s > m && s > l) {
+    return { key: 'emblemSulfur', prima: 'sulfur', label: '硫·灼焰星晶', cssVar: '--aoc-prima-s' };
+  }
+  if (l > s && l > m) {
+    return { key: 'emblemSalt', prima: 'salt', label: '盐·霜棱星砂', cssVar: '--aoc-prima-l' };
+  }
+  if (m > s && m > l) {
+    return { key: 'emblemMercury', prima: 'mercury', label: '汞·流银液滴', cssVar: '--aoc-prima-m' };
+  }
+  if (s === l && s > m) {
+    return heat >= 0
+      ? { key: 'emblemSulfur', prima: 'sulfur', label: '硫·灼焰星晶', cssVar: '--aoc-prima-s' }
+      : { key: 'emblemSalt', prima: 'salt', label: '盐·霜棱星砂', cssVar: '--aoc-prima-l' };
+  }
+  return { key: 'emblemMercury', prima: 'mercury', label: '汞·流银液滴', cssVar: '--aoc-prima-m' };
 }
 
 // Authoritative 38 Materials + 42 Plants from 世界书 (verbatim verified)
@@ -552,9 +674,12 @@ module.exports = {
   QUALITY_TIERS,
   QUALITY_TIER_MAP,
   CRAFT_DISCIPLINES,
+  DISCIPLINE_WORKSHOP_SHELLS,
   BUILTIN_OCCULT_CATALOG,
   getStarInfo,
   getQualityInfo,
+  getDisciplineShell,
+  resolveMaterialVisualEmblem,
   parseGradeTiers,
   extractStarsFromText,
   computeTriPrimaFromStars,
