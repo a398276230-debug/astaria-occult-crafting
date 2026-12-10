@@ -14,7 +14,8 @@ const {
 const { evaluateCraftingReaction } = require('../core/reactionOperators.js');
 const { composeBlackboxAndRiddle } = require('../core/riddleComposer.js');
 const {
-  formatDcDeltaSign,
+  formatCheckBonus,
+  formatCheckBonusLabel,
   buildReactionActionText,
   buildPreprocessActionText
 } = require('../core/actionTextBuilder.js');
@@ -427,7 +428,7 @@ function createCraftingWorkbench(options) {
         '<input type="checkbox" data-aoc-input="blueprint"' + (state.hasBlueprint ? ' checked' : '') + ' />' +
         '<span>持有对应制作图纸（允许成品批量与豁免非图纸降级）</span>' +
       '</label>' +
-      '<span class="aoc-muted">原版基准 DC：' + reaction.baseDc + '（' + reaction.effectiveQuality + '）</span>';
+      '<span class="aoc-muted">原版基准 DC 保持不变：' + reaction.baseDc + '（' + reaction.effectiveQuality + '）</span>';
 
     $slotsGrid.innerHTML = SLOT_DEFS.map((def) => {
       const item = state.slots[def.key];
@@ -494,7 +495,7 @@ function createCraftingWorkbench(options) {
       '</div>';
 
     if (!isOpen) {
-      // Pure Blackbox Mode: NO DC numbers, NO S/M/L numbers, NO operator numeric deltas
+      // Pure Blackbox Mode: NO checkBonus numbers, NO S/M/L numbers, NO operator numeric deltas
       const fragsHtml = (bb.fragments || []).map((f) => '<span class="aoc-fragment">' + aocEscapeHtml(f) + '</span>').join('');
       $preview.innerHTML =
         '<div class="aoc-card-head">' +
@@ -505,40 +506,42 @@ function createCraftingWorkbench(options) {
         '<div class="aoc-card">' +
           '<span class="aoc-section-label">' + renderAocIcon('spark', 14) + ' 蒸气闪烁意象残片</span>' +
           '<div class="aoc-fragment-list">' + fragsHtml + '</div>' +
-          '<div class="aoc-muted">当前处于默认黑箱模式：仅呈现物态感官与意象残片。点击【生产】时，确定性算出的 DC 修正与完整谜语将填入酒馆输入框供你审阅；也可随时切换顶部「明牌解析」查看全算子。</div>' +
+          '<div class="aoc-muted">当前处于默认黑箱模式：仅呈现物态感官与意象残片。点击【生产】时，确定性算出的检定加值与完整谜语将填入酒馆输入框供你审阅；也可随时切换顶部「明牌解析」查看全算子。</div>' +
         '</div>';
       return;
     }
 
-    // Open Mode: Full TriPrima, Golden Mercury Band, Operators, Sky Modifiers, Clamped DC, Full Riddle & Action Preview
+    // Open Mode: Full TriPrima, Golden Mercury Band, Operators, Sky Modifiers, Clamped checkBonus, Full Riddle & Action Preview
     const tp = reaction.triPrima;
     const sPct = Math.round(tp.ratios.sulfur * 100);
     const mPct = Math.round(tp.ratios.mercury * 100);
     const lPct = Math.round(tp.ratios.salt * 100);
 
-    const dcSignText = formatDcDeltaSign(reaction.finalDcDelta);
+    const bonusSignText = reaction.checkBonus > 0
+      ? '检定加成 ' + formatCheckBonus(reaction.checkBonus)
+      : (reaction.checkBonus < 0 ? '检定减值 ' + formatCheckBonus(reaction.checkBonus) : '检定 ±0');
     const opRowsHtml = reaction.allModifiers.length > 0
       ? reaction.allModifiers.map((op) => {
-          const badgeCls = op.delta < 0 ? 'aoc-badge-good' : 'aoc-badge-danger';
-          const deltaLabel = op.delta > 0 ? 'DC +' + op.delta : 'DC ' + op.delta;
+          const badgeCls = op.delta > 0 ? 'aoc-badge-good' : 'aoc-badge-danger';
+          const deltaLabel = formatCheckBonusLabel(op.delta);
           return '<div class="aoc-op-item">' +
             '<div class="aoc-op-top"><span>' + aocEscapeHtml(op.name) + '</span><span class="aoc-badge ' + badgeCls + '">' + deltaLabel + '</span></div>' +
             '<div class="aoc-muted">' + aocEscapeHtml(op.detail) + '</div>' +
           '</div>';
         }).join('')
-      : '<div class="aoc-muted">当前尚未触发特殊配伍算子（修正 ±0）。</div>';
+      : '<div class="aoc-muted">当前尚未触发特殊配伍算子（检定 ±0）。</div>';
 
     $preview.innerHTML =
       '<div class="aoc-card-head">' +
-        '<span class="aoc-section-label">' + renderAocIcon('eyeOpen', 15) + ' 明牌算子与 DC 解析</span>' +
+        '<span class="aoc-section-label">' + renderAocIcon('eyeOpen', 15) + ' 明牌算子与检定加值解析</span>' +
         '<span class="aoc-badge aoc-badge-accent">完全透明</span>' +
       '</div>' +
-      '<div class="aoc-dc-banner" data-aoc-role="open-dc-banner">' +
+      '<div class="aoc-dc-banner" data-aoc-role="open-bonus-banner">' +
         '<div>' +
-          '<div class="aoc-muted">' + aocEscapeHtml(reaction.effectiveQuality) + '基准 DC ' + reaction.baseDc + ' → 修正后等效 DC <strong>' + reaction.finalDc + '</strong></div>' +
+          '<div class="aoc-muted">原版基准 DC 保持不变（' + aocEscapeHtml(reaction.effectiveQuality) + '基准 DC <strong>' + reaction.baseDc + '</strong>）</div>' +
           (reaction.clampNote ? '<div class="aoc-muted">' + aocEscapeHtml(reaction.clampNote) + '</div>' : '') +
         '</div>' +
-        '<span class="aoc-dc-big">' + aocEscapeHtml(dcSignText) + '</span>' +
+        '<span class="aoc-dc-big">' + aocEscapeHtml(bonusSignText) + '</span>' +
       '</div>' +
       '<div class="aoc-card">' +
         '<div class="aoc-card-head">' +

@@ -213,12 +213,12 @@ function evaluateCraftingReaction(input) {
   let hasOverload = false;
 
   if (count > 0) {
-    // Operator 1: TriPrima Golden Bridge vs Dry Stagnation
+    // Operator 1: TriPrima Golden Bridge (+2) vs Dry Stagnation (-2)
     if (sumS >= 0.5 && sumM >= 0.5 && sumL >= 0.5 && mercuryRatio >= 0.25 && mercuryRatio <= 0.5) {
       operators.push({
         id: 'triprima-harmony',
         name: '三原素圆融',
-        delta: -2,
+        delta: 2,
         category: 'operator',
         detail: '硫(' + aocRound2(sumS) + ')·汞(' + aocRound2(sumM) + ')·盐(' + aocRound2(sumL) + ')俱全且汞桥占比 ' + Math.round(mercuryRatio * 100) + '% 落入黄金区间'
       });
@@ -227,13 +227,13 @@ function evaluateCraftingReaction(input) {
       operators.push({
         id: 'dry-stagnant',
         name: '干涸滞涩',
-        delta: 2,
+        delta: -2,
         category: 'operator',
         detail: '烈硫(' + aocRound2(sumS) + ')与死盐(' + aocRound2(sumL) + ')无足够灵汞(' + aocRound2(sumM) + ')牵引，炉底干涩'
       });
     }
 
-    // Operator 2: Thermal Clash vs Mercury/Soft-Mercury Sublimation
+    // Operator 2: Thermal Clash (-3) vs Mercury/Soft-Mercury Sublimation (+2)
     if (heatSpan >= 5) {
       const mediumStars = medium && medium.profile && Array.isArray(medium.profile.stars)
         ? medium.profile.stars
@@ -246,7 +246,7 @@ function evaluateCraftingReaction(input) {
         operators.push({
           id: 'thermal-sublimation',
           name: '调和升华',
-          delta: -2,
+          delta: 2,
           category: 'operator',
           detail: '寒热极差达 ' + heatSpan + '，经槽位 C 柔汞媒介(' + (medium.displayName || medium.profile.name) + ')桥接化克为生'
         });
@@ -255,14 +255,14 @@ function evaluateCraftingReaction(input) {
         operators.push({
           id: 'thermal-clash',
           name: '寒热激突',
-          delta: 3,
+          delta: -3,
           category: 'operator',
           detail: '投入物寒热极差达 ' + heatSpan + ' 且缺少水曜/木曜/金曜中和媒介，炸炉风险剧增'
         });
       }
     }
 
-    // Operator 3: Star Resonance vs Excessive Overload
+    // Operator 3: Star Resonance (+1) vs Excessive Overload (-3)
     const sharedPairStars = [];
     starItemCount.forEach((slotSet, starName) => {
       if (slotSet.size === 2) {
@@ -278,7 +278,7 @@ function evaluateCraftingReaction(input) {
       operators.push({
         id: 'luminary-overload',
         name: '偏亢过载',
-        delta: 3,
+        delta: -3,
         category: 'operator',
         detail: count + ' 味投入物全部堆叠' + overloadLabel + '且无异曜牵制，反应失控过载'
       });
@@ -286,13 +286,13 @@ function evaluateCraftingReaction(input) {
       operators.push({
         id: 'star-resonance',
         name: '同星叠奏',
-        delta: -1,
+        delta: 1,
         category: 'operator',
         detail: '2 味投入物共享【' + sharedPairStars[0] + '】星位，权能纯度凝聚'
       });
     }
 
-    // Operator 4: Mirror Polarity Inversion via Slot D (Catalyst)
+    // Operator 4: Mirror Polarity Inversion via Slot D (Catalyst) (-2)
     if (catalyst && catalyst.profile) {
       const catStars = Array.isArray(catalyst.profile.stars) ? catalyst.profile.stars : [];
       const hasInversionStar = catStars.some((st) => {
@@ -308,20 +308,20 @@ function evaluateCraftingReaction(input) {
         operators.push({
           id: 'mirror-inversion',
           name: '镜像翻转',
-          delta: 2,
+          delta: -2,
           category: 'operator',
           detail: '引星催化[' + (catalyst.displayName || catalyst.profile.name) + ']引发极性反转，主副材权能向暗面/逆向折射'
         });
       }
     }
 
-    // Operator 5: Four Discipline Affinities
+    // Operator 5: Four Discipline Affinities (+1; Cooking Taboo -4)
     if (disciplineId === 'alchemy') {
       if ((luminarySet.has('mercury') || luminarySet.has('moon')) && !isDryStagnant) {
         operators.push({
           id: 'discipline-alchemy',
           name: '炼金汞媒契合',
-          delta: -1,
+          delta: 1,
           category: 'discipline',
           detail: '水曜/月曜灵汞参与调剂且未干涸，契合炼金法度'
         });
@@ -331,7 +331,7 @@ function evaluateCraftingReaction(input) {
         operators.push({
           id: 'discipline-forging',
           name: '锻造火盐淬炼',
-          delta: -1,
+          delta: 1,
           category: 'discipline',
           detail: '火曜/日曜熔炼之硫与土曜淬火之盐齐备，契合锻造炉火'
         });
@@ -348,7 +348,7 @@ function evaluateCraftingReaction(input) {
         operators.push({
           id: 'discipline-cooking-taboo',
           name: '禁忌入膳',
-          delta: 4,
+          delta: -4,
           category: 'discipline',
           detail: '误投渊瞳星/紫魄星腐毒死寂之材入菜，锅气反噬'
         });
@@ -356,7 +356,7 @@ function evaluateCraftingReaction(input) {
         operators.push({
           id: 'discipline-cooking',
           name: '烹饪生机芬芳',
-          delta: -1,
+          delta: 1,
           category: 'discipline',
           detail: '木曜生机或金曜芬芳作底，契合秘香汤锅调膳'
         });
@@ -370,16 +370,16 @@ function evaluateCraftingReaction(input) {
         operators.push({
           id: 'discipline-tailoring',
           name: '裁缝柔韧织魔',
-          delta: -1,
+          delta: 1,
           category: 'discipline',
           detail: '含柔韧流光或庇护织线定性，契合附魔织梭'
         });
       }
     }
 
-    // Sky & Three Moons Ephemeris Modifiers
+    // Sky & Three Moons Ephemeris Modifiers (positive = favorable, negative = adverse)
     if (skyContext && skyContext.ready) {
-      // 1) Celestial homology with activeSkyOccult & ephemeris.highlightedStars (max -2)
+      // 1) Celestial homology with activeSkyOccult & ephemeris.highlightedStars (max +2)
       const skyStars = [];
       if (Array.isArray(skyContext.activeSkyOccult)) {
         for (let i = 0; i < skyContext.activeSkyOccult.length; i++) {
@@ -401,8 +401,8 @@ function evaluateCraftingReaction(input) {
       for (let i = 0; i < skyStars.length; i++) {
         const candidate = skyStars[i];
         if (!candidate.star || !primarySecondaryStars.has(candidate.star.starName)) continue;
-        const delta = candidate.star.tier === 'primary' ? -2 : -1;
-        if (!bestHomology || delta < bestHomology.delta) {
+        const delta = candidate.star.tier === 'primary' ? 2 : 1;
+        if (!bestHomology || delta > bestHomology.delta) {
           bestHomology = {
             starName: candidate.star.starName,
             tier: candidate.star.tier,
@@ -429,7 +429,7 @@ function evaluateCraftingReaction(input) {
             skyModifiers.push({
               id: 'tide-red-moon-boost',
               name: '赤月潮汐增幅',
-              delta: -1,
+              delta: 1,
               category: 'tide',
               detail: '赤月盈满（' + (threeMoons.redMoon.phaseText || '潮涨') + '）助燃火系熔炼与烈性调剂'
             });
@@ -437,7 +437,7 @@ function evaluateCraftingReaction(input) {
             skyModifiers.push({
               id: 'tide-red-moon-counter',
               name: '赤月逆潮',
-              delta: 1,
+              delta: -1,
               category: 'tide',
               detail: '赤月盈满之热潮牵制纯寒霜凝晶'
             });
@@ -448,7 +448,7 @@ function evaluateCraftingReaction(input) {
             skyModifiers.push({
               id: 'tide-silver-moon-boost',
               name: '银月潮汐同源',
-              delta: -1,
+              delta: 1,
               category: 'tide',
               detail: '银月盈满（' + (threeMoons.silverMoon.phaseText || '潮涨') + '）助益凝晶、封存与冷淬'
             });
@@ -460,7 +460,7 @@ function evaluateCraftingReaction(input) {
             skyModifiers.push({
               id: 'tide-cyan-moon-boost',
               name: '青月潮汐滋养',
-              delta: -1,
+              delta: 1,
               category: 'tide',
               detail: '青月盈满（' + (threeMoons.cyanMoon.phaseText || '潮涨') + '）滋养草木魔药、料理与织魔'
             });
@@ -477,7 +477,7 @@ function evaluateCraftingReaction(input) {
           skyModifiers.push({
             id: 'sky-counter-blizzard',
             name: '逆天象对冲（严寒压火）',
-            delta: 2,
+            delta: -2,
             category: 'sky',
             detail: '露天酷寒封山天象下强炼纯火曜/日曜造物，炉火受压'
           });
@@ -485,7 +485,7 @@ function evaluateCraftingReaction(input) {
           skyModifiers.push({
             id: 'sky-counter-scorch',
             name: '逆天象对冲（酷暑融霜）',
-            delta: 2,
+            delta: -2,
             category: 'sky',
             detail: '露天酷暑炙烤天象下强凝寒霜造物，霜晶易散'
           });
@@ -494,24 +494,23 @@ function evaluateCraftingReaction(input) {
     }
   }
 
-  // DC Clamping Guardrails: [-5, +6] and Final DC >= max(4, ceil(baseDc * 0.5))
+  // Immutable Base DC + Check Bonus Guardrails:
+  // checkBonus clamped to [-6, +5], and positive bonus capped at min(5, max(0, baseDc - max(4, ceil(baseDc * 0.5))))
   const allModifiers = [...operators, ...skyModifiers];
-  const rawDcDelta = allModifiers.reduce((acc, op) => acc + op.delta, 0);
-  const rangeClampedDelta = aocClamp(rawDcDelta, -5, 6);
+  const rawCheckBonus = allModifiers.reduce((acc, op) => acc + op.delta, 0);
+  const rangeClampedBonus = aocClamp(rawCheckBonus, -6, 5);
 
   const baseDc = effectiveQualityInfo.baseDc;
-  const minAllowedFinalDc = Math.max(4, Math.ceil(baseDc * 0.5));
-  const minAllowedDelta = minAllowedFinalDc - baseDc;
-  const finalDcDelta = Math.max(rangeClampedDelta, minAllowedDelta);
-  const finalDc = baseDc + finalDcDelta;
-  const wasClamped = finalDcDelta !== rawDcDelta;
+  const maxPositiveBonus = Math.min(5, Math.max(0, baseDc - Math.max(4, Math.ceil(baseDc * 0.5))));
+  const checkBonus = Math.min(rangeClampedBonus, maxPositiveBonus);
+  const wasClamped = checkBonus !== rawCheckBonus;
 
   let clampNote = null;
-  if (rawDcDelta < -5 || rawDcDelta > 6) {
-    clampNote = '原始修正 ' + (rawDcDelta >= 0 ? '+' : '') + rawDcDelta + ' 已触发 [-5, +6] 护栏裁剪';
+  if (rawCheckBonus > 5 || rawCheckBonus < -6) {
+    clampNote = '原始检定加值 ' + (rawCheckBonus > 0 ? '+' : '') + rawCheckBonus + ' 已触发 [-6, +5] 护栏裁剪';
   }
-  if (rangeClampedDelta < minAllowedDelta) {
-    clampNote = '触发原版基准 DC 50%（最低 4）保底护栏：' + effectiveQuality + '基准 ' + baseDc + ' 最低等效 DC ' + minAllowedFinalDc + '（封顶 DC ' + minAllowedDelta + '）';
+  if (rangeClampedBonus > maxPositiveBonus) {
+    clampNote = '触发低阶基准保底上限：' + effectiveQuality + '品质基准 DC ' + baseDc + ' 保持不变，正向检定加值封顶 +' + maxPositiveBonus;
   }
 
   // Dominant luminaries sorted by appearance count
@@ -539,10 +538,9 @@ function evaluateCraftingReaction(input) {
     requestedQuality,
     effectiveQuality,
     baseDc,
-    rawDcDelta,
-    finalDcDelta,
-    finalDc,
-    minAllowedFinalDc,
+    rawCheckBonus,
+    checkBonus,
+    maxPositiveBonus,
     wasClamped,
     clampNote,
     sameQualityMet,

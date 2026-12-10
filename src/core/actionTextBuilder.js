@@ -3,11 +3,18 @@
 const { CRAFT_DISCIPLINES } = require('./occultLexicon.js');
 const { sanitizeNoStatNumbers } = require('./riddleComposer.js');
 
-function formatDcDeltaSign(delta) {
-  const n = Number(delta) || 0;
-  if (n > 0) return 'DC +' + n;
-  if (n < 0) return 'DC ' + n;
-  return 'DC ±0';
+function formatCheckBonus(bonus) {
+  const n = Number(bonus) || 0;
+  if (n > 0) return '+' + n;
+  if (n < 0) return String(n);
+  return '±0';
+}
+
+function formatCheckBonusLabel(bonus) {
+  const n = Number(bonus) || 0;
+  if (n > 0) return '检定 +' + n;
+  if (n < 0) return '检定 ' + n;
+  return '检定 ±0';
 }
 
 function buildSkyAndOperatorSummary(reaction, skyContext) {
@@ -85,10 +92,11 @@ function buildReactionActionText(params) {
   lines.push('- 天时与配伍：' + summary);
 
   lines.push(
-    '- 神秘学调剂DC修正：' + formatDcDeltaSign(reaction.finalDcDelta) +
-    '（' + reaction.effectiveQuality + '品质原版基准 DC ' + reaction.baseDc +
-    ' → 修正后等效基准 DC ' + reaction.finalDc +
-    '，请计入<生产制作协议>第二阶段 {制作检定} 的基础DC计算）'
+    '- 原版基准DC：保持不变（' + reaction.effectiveQuality + '品质基准 DC ' + reaction.baseDc + '）'
+  );
+  lines.push(
+    '- 神秘学调剂检定加值：' + formatCheckBonus(reaction.checkBonus) +
+    '（直接加减至本次<生产制作协议>第二阶段 {制作检定} 的 d20 检定结果，原版品质基准 DC 保持不变）'
   );
 
   if (reaction.downgradeWarning) {
@@ -129,7 +137,8 @@ function buildPreprocessActionText(params) {
 }
 
 module.exports = {
-  formatDcDeltaSign,
+  formatCheckBonus,
+  formatCheckBonusLabel,
   buildSkyAndOperatorSummary,
   buildReactionActionText,
   buildPreprocessActionText

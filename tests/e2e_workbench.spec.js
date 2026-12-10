@@ -213,10 +213,10 @@ async function runScenario(browser, config) {
   // Fill product name
   await page.locator('[data-aoc-input="target-name"]').fill('镜霜隐息露');
 
-  // Verify default mode is Pure Blackbox (no DC +/- number in preview panel)
+  // Verify default mode is Pure Blackbox (no checkBonus or DC +/- number in preview panel)
   const previewBlackbox = await page.locator('[data-aoc-section="preview"]').textContent();
   assert.match(previewBlackbox, /炉内黑箱感官视窗/);
-  assert.doesNotMatch(previewBlackbox, /DC\s*[+-]\d+/);
+  assert.doesNotMatch(previewBlackbox, /(?:DC|检定)\s*[+-]\d+/);
 
   // Check zero horizontal overflow in both desktop and mobile viewports
   const overflowBlackbox = await page.evaluate(() => ({
@@ -229,14 +229,15 @@ async function runScenario(browser, config) {
   assert.equal(overflowBlackbox.docOverflow, false, name + ': document horizontal overflow detected');
   assert.equal(overflowBlackbox.shellOverflow, false, name + ': workbench shell horizontal overflow detected');
 
-  // Toggle to Open Mode and verify full TriPrima + DC banner + Action Preview appear
+  // Toggle to Open Mode and verify full TriPrima + checkBonus banner + Action Preview appear
   await page.locator('[data-aoc-action="set-reveal"][data-aoc-value="open"]').click();
   const previewOpen = await page.locator('[data-aoc-section="preview"]').textContent();
-  assert.match(previewOpen, /明牌算子与 DC 解析/);
+  assert.match(previewOpen, /明牌算子与检定加值解析/);
+  assert.match(previewOpen, /原版基准 DC 保持不变/);
   assert.match(previewOpen, /硫 S/);
   assert.match(previewOpen, /汞 M/);
   assert.match(previewOpen, /盐 L/);
-  assert.match(previewOpen, /DC\s*[+-±]\d+/);
+  assert.match(previewOpen, /检定(?:加成|减值)?\s*[+-±]\d+/);
 
   // Pre-fill #send_textarea with user draft to test non-empty overwrite protection
   await page.evaluate(() => {
@@ -257,7 +258,9 @@ async function runScenario(browser, config) {
   assert.match(finalTextareaVal, /^我轻拭坩埚沿口，开始调剂。\n\n【发起生产制作】/);
   assert.match(finalTextareaVal, /镜霜隐息露/);
   assert.match(finalTextareaVal, /前道处理：先将\[望他莲×1\]/);
-  assert.match(finalTextareaVal, /神秘学调剂DC修正：DC /);
+  assert.match(finalTextareaVal, /原版基准DC：保持不变/);
+  assert.match(finalTextareaVal, /神秘学调剂检定加值：\+\d+/);
+  assert.doesNotMatch(finalTextareaVal, /神秘学调剂DC修正|修正后等效|DC\s*-\d+/);
   assert.doesNotMatch(finalTextareaVal, /<action_info>/i);
 
   const dispatchedEvents = await page.evaluate(() => window.__INPUT_EVENTS__);

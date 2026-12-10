@@ -230,7 +230,7 @@ function composeBlackboxAndRiddle(reaction) {
   const skyMods = reaction.skyModifiers || [];
   if (skyMods.length > 0) {
     const firstSky = skyMods[0];
-    if (firstSky.delta < 0) {
+    if (firstSky.delta > 0) {
       skyWhisper = '窗外天时星辉隐隐垂照釜面，炉中气机颇为顺服。';
     } else {
       skyWhisper = '外界天象气脉与炉火隐隐相拗，控火需格外留神。';

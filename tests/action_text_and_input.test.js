@@ -55,20 +55,23 @@ test('Action text conforms to Template A & B, forbids fabricated <action_info> a
   assert.match(textA, /^【发起生产制作】/);
   assert.match(textA, /炼金（智力） · 成品/);
   assert.match(textA, /前道处理：先将\[望他莲×1\]/);
-  assert.match(textA, /神秘学调剂DC修正：DC /);
+  assert.match(textA, /原版基准DC：保持不变（优良品质基准 DC 10）/);
+  assert.match(textA, /神秘学调剂检定加值：\+\d+/);
+  assert.doesNotMatch(textA, /修正后等效|神秘学调剂DC修正|DC\s*-\d+/);
   assert.match(textA, /釜中征兆与成器叙事方向/);
   // Must NEVER fabricate <action_info> or concrete stat numbers
   assert.doesNotMatch(textA, /<action_info>/i);
   assert.doesNotMatch(composed.riddle.fullText, /[+-]\s*\d+\s*[%％点]/);
   assert.doesNotMatch(composed.riddle.fullText, /\b\d*d\d+\b/i);
-  // Blackbox sensory text must NOT expose numeric DC values
+  // Blackbox sensory text must NOT expose numeric checkBonus or DC deltas
   const bbBlob = [
     composed.blackbox.sensoryVisual,
     composed.blackbox.balanceHint,
     composed.blackbox.skyWhisper,
     ...composed.blackbox.fragments
   ].join(' ');
-  assert.doesNotMatch(bbBlob, /DC\s*[+-]?\d+/i);
+  assert.doesNotMatch(bbBlob, /(?:DC|检定)\s*[+-]?\d+/i);
+  assert.match(composed.blackbox.skyWhisper, /顺服/);
 
   // Template B: Pure basic preprocessing
   const textB = buildPreprocessActionText({
