@@ -166,17 +166,20 @@ async function runScenario(browser, config) {
   await page.locator('#aoc-floating-launcher').click();
   await page.locator('#aoc-workbench-overlay.aoc-open').waitFor({ state: 'visible' });
 
-  // Verify default Obsidian theme & zero inline onerror handlers
+  // Verify default Obsidian theme, zero inline onerror handlers, and zero legacy checkboxes
   const shellMeta = await page.evaluate(() => {
     const ov = document.getElementById('aoc-workbench-overlay');
     const inlineOnErr = ov ? ov.querySelectorAll('[onerror]').length : -1;
+    const legacyCheckboxes = ov ? ov.querySelectorAll('input[type="checkbox"]').length : -1;
     return {
       isObsidian: ov ? ov.classList.contains('aoc-theme-obsidian') : false,
-      inlineOnErr
+      inlineOnErr,
+      legacyCheckboxes
     };
   });
   assert.equal(shellMeta.isObsidian, true, name + ': default theme must be obsidian');
   assert.equal(shellMeta.inlineOnErr, 0, name + ': inline onerror attribute is forbidden');
+  assert.equal(shellMeta.legacyCheckboxes, 0, name + ': legacy checkbox inputs are forbidden');
 
   // Verify sky status capsule & popover
   const skyText = await page.locator('[data-aoc-role="sky-status"]').textContent();
@@ -307,8 +310,23 @@ async function runScenario(browser, config) {
   }
   await page.locator('.aoc-inv-card[data-aoc-item="山泉活水"] [data-aoc-action="assign-slot"][data-aoc-slot="medium"]').click();
 
-  // Fill product name
+  // Fill product name & verify modern role="switch" blueprint pill toggle unlocks final batch quantity
   await page.locator('[data-aoc-input="target-name"]').fill('镜霜隐息露');
+  const bpSwitch = page.locator('[data-aoc-input="blueprint"]');
+  assert.equal(await bpSwitch.getAttribute('role'), 'switch', name + ': blueprint toggle must have role="switch"');
+  assert.equal(await bpSwitch.getAttribute('aria-checked'), 'false', name + ': blueprint switch must start unchecked');
+
+  await page.locator('[data-aoc-input="target-qty"]').fill('2');
+  assert.equal(await page.locator('[data-aoc-warning="blueprint"]').count(), 1, name + ': expected no-blueprint single-unit warning for qty=2');
+  await bpSwitch.click();
+  assert.equal(await bpSwitch.getAttribute('aria-checked'), 'true', name + ': blueprint switch must become aria-checked="true"');
+  assert.equal(await page.locator('[data-aoc-warning="blueprint"]').count(), 0, name + ': blueprint warning must clear once switch is enabled');
+  const bpActionText = await page.evaluate(() => window.__AOC_API__.getDiagnostics().state.actionText);
+  assert.match(bpActionText, /×2｜.*持图纸/, name + ': batch qty x2 + 持图纸 must take effect');
+  // Reset back to single-unit non-blueprint before continuing
+  await bpSwitch.click();
+  assert.equal(await bpSwitch.getAttribute('aria-checked'), 'false', name + ': blueprint switch must toggle back to false');
+  await page.locator('[data-aoc-input="target-qty"]').fill('1');
 
   // Verify default mode is Pure Blackbox (no checkBonus or DC +/- number in preview rail)
   const previewBlackbox = await page.locator('[data-aoc-section="preview"]').textContent();

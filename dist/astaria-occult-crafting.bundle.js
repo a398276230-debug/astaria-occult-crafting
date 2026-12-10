@@ -5402,14 +5402,77 @@ const AOC_WORKBENCH_CSS = `
   width: 58px;
 }
 
-.aoc-blueprint-toggle {
+.aoc-switch {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: calc(11px * var(--aoc-font-scale, 1));
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
   color: var(--aoc-ink-secondary);
+  font-family: inherit;
+  font-size: calc(11.5px * var(--aoc-font-scale, 1));
+  font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  user-select: none;
+  transition: color 160ms ease;
+}
+
+.aoc-switch:hover {
+  color: var(--aoc-ink);
+}
+
+.aoc-switch:focus-visible {
+  outline: 2px solid var(--aoc-accent);
+  outline-offset: 2px;
+}
+
+.aoc-switch-track {
+  position: relative;
+  display: inline-block;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid var(--aoc-border-strong);
+  background: var(--aoc-tube-bg);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.34), var(--aoc-rim-highlight);
+  flex-shrink: 0;
+  transition: background 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+}
+
+.aoc-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--aoc-ink-secondary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.42);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), background 200ms ease, box-shadow 200ms ease;
+}
+
+.aoc-switch.is-on .aoc-switch-track,
+.aoc-switch[aria-checked="true"] .aoc-switch-track {
+  background: var(--aoc-accent);
+  border-color: var(--aoc-accent);
+  box-shadow: var(--aoc-accent-glow), inset 0 1px 1px rgba(255, 255, 255, 0.28);
+}
+
+.aoc-switch.is-on .aoc-switch-thumb,
+.aoc-switch[aria-checked="true"] .aoc-switch-thumb {
+  transform: translateX(16px);
+  background: #fffaf0;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.48), 0 0 6px rgba(255, 248, 226, 0.65);
+}
+
+.aoc-switch.is-on .aoc-switch-label,
+.aoc-switch[aria-checked="true"] .aoc-switch-label {
+  color: var(--aoc-accent);
+  font-weight: 700;
 }
 
 .aoc-warnings-row {
@@ -6375,10 +6438,10 @@ function createCraftingWorkbench(options) {
             '<div class="aoc-target-qty-wrap">' +
               '<input id="aoc-target-qty" type="number" min="1" max="99" class="aoc-input aoc-tabular" data-aoc-input="target-qty" value="1" aria-label="数量" />' +
             '</div>' +
-            '<label class="aoc-blueprint-toggle">' +
-              '<input type="checkbox" data-aoc-input="blueprint" />' +
-              '<span>图纸</span>' +
-            '</label>' +
+            '<button type="button" role="switch" aria-checked="false" aria-label="持图纸批量制作" class="aoc-switch aoc-blueprint-toggle" data-aoc-action="toggle-blueprint" data-aoc-input="blueprint" title="开启后允许成品批量制作（需持有图纸）">' +
+              '<span class="aoc-switch-track"><span class="aoc-switch-thumb"></span></span>' +
+              '<span class="aoc-switch-label">图纸</span>' +
+            '</button>' +
             '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-all-slots" title="清空全槽">' +
               renderAocIcon('trash', 13) +
             '</button>' +
@@ -6415,7 +6478,7 @@ function createCraftingWorkbench(options) {
   const $targetNameInput = overlay.querySelector('[data-aoc-input="target-name"]');
   const $targetQualitySelect = overlay.querySelector('[data-aoc-input="target-quality"]');
   const $targetQtyInput = overlay.querySelector('[data-aoc-input="target-qty"]');
-  const $blueprintCheckbox = overlay.querySelector('[data-aoc-input="blueprint"]');
+  const $blueprintSwitch = overlay.querySelector('[data-aoc-input="blueprint"]');
 
   $targetQualitySelect.innerHTML = QUALITY_TIERS.map(
     (q) => '<option value="' + q.id + '">' + q.id + ' DC' + q.baseDc + '</option>'
@@ -6878,7 +6941,9 @@ function createCraftingWorkbench(options) {
       '<button type="button" class="' + (state.craftTier === 'semi' ? 'aoc-active' : '') + '" data-aoc-action="set-tier" data-aoc-value="semi">半成品</button>' +
       '<button type="button" class="' + (state.craftTier === 'final' ? 'aoc-active' : '') + '" data-aoc-action="set-tier" data-aoc-value="final">成品</button>';
     $targetNameInput.placeholder = shell.targetPlaceholder;
-    $blueprintCheckbox.checked = Boolean(state.hasBlueprint);
+    const hasBp = Boolean(state.hasBlueprint);
+    $blueprintSwitch.setAttribute('aria-checked', hasBp ? 'true' : 'false');
+    $blueprintSwitch.classList.toggle('is-on', hasBp);
 
     const alerts = [];
     const allocations = computeSlotAllocations(state.inventory, state);
@@ -7335,6 +7400,9 @@ function createCraftingWorkbench(options) {
       } else if (action === 'set-tier') {
         state.craftTier = val === 'semi' ? 'semi' : 'final';
         renderAll();
+      } else if (action === 'toggle-blueprint') {
+        state.hasBlueprint = !state.hasBlueprint;
+        renderAll();
       } else if (action === 'produce') {
         const { actionText } = computeCurrentReaction();
         dispatchActionText(actionText, 'auto', '生产制作文本');
@@ -7431,10 +7499,7 @@ function createCraftingWorkbench(options) {
     const t = ev.target;
     if (!t || !t.getAttribute) return;
     const inputType = t.getAttribute('data-aoc-input');
-    if (inputType === 'blueprint') {
-      state.hasBlueprint = Boolean(t.checked);
-      renderAll();
-    } else if (inputType === 'manual-sky' && provider && typeof provider.setManualSkyPreset === 'function') {
+    if (inputType === 'manual-sky' && provider && typeof provider.setManualSkyPreset === 'function') {
       provider.setManualSkyPreset(t.value);
       saveAocPrefs({ manualSkyPreset: t.value }, win);
       renderAll();

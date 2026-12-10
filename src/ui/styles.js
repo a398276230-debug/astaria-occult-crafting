@@ -1371,14 +1371,77 @@ const AOC_WORKBENCH_CSS = `
   width: 58px;
 }
 
-.aoc-blueprint-toggle {
+.aoc-switch {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: calc(11px * var(--aoc-font-scale, 1));
+  gap: 6px;
+  min-height: 28px;
+  padding: 2px 4px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
   color: var(--aoc-ink-secondary);
+  font-family: inherit;
+  font-size: calc(11.5px * var(--aoc-font-scale, 1));
+  font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
+  user-select: none;
+  transition: color 160ms ease;
+}
+
+.aoc-switch:hover {
+  color: var(--aoc-ink);
+}
+
+.aoc-switch:focus-visible {
+  outline: 2px solid var(--aoc-accent);
+  outline-offset: 2px;
+}
+
+.aoc-switch-track {
+  position: relative;
+  display: inline-block;
+  width: 36px;
+  height: 20px;
+  border-radius: 999px;
+  border: 1px solid var(--aoc-border-strong);
+  background: var(--aoc-tube-bg);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.34), var(--aoc-rim-highlight);
+  flex-shrink: 0;
+  transition: background 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
+}
+
+.aoc-switch-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--aoc-ink-secondary);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.42);
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), background 200ms ease, box-shadow 200ms ease;
+}
+
+.aoc-switch.is-on .aoc-switch-track,
+.aoc-switch[aria-checked="true"] .aoc-switch-track {
+  background: var(--aoc-accent);
+  border-color: var(--aoc-accent);
+  box-shadow: var(--aoc-accent-glow), inset 0 1px 1px rgba(255, 255, 255, 0.28);
+}
+
+.aoc-switch.is-on .aoc-switch-thumb,
+.aoc-switch[aria-checked="true"] .aoc-switch-thumb {
+  transform: translateX(16px);
+  background: #fffaf0;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.48), 0 0 6px rgba(255, 248, 226, 0.65);
+}
+
+.aoc-switch.is-on .aoc-switch-label,
+.aoc-switch[aria-checked="true"] .aoc-switch-label {
+  color: var(--aoc-accent);
+  font-weight: 700;
 }
 
 .aoc-warnings-row {
