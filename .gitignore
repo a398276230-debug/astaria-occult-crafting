@@ -1,0 +1,19 @@
+# Temporary scratchpad, analysis scripts, screenshots, and throwaway fixtures
+roming/*
+!roming/README.md
+
+# Node dependencies
+node_modules/
+
+# Logs & OS artifacts
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Editor & test coverage artifacts
+.vscode/
+.idea/
+coverage/
+*.tmp
+*.bak
