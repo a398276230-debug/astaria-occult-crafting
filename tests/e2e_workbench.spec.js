@@ -188,7 +188,7 @@ async function runScenario(browser, config) {
     await page.locator('[data-aoc-input="manual-sky"]').selectOption('silver-moon');
   }
 
-  // Test 4-discipline graphical switch & animated stage SVG swap
+  // Test 4-discipline graphical switch, animated stage SVG swap & updated produce labels
   await page.locator('[data-aoc-action="set-discipline"][data-aoc-value="forging"]').click();
   assert.equal(
     await page.locator('.aoc-stage-svg').getAttribute('data-aoc-stage-discipline'),
@@ -196,12 +196,14 @@ async function runScenario(browser, config) {
     name + ': expected forging stage SVG'
   );
   assert.match(await page.locator('[data-aoc-role="stepper"]').textContent(), /熔坯/);
+  assert.match(await page.locator('[data-aoc-action="produce"]').textContent(), /锻打造成器/);
   await page.locator('[data-aoc-action="set-discipline"][data-aoc-value="alchemy"]').click();
   assert.equal(
     await page.locator('.aoc-stage-svg').getAttribute('data-aoc-stage-discipline'),
     'alchemy',
     name + ': expected alchemy stage SVG'
   );
+  assert.match(await page.locator('[data-aoc-action="produce"]').textContent(), /炼制成器/);
 
   // On mobile narrow viewport, open the slide-up inventory drawer first
   const isMobile = viewport.width < 960;
@@ -219,6 +221,67 @@ async function runScenario(browser, config) {
 
   const hasWildBadge = await page.locator('.aoc-inv-card[data-aoc-item="霜语兽骨"]').textContent();
   assert.match(hasWildBadge, /蓝灯自解/);
+
+  // Step 0: Real-time slot allocation test on count=1 item (秘银)
+  // Put 秘银(count=1) into primary -> remaining drops to 0, exhausted/disabled/draggable=false
+  await page.locator('.aoc-inv-card[data-aoc-item="秘银"] [data-aoc-action="assign-slot"][data-aoc-slot="primary"]').click();
+  if (isMobile) {
+    await page.locator('[data-aoc-action="open-drawer"]').click();
+  }
+  const mithrilCard = page.locator('.aoc-inv-card[data-aoc-item="秘银"]');
+  assert.equal(await mithrilCard.getAttribute('data-aoc-remaining'), '0', name + ': mithril remaining must be 0');
+  assert.equal(await mithrilCard.getAttribute('data-aoc-exhausted'), 'true', name + ': mithril must be marked exhausted');
+  assert.equal(await mithrilCard.getAttribute('draggable'), 'false', name + ': exhausted item must have draggable=false');
+  assert.match(await mithrilCard.textContent(), /余0\/1/);
+  assert.match(await mithrilCard.textContent(), /已耗尽/);
+  assert.equal(
+    await mithrilCard.locator('[data-aoc-action="assign-slot"][data-aoc-slot="secondary"]').getAttribute('aria-disabled'),
+    'true',
+    name + ': secondary micro button must be aria-disabled when exhausted'
+  );
+
+  // Attempt cross-slot reuse into secondary (forced click on disabled micro-btn + synthetic drop) -> must be blocked and secondary stays empty
+  await mithrilCard.locator('[data-aoc-action="assign-slot"][data-aoc-slot="secondary"]').click({ force: true });
+  assert.match(
+    await page.locator('[data-aoc-role="status-msg"]').textContent(),
+    /可用余量不足/,
+    name + ': expected exhaustion notice on blocked click'
+  );
+  const mithrilStackId = await mithrilCard.getAttribute('data-aoc-stack');
+  await page.evaluate((sid) => {
+    const slotEl = document.querySelector('.aoc-slot[data-aoc-slot="secondary"]');
+    const dt = new DataTransfer();
+    dt.setData('text/plain', sid);
+    slotEl.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+  }, mithrilStackId);
+  assert.equal(
+    await page.locator('.aoc-slot[data-aoc-slot="secondary"] .aoc-slot-item-name').count(),
+    0,
+    name + ': secondary slot must remain empty after blocked click & drop'
+  );
+
+  // Clear primary slot -> mithril must immediately restore to remaining=1, draggable=true, and can enter secondary
+  if (isMobile) {
+    await page.locator('[data-aoc-action="close-drawer"]').click();
+  }
+  await page.locator('.aoc-slot[data-aoc-slot="primary"] [data-aoc-action="clear-slot"]').click();
+  if (isMobile) {
+    await page.locator('[data-aoc-action="open-drawer"]').click();
+  }
+  assert.equal(await mithrilCard.getAttribute('data-aoc-remaining'), '1', name + ': mithril remaining must restore to 1');
+  assert.equal(await mithrilCard.getAttribute('data-aoc-exhausted'), 'false', name + ': mithril exhausted flag must clear');
+  assert.equal(await mithrilCard.getAttribute('draggable'), 'true', name + ': mithril draggable must restore to true');
+  await mithrilCard.locator('[data-aoc-action="assign-slot"][data-aoc-slot="secondary"]').click();
+  assert.equal(
+    await page.locator('.aoc-slot[data-aoc-slot="secondary"] .aoc-slot-item-name').textContent(),
+    '秘银',
+    name + ': mithril must be assignable to secondary after primary is cleared'
+  );
+  // Clear secondary to proceed with main crafting scenario
+  await page.locator('.aoc-slot[data-aoc-slot="secondary"] [data-aoc-action="clear-slot"]').click();
+  if (isMobile) {
+    await page.locator('[data-aoc-action="open-drawer"]').click();
+  }
 
   // Step 1: Send 望他莲 to preprocess floating popover, pick 冷浸提露, commit to secondary slot
   await page.locator('.aoc-inv-card[data-aoc-item="望他莲"] [data-aoc-action="to-preprocess"]').click();

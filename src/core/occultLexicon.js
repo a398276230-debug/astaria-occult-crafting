@@ -438,7 +438,7 @@ const DISCIPLINE_WORKSHOP_SHELLS = aocDeepFreeze({
       catalyst: { key: 'catalyst', title: '引星药引', hint: '借星潮或镜像翻转', required: false, actionPrefix: '引星催化' }
     },
     targetPlaceholder: '例：镜霜隐息露 / 赤月爆燃瓶',
-    produceLabel: '凝炼成器',
+    produceLabel: '炼制成器',
     preprocessJoinText: '，再入釜配伍',
     riddleHeading: '釜中征兆与成器叙事方向'
   },
@@ -459,7 +459,7 @@ const DISCIPLINE_WORKSHOP_SHELLS = aocDeepFreeze({
       catalyst: { key: 'catalyst', title: '铭文 / 嵌晶', hint: '引星点化赋器魂', required: false, actionPrefix: '铭文催化' }
     },
     targetPlaceholder: '例：白极寒铁短刃 / 守望重盾',
-    produceLabel: '锻打成器',
+    produceLabel: '锻打造成器',
     preprocessJoinText: '，再上砧锻合',
     riddleHeading: '砧火征兆与成器叙事方向'
   },
@@ -480,7 +480,7 @@ const DISCIPLINE_WORKSHOP_SHELLS = aocDeepFreeze({
       catalyst: { key: 'catalyst', title: '星露秘辛', hint: '引星调味点睛', required: false, actionPrefix: '秘辛点睛' }
     },
     targetPlaceholder: '例：青月安神浓汤 / 祝圣金麦饼',
-    produceLabel: '起锅成肴',
+    produceLabel: '烹调成馔',
     preprocessJoinText: '，再入锅烹调',
     riddleHeading: '锅气征兆与成肴叙事方向'
   },
@@ -501,7 +501,7 @@ const DISCIPLINE_WORKSHOP_SHELLS = aocDeepFreeze({
       catalyst: { key: 'catalyst', title: '星纹纽扣 / 封印绣饰', hint: '引星点缀锁灵韵', required: false, actionPrefix: '绣饰点缀' }
     },
     targetPlaceholder: '例：银月敛息斗篷 / 暮光丝绒手套',
-    produceLabel: '封针成衣',
+    produceLabel: '织就成衣',
     preprocessJoinText: '，再上绷织造',
     riddleHeading: '梭影征兆与成衣叙事方向'
   }

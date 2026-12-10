@@ -724,6 +724,21 @@ const AOC_WORKBENCH_CSS = `
   background: var(--aoc-card-hover-bg);
 }
 
+.aoc-inv-card.aoc-inv-allocated {
+  border-color: var(--aoc-border-strong);
+}
+
+.aoc-inv-card.aoc-inv-exhausted {
+  opacity: 0.46;
+  cursor: not-allowed;
+  border-style: dashed;
+}
+
+.aoc-inv-card.aoc-inv-exhausted:hover {
+  border-color: var(--aoc-border);
+  background: var(--aoc-card-bg);
+}
+
 .aoc-inv-top-meta {
   width: 100%;
   display: flex;
@@ -741,6 +756,27 @@ const AOC_WORKBENCH_CSS = `
   border-radius: 4px;
   background: var(--aoc-tube-bg);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.aoc-inv-qty.aoc-qty-used {
+  color: var(--aoc-accent);
+  background: var(--aoc-accent-soft);
+}
+
+.aoc-inv-qty.aoc-qty-zero {
+  color: var(--aoc-danger);
+  background: var(--aoc-danger-soft);
+}
+
+.aoc-inv-used-tag {
+  font-size: 10px;
+  line-height: 1.1;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: var(--aoc-danger);
+  background: var(--aoc-danger-soft);
+  font-weight: 700;
 }
 
 .aoc-inv-wild-tag {
@@ -875,6 +911,17 @@ const AOC_WORKBENCH_CSS = `
   border-color: var(--aoc-accent);
   color: var(--aoc-accent);
   background: var(--aoc-accent-soft);
+}
+
+.aoc-micro-btn.aoc-micro-disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.aoc-micro-btn.aoc-micro-disabled:hover {
+  border-color: var(--aoc-border);
+  color: var(--aoc-ink-muted);
+  background: var(--aoc-tube-bg);
 }
 
 /* Center Stage Column */

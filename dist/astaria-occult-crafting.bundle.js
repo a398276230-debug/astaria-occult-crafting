@@ -486,7 +486,7 @@ const DISCIPLINE_WORKSHOP_SHELLS = aocDeepFreeze({
       catalyst: { key: 'catalyst', title: '引星药引', hint: '借星潮或镜像翻转', required: false, actionPrefix: '引星催化' }
     },
     targetPlaceholder: '例：镜霜隐息露 / 赤月爆燃瓶',
-    produceLabel: '凝炼成器',
+    produceLabel: '炼制成器',
     preprocessJoinText: '，再入釜配伍',
     riddleHeading: '釜中征兆与成器叙事方向'
   },
@@ -507,7 +507,7 @@ const DISCIPLINE_WORKSHOP_SHELLS = aocDeepFreeze({
       catalyst: { key: 'catalyst', title: '铭文 / 嵌晶', hint: '引星点化赋器魂', required: false, actionPrefix: '铭文催化' }
     },
     targetPlaceholder: '例：白极寒铁短刃 / 守望重盾',
-    produceLabel: '锻打成器',
+    produceLabel: '锻打造成器',
     preprocessJoinText: '，再上砧锻合',
     riddleHeading: '砧火征兆与成器叙事方向'
   },
@@ -528,7 +528,7 @@ const DISCIPLINE_WORKSHOP_SHELLS = aocDeepFreeze({
       catalyst: { key: 'catalyst', title: '星露秘辛', hint: '引星调味点睛', required: false, actionPrefix: '秘辛点睛' }
     },
     targetPlaceholder: '例：青月安神浓汤 / 祝圣金麦饼',
-    produceLabel: '起锅成肴',
+    produceLabel: '烹调成馔',
     preprocessJoinText: '，再入锅烹调',
     riddleHeading: '锅气征兆与成肴叙事方向'
   },
@@ -549,7 +549,7 @@ const DISCIPLINE_WORKSHOP_SHELLS = aocDeepFreeze({
       catalyst: { key: 'catalyst', title: '星纹纽扣 / 封印绣饰', hint: '引星点缀锁灵韵', required: false, actionPrefix: '绣饰点缀' }
     },
     targetPlaceholder: '例：银月敛息斗篷 / 暮光丝绒手套',
-    produceLabel: '封针成衣',
+    produceLabel: '织就成衣',
     preprocessJoinText: '，再上绷织造',
     riddleHeading: '梭影征兆与成衣叙事方向'
   }
@@ -1236,6 +1236,214 @@ function applyPreprocessTransform(itemEntry, methodId, disciplineId, quantity) {
   };
 }
 
+// ---- src/core/slotAllocation.js ----
+const ALLOCATION_SLOT_KEYS = Object.freeze(['primary', 'secondary', 'medium', 'catalyst']);
+
+function resolveEffectiveBatchQty(state) {
+  const craftTier = (state && state.craftTier) || 'final';
+  const rawQty = Math.max(1, parseInt((state && state.quantity) || 1, 10) || 1);
+  const hasBlueprint = Boolean(state && state.hasBlueprint);
+  if (craftTier === 'final' && !hasBlueprint) {
+    return 1;
+  }
+  return rawQty;
+}
+
+function resolveItemAllocationKey(item) {
+  if (!item) return null;
+  if (item.stackId) return String(item.stackId);
+  if (item.profile && item.profile.id) {
+    return String(item.profile.id) + '::' + String(item.quality || '普通');
+  }
+  return item.displayName ? String(item.displayName) : null;
+}
+
+function computeSlotAllocations(inventory, workbenchState) {
+  const list = Array.isArray(inventory) ? inventory : [];
+  const state = workbenchState || {};
+  const slots = state.slots || {};
+  const batchQty = resolveEffectiveBatchQty(state);
+
+  const byStackId = {};
+  for (let i = 0; i < list.length; i++) {
+    const it = list[i];
+    const key = resolveItemAllocationKey(it);
+    if (!key) continue;
+    const totalCount = Math.max(0, parseInt(it.quantity, 10) || 0);
+    byStackId[key] = {
+      stackId: key,
+      displayName: it.displayName || (it.profile && it.profile.name) || key,
+      totalCount,
+      allocatedCount: 0,
+      slotAllocatedCount: 0,
+      preprocessAllocatedCount: 0,
+      remainingCount: totalCount,
+      isExhausted: totalCount <= 0,
+      isOverAllocated: false,
+      shortage: 0,
+      occupiedBy: []
+    };
+  }
+
+  function ensureEntry(key, fallbackItem) {
+    if (!byStackId[key]) {
+      const totalCount = Math.max(0, parseInt(fallbackItem && fallbackItem.quantity, 10) || 0);
+      byStackId[key] = {
+        stackId: key,
+        displayName: (fallbackItem && (fallbackItem.sourceRawName || fallbackItem.displayName || (fallbackItem.profile && fallbackItem.profile.name))) || key,
+        totalCount,
+        allocatedCount: 0,
+        slotAllocatedCount: 0,
+        preprocessAllocatedCount: 0,
+        remainingCount: totalCount,
+        isExhausted: totalCount <= 0,
+        isOverAllocated: false,
+        shortage: 0,
+        occupiedBy: []
+      };
+    }
+    return byStackId[key];
+  }
+
+  // 1. Count allocations from all 4 reaction slots (including preprocessed items derived from raw stackId)
+  for (let i = 0; i < ALLOCATION_SLOT_KEYS.length; i++) {
+    const slotKey = ALLOCATION_SLOT_KEYS[i];
+    const slotItem = slots[slotKey];
+    if (!slotItem) continue;
+    const key = resolveItemAllocationKey(slotItem);
+    if (!key) continue;
+    const entry = ensureEntry(key, slotItem);
+    const perUnit = Math.max(1, parseInt(slotItem.useQty || 1, 10) || 1);
+    const used = perUnit * batchQty;
+    entry.slotAllocatedCount += used;
+    entry.allocatedCount += used;
+    entry.occupiedBy.push(slotKey);
+  }
+
+  // 2. Count active preprocess staging allocation (prevents using the same raw unit in both preprocess and a reaction slot)
+  if (state.preprocessItem) {
+    const prepItem = state.preprocessItem;
+    const key = resolveItemAllocationKey(prepItem);
+    if (key) {
+      const entry = ensureEntry(key, prepItem);
+      const prepQty = Math.max(1, parseInt(state.preprocessQty || prepItem.useQty || 1, 10) || 1);
+      entry.preprocessAllocatedCount += prepQty;
+      entry.allocatedCount += prepQty;
+      entry.occupiedBy.push('preprocess');
+    }
+  }
+
+  // 3. Finalize remaining & over-allocation status
+  const overAllocatedItems = [];
+  const keys = Object.keys(byStackId);
+  for (let i = 0; i < keys.length; i++) {
+    const entry = byStackId[keys[i]];
+    entry.remainingCount = Math.max(0, entry.totalCount - entry.allocatedCount);
+    entry.isExhausted = entry.remainingCount <= 0;
+    entry.isOverAllocated = entry.allocatedCount > entry.totalCount;
+    entry.shortage = entry.isOverAllocated ? entry.allocatedCount - entry.totalCount : 0;
+    if (entry.isOverAllocated) {
+      overAllocatedItems.push(entry);
+    }
+  }
+
+  return {
+    byStackId,
+    overAllocatedItems,
+    hasShortage: overAllocatedItems.length > 0,
+    effectiveBatchQty: batchQty
+  };
+}
+
+function canAllocateToSlot(inventory, workbenchState, targetSlotKey, candidateItem, options) {
+  if (!candidateItem || ALLOCATION_SLOT_KEYS.indexOf(targetSlotKey) < 0) {
+    return { ok: false, needed: 0, available: 0, totalCount: 0, reason: '无效槽位或材料。' };
+  }
+  const key = resolveItemAllocationKey(candidateItem);
+  if (!key) {
+    return { ok: false, needed: 0, available: 0, totalCount: 0, reason: '无法识别该材料库存标识。' };
+  }
+
+  const state = workbenchState || {};
+  const opts = options || {};
+  const batchQty = resolveEffectiveBatchQty(state);
+  const perUnit = Math.max(1, parseInt(opts.neededPerUnit || candidateItem.useQty || 1, 10) || 1);
+  const needed = opts.neededQty != null ? Math.max(1, parseInt(opts.neededQty, 10) || 1) : perUnit * batchQty;
+
+  // Simulate releasing the current target slot (and preprocess staging when committing from preprocess)
+  const simulatedSlots = { ...(state.slots || {}) };
+  simulatedSlots[targetSlotKey] = null;
+  const simulatedState = {
+    ...state,
+    slots: simulatedSlots,
+    preprocessItem: opts.releasePreprocess ? null : state.preprocessItem
+  };
+
+  const alloc = computeSlotAllocations(inventory, simulatedState);
+  const entry = alloc.byStackId[key];
+  const totalCount = entry ? entry.totalCount : Math.max(0, parseInt(candidateItem.quantity, 10) || 0);
+  const available = entry ? entry.remainingCount : totalCount;
+
+  if (available < needed) {
+    const label = candidateItem.sourceRawName || candidateItem.displayName || (candidateItem.profile && candidateItem.profile.name) || '该材料';
+    return {
+      ok: false,
+      needed,
+      available,
+      totalCount,
+      reason: '「' + label + '」可用余量不足（剩余 ' + available + '/' + totalCount + '，本次需 ' + needed + ' 份），已被其他槽位占用。'
+    };
+  }
+
+  return {
+    ok: true,
+    needed,
+    available,
+    totalCount,
+    reason: null
+  };
+}
+
+function canAllocateToPreprocess(inventory, workbenchState, candidateItem, neededQty) {
+  if (!candidateItem) {
+    return { ok: false, needed: 0, available: 0, totalCount: 0, reason: '无效材料。' };
+  }
+  const key = resolveItemAllocationKey(candidateItem);
+  if (!key) {
+    return { ok: false, needed: 0, available: 0, totalCount: 0, reason: '无法识别该材料库存标识。' };
+  }
+  const state = workbenchState || {};
+  const needed = Math.max(1, parseInt(neededQty || 1, 10) || 1);
+
+  // Release whatever is currently staged in preprocess before evaluating
+  const simulatedState = {
+    ...state,
+    preprocessItem: null
+  };
+  const alloc = computeSlotAllocations(inventory, simulatedState);
+  const entry = alloc.byStackId[key];
+  const totalCount = entry ? entry.totalCount : Math.max(0, parseInt(candidateItem.quantity, 10) || 0);
+  const available = entry ? entry.remainingCount : totalCount;
+
+  if (available < needed) {
+    const label = candidateItem.displayName || (candidateItem.profile && candidateItem.profile.name) || '该材料';
+    return {
+      ok: false,
+      needed,
+      available,
+      totalCount,
+      reason: '「' + label + '」可用余量不足（剩余 ' + available + '/' + totalCount + '），已被反应槽占用，无法重复送入前道加工。'
+    };
+  }
+  return {
+    ok: true,
+    needed,
+    available,
+    totalCount,
+    reason: null
+  };
+}
+
 // ---- src/core/reactionOperators.js ----
 const INVERSION_KEYWORD_RE = /反转|悖论|双相|剥离|颠倒|死寂|镜影|逆转/;
 const TAILORING_KEYWORD_RE = /纤维|亚麻|皮|绒|羽|膜|织|隔绝|轻盈|柔润|庇护|流光|丝|壳/;
@@ -1736,7 +1944,7 @@ function evaluateCraftingReaction(input) {
 
   let clampNote = null;
   if (rawCheckBonus > 5 || rawCheckBonus < -6) {
-    clampNote = '原始检定加值 ' + (rawCheckBonus > 0 ? '+' : '') + rawCheckBonus + ' 已触发 [-6, +5] 护栏裁剪';
+    clampNote = '已按 [-6, +5] 护栏裁剪';
   }
   if (rangeClampedBonus > maxPositiveBonus) {
     clampNote = '触发低阶基准保底上限：' + effectiveQuality + '品质基准 DC ' + baseDc + ' 保持不变，正向检定加值封顶 +' + maxPositiveBonus;
@@ -4547,6 +4755,21 @@ const AOC_WORKBENCH_CSS = `
   background: var(--aoc-card-hover-bg);
 }
 
+.aoc-inv-card.aoc-inv-allocated {
+  border-color: var(--aoc-border-strong);
+}
+
+.aoc-inv-card.aoc-inv-exhausted {
+  opacity: 0.46;
+  cursor: not-allowed;
+  border-style: dashed;
+}
+
+.aoc-inv-card.aoc-inv-exhausted:hover {
+  border-color: var(--aoc-border);
+  background: var(--aoc-card-bg);
+}
+
 .aoc-inv-top-meta {
   width: 100%;
   display: flex;
@@ -4564,6 +4787,27 @@ const AOC_WORKBENCH_CSS = `
   border-radius: 4px;
   background: var(--aoc-tube-bg);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.aoc-inv-qty.aoc-qty-used {
+  color: var(--aoc-accent);
+  background: var(--aoc-accent-soft);
+}
+
+.aoc-inv-qty.aoc-qty-zero {
+  color: var(--aoc-danger);
+  background: var(--aoc-danger-soft);
+}
+
+.aoc-inv-used-tag {
+  font-size: 10px;
+  line-height: 1.1;
+  padding: 1px 4px;
+  border-radius: 4px;
+  color: var(--aoc-danger);
+  background: var(--aoc-danger-soft);
+  font-weight: 700;
 }
 
 .aoc-inv-wild-tag {
@@ -4698,6 +4942,17 @@ const AOC_WORKBENCH_CSS = `
   border-color: var(--aoc-accent);
   color: var(--aoc-accent);
   background: var(--aoc-accent-soft);
+}
+
+.aoc-micro-btn.aoc-micro-disabled {
+  opacity: 0.38;
+  cursor: not-allowed;
+}
+
+.aoc-micro-btn.aoc-micro-disabled:hover {
+  border-color: var(--aoc-border);
+  color: var(--aoc-ink-muted);
+  background: var(--aoc-tube-bg);
 }
 
 /* Center Stage Column */
@@ -6401,29 +6656,65 @@ function createCraftingWorkbench(options) {
       return;
     }
 
+    const allocations = computeSlotAllocations(state.inventory, state);
+
     $invList.innerHTML = list.map((item) => {
       const shortQuality = String(item.quality || '普通').slice(0, 1);
-      const sourceBadge = item.matchSource === 'blue-lamp'
-        ? '<span class="aoc-inv-wild-tag">蓝灯自解</span>'
-        : (item.profile.domain === 'plain' ? '<span class="aoc-inv-plain-tag">凡尘</span>' : '<span></span>');
+      const alloc = allocations.byStackId[item.stackId] || {
+        totalCount: item.quantity,
+        allocatedCount: 0,
+        remainingCount: item.quantity,
+        isExhausted: item.quantity <= 0
+      };
+      const isExhausted = Boolean(alloc.isExhausted);
+      const isAllocated = alloc.allocatedCount > 0;
+
+      const leftBadges = [];
+      if (item.matchSource === 'blue-lamp') {
+        leftBadges.push('<span class="aoc-inv-wild-tag">蓝灯自解</span>');
+      } else if (item.profile.domain === 'plain') {
+        leftBadges.push('<span class="aoc-inv-plain-tag">凡尘</span>');
+      }
+      if (isExhausted) {
+        leftBadges.push('<span class="aoc-inv-used-tag">已耗尽</span>');
+      }
+      const sourceBadge = leftBadges.length > 0 ? '<span style="display:inline-flex;gap:2px;flex-wrap:wrap;">' + leftBadges.join('') + '</span>' : '<span></span>';
+
+      const qtyText = isAllocated
+        ? '余' + alloc.remainingCount + '/' + alloc.totalCount
+        : shortQuality + '×' + alloc.totalCount;
+      const qtyCls = isExhausted
+        ? 'aoc-inv-qty aoc-qty-zero'
+        : (isAllocated ? 'aoc-inv-qty aoc-qty-used' : 'aoc-inv-qty');
+
+      const cardCls = 'aoc-inv-card' +
+        (isExhausted ? ' aoc-inv-exhausted' : (isAllocated ? ' aoc-inv-allocated' : ''));
+
+      const prepOk = canAllocateToPreprocess(state.inventory, state, item, 1).ok;
+      const pOk = canAllocateToSlot(state.inventory, state, 'primary', item).ok;
+      const sOk = canAllocateToSlot(state.inventory, state, 'secondary', item).ok;
+      const mOk = canAllocateToSlot(state.inventory, state, 'medium', item).ok;
+      const cOk = canAllocateToSlot(state.inventory, state, 'catalyst', item).ok;
+
       const tooltip = [
-        item.displayName + ' (' + item.quality + ' ×' + item.quantity + ')',
+        item.displayName + ' (' + item.quality + ' 剩余 ' + alloc.remainingCount + '/' + alloc.totalCount + ')',
+        isExhausted ? '该材料当前可用余量为 0（已全部上槽）' : '',
         item.profile.occultRaw || item.profile.essenceHead
       ].filter(Boolean).join('\n');
 
-      return '<div class="aoc-inv-card" draggable="true" data-aoc-item="' + aocEscapeHtml(item.displayName) + '" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="' + aocEscapeHtml(tooltip) + '">' +
+      return '<div class="' + cardCls + '" draggable="' + (isExhausted ? 'false' : 'true') + '" aria-disabled="' + (isExhausted ? 'true' : 'false') + '" data-aoc-item="' + aocEscapeHtml(item.displayName) + '" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" data-aoc-remaining="' + alloc.remainingCount + '" data-aoc-total="' + alloc.totalCount + '" data-aoc-allocated="' + alloc.allocatedCount + '" data-aoc-exhausted="' + (isExhausted ? 'true' : 'false') + '" title="' + aocEscapeHtml(tooltip) + '">' +
         '<div class="aoc-inv-top-meta">' +
           sourceBadge +
-          '<span class="aoc-inv-qty">' + aocEscapeHtml(shortQuality) + '×' + item.quantity + '</span>' +
+          '<span class="' + qtyCls + '" data-aoc-role="item-qty">' + aocEscapeHtml(qtyText) + '</span>' +
         '</div>' +
         renderMaterialThumb(item.profile, false) +
         '<div class="aoc-inv-name">' + aocEscapeHtml(item.displayName) + '</div>' +
         '<div class="aoc-tile-actions">' +
-          '<button type="button" class="aoc-micro-btn" data-aoc-action="to-preprocess" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="送入前道基础加工">研</button>' +
-          '<button type="button" class="aoc-micro-btn" data-aoc-action="assign-slot" data-aoc-slot="primary" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 A">主</button>' +
-          '<button type="button" class="aoc-micro-btn" data-aoc-action="assign-slot" data-aoc-slot="secondary" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 B">副</button>' +
-          '<button type="button" class="aoc-micro-btn" data-aoc-action="assign-slot" data-aoc-slot="medium" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 C">中</button>' +
-          '<button type="button" class="aoc-micro-btn" data-aoc-action="assign-slot" data-aoc-slot="catalyst" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 D">催</button>' +
+          '<button type="button" class="aoc-micro-btn' + (prepOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (prepOk ? 'false' : 'true') + '" data-aoc-action="to-preprocess" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="送入前道基础加工">研</button>' +
+          '<button type="button" class="aoc-micro-btn' + (pOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (pOk ? 'false' : 'true') + '" data-aoc-action="assign-slot" data-aoc-slot="primary" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 A">主</button>' +
+          '<button type="button" class="aoc-micro-btn' + (sOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (sOk ? 'false' : 'true') + '" data-aoc-action="assign-slot" data-aoc-slot="secondary" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 B">副</button>' +
+          '<button type="button" class="aoc-micro-btn' + (mOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (mOk ? 'false' : 'true') + '" data-aoc-action="assign-slot" data-aoc-slot="medium" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 C">中</button>' +
+          '<button type="button" class="aoc-micro-btn' + (cOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (cOk ? 'false' : 'true') + '" data-aoc-action="assign-slot" data-aoc-slot="catalyst" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 D">催</button>' +
         '</div>' +
       '</div>';
     }).join('');
@@ -6590,6 +6881,13 @@ function createCraftingWorkbench(options) {
     $blueprintCheckbox.checked = Boolean(state.hasBlueprint);
 
     const alerts = [];
+    const allocations = computeSlotAllocations(state.inventory, state);
+    if (allocations.hasShortage) {
+      const shortageDesc = allocations.overAllocatedItems
+        .map((it) => '「' + it.displayName + '」需 ' + it.allocatedCount + ' 份但仅有 ' + it.totalCount + ' 份')
+        .join('；');
+      alerts.push('<div class="aoc-alert aoc-alert-danger" data-aoc-warning="stock-shortage">' + renderAocIcon('warning', 13) + '<span>库存余量不足：' + aocEscapeHtml(shortageDesc) + '，请调低制作份数或调整槽位。</span></div>');
+    }
     if (reaction.downgradeWarning) {
       alerts.push('<div class="aoc-alert" data-aoc-warning="same-quality">' + renderAocIcon('warning', 13) + '<span>' + aocEscapeHtml(reaction.downgradeWarning) + '</span></div>');
     }
@@ -6747,8 +7045,9 @@ function createCraftingWorkbench(options) {
         '</div>';
     }
 
+    const allocations = computeSlotAllocations(state.inventory, state);
     const whisperMsg = state.statusMessage || (reaction.ready ? bb.sensoryVisual : bb.balanceHint);
-    const canProduce = Boolean(reaction.canProduce);
+    const canProduce = Boolean(reaction.canProduce) && !allocations.hasShortage;
 
     $footer.innerHTML =
       confirmHtml +
@@ -6803,8 +7102,18 @@ function createCraftingWorkbench(options) {
     return 'primary';
   }
 
-  function assignItemToSlot(slotKey, itemEntry) {
-    if (!itemEntry || ['primary', 'secondary', 'medium', 'catalyst'].indexOf(slotKey) < 0) return;
+  function assignItemToSlot(slotKey, itemEntry, assignOpts) {
+    if (!itemEntry || ['primary', 'secondary', 'medium', 'catalyst'].indexOf(slotKey) < 0) return false;
+    const check = canAllocateToSlot(state.inventory, state, slotKey, itemEntry, assignOpts);
+    if (!check.ok) {
+      state.statusMessage = check.reason || '该材料可用余量不足，已被其他槽位占用。';
+      renderAll();
+      return false;
+    }
+    if (assignOpts && assignOpts.releasePreprocess) {
+      state.preprocessItem = null;
+      state.preprocessOpen = false;
+    }
     state.slots[slotKey] = {
       ...itemEntry,
       useQty: itemEntry.useQty || 1
@@ -6819,6 +7128,7 @@ function createCraftingWorkbench(options) {
     state.statusMessage = '';
     renderAll();
     triggerDropPulse();
+    return true;
   }
 
   async function dispatchActionText(actionText, mode, sourceLabel) {
@@ -6870,11 +7180,17 @@ function createCraftingWorkbench(options) {
         close();
       } else if (action === 'close-popovers') {
         state.skyPopoverOpen = false;
-        state.preprocessOpen = false;
+        if (state.preprocessOpen) {
+          state.preprocessOpen = false;
+          state.preprocessItem = null;
+        }
         renderAll();
       } else if (action === 'toggle-sky-popover') {
         state.skyPopoverOpen = !state.skyPopoverOpen;
-        state.preprocessOpen = false;
+        if (state.preprocessOpen) {
+          state.preprocessOpen = false;
+          state.preprocessItem = null;
+        }
         renderAll();
       } else if (action === 'toggle-inspector') {
         state.inspectorOpen = !state.inspectorOpen;
@@ -6920,10 +7236,16 @@ function createCraftingWorkbench(options) {
         const stepIdx = parseInt(actionEl.getAttribute('data-aoc-step'), 10);
         if (stepIdx === 0) {
           state.preprocessOpen = !state.preprocessOpen;
+          if (!state.preprocessOpen) {
+            state.preprocessItem = null;
+          }
           state.skyPopoverOpen = false;
           renderAll();
         } else {
-          state.preprocessOpen = false;
+          if (state.preprocessOpen) {
+            state.preprocessOpen = false;
+            state.preprocessItem = null;
+          }
           let target = 'primary';
           if (stepIdx === 1) target = 'primary';
           else if (stepIdx === 2) target = !state.slots.secondary ? 'secondary' : 'medium';
@@ -6952,18 +7274,27 @@ function createCraftingWorkbench(options) {
         renderAll();
       } else if (action === 'clear-all-slots') {
         state.slots = { primary: null, secondary: null, medium: null, catalyst: null };
+        state.preprocessItem = null;
+        state.preprocessOpen = false;
         state.pendingConfirm = null;
-        state.statusMessage = '已清空全槽。';
+        state.statusMessage = '已清空全槽，材料余量已全部归还。';
         renderAll();
       } else if (action === 'to-preprocess') {
         ev.stopPropagation();
         const found = findInventoryByStackId(stackId);
         if (found) {
+          const prepCheck = canAllocateToPreprocess(state.inventory, state, found, 1);
+          if (!prepCheck.ok) {
+            state.statusMessage = prepCheck.reason || '该材料可用余量不足，无法重复送入前道加工。';
+            renderAll();
+            return;
+          }
           state.preprocessItem = found;
           state.preprocessOpen = true;
           state.skyPopoverOpen = false;
           state.preprocessQty = 1;
           state.drawerOpen = false;
+          state.statusMessage = '';
           renderAll();
         }
       } else if (action === 'set-prep-method') {
@@ -6971,7 +7302,8 @@ function createCraftingWorkbench(options) {
         renderPreprocessPopover();
       } else if (action === 'clear-preprocess') {
         state.preprocessItem = null;
-        renderPreprocessPopover();
+        state.statusMessage = '';
+        renderAll();
       } else if (action === 'commit-preprocess') {
         if (state.preprocessItem) {
           const transformed = applyPreprocessTransform(
@@ -6981,9 +7313,7 @@ function createCraftingWorkbench(options) {
             state.preprocessQty
           );
           if (transformed) {
-            state.preprocessItem = null;
-            state.preprocessOpen = false;
-            assignItemToSlot(slotKey || 'primary', transformed);
+            assignItemToSlot(slotKey || 'primary', transformed, { releasePreprocess: true });
           }
         }
       } else if (action === 'produce-preprocess-only') {
@@ -6998,6 +7328,7 @@ function createCraftingWorkbench(options) {
             discipline: state.discipline,
             preprocessedItem: transformed
           });
+          state.preprocessItem = null;
           state.preprocessOpen = false;
           dispatchActionText(text, 'auto', '基础加工文本');
         }
@@ -7038,6 +7369,10 @@ function createCraftingWorkbench(options) {
   overlay.addEventListener('dragstart', (ev) => {
     const cardEl = ev.target && ev.target.closest ? ev.target.closest('.aoc-inv-card[data-aoc-stack]') : null;
     if (!cardEl || !ev.dataTransfer) return;
+    if (cardEl.getAttribute('draggable') !== 'true' || cardEl.getAttribute('data-aoc-exhausted') === 'true') {
+      ev.preventDefault();
+      return;
+    }
     ev.dataTransfer.setData('text/plain', cardEl.getAttribute('data-aoc-stack') || '');
     ev.dataTransfer.effectAllowed = 'copy';
   });
@@ -7110,7 +7445,10 @@ function createCraftingWorkbench(options) {
     if (!state.open || ev.key !== 'Escape') return;
     if (state.skyPopoverOpen || state.preprocessOpen || state.inspectorOpen) {
       state.skyPopoverOpen = false;
-      state.preprocessOpen = false;
+      if (state.preprocessOpen) {
+        state.preprocessOpen = false;
+        state.preprocessItem = null;
+      }
       state.inspectorOpen = false;
       renderAll();
       return;
@@ -7134,6 +7472,7 @@ function createCraftingWorkbench(options) {
     state.pendingConfirm = null;
     state.skyPopoverOpen = false;
     state.preprocessOpen = false;
+    state.preprocessItem = null;
     state.inspectorOpen = false;
     renderAll();
   }
@@ -7143,6 +7482,7 @@ function createCraftingWorkbench(options) {
     state.drawerOpen = false;
     state.skyPopoverOpen = false;
     state.preprocessOpen = false;
+    state.preprocessItem = null;
     state.inspectorOpen = false;
     state.pendingConfirm = null;
     overlay.classList.remove('aoc-open');
@@ -7176,6 +7516,7 @@ function createCraftingWorkbench(options) {
         plainCount: state.plainCount,
         filteredCount: state.filteredCount,
         sourceShape: state.sourceShape,
+        allocations: computeSlotAllocations(state.inventory, state),
         skyContext,
         reaction,
         composed,

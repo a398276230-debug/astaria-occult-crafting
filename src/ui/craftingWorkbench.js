@@ -13,6 +13,11 @@ const {
   getPreprocessMethod,
   applyPreprocessTransform
 } = require('../core/preprocessEngine.js');
+const {
+  computeSlotAllocations,
+  canAllocateToSlot,
+  canAllocateToPreprocess
+} = require('../core/slotAllocation.js');
 const { evaluateCraftingReaction } = require('../core/reactionOperators.js');
 const { composeBlackboxAndRiddle } = require('../core/riddleComposer.js');
 const {
@@ -459,29 +464,65 @@ function createCraftingWorkbench(options) {
       return;
     }
 
+    const allocations = computeSlotAllocations(state.inventory, state);
+
     $invList.innerHTML = list.map((item) => {
       const shortQuality = String(item.quality || '普通').slice(0, 1);
-      const sourceBadge = item.matchSource === 'blue-lamp'
-        ? '<span class="aoc-inv-wild-tag">蓝灯自解</span>'
-        : (item.profile.domain === 'plain' ? '<span class="aoc-inv-plain-tag">凡尘</span>' : '<span></span>');
+      const alloc = allocations.byStackId[item.stackId] || {
+        totalCount: item.quantity,
+        allocatedCount: 0,
+        remainingCount: item.quantity,
+        isExhausted: item.quantity <= 0
+      };
+      const isExhausted = Boolean(alloc.isExhausted);
+      const isAllocated = alloc.allocatedCount > 0;
+
+      const leftBadges = [];
+      if (item.matchSource === 'blue-lamp') {
+        leftBadges.push('<span class="aoc-inv-wild-tag">蓝灯自解</span>');
+      } else if (item.profile.domain === 'plain') {
+        leftBadges.push('<span class="aoc-inv-plain-tag">凡尘</span>');
+      }
+      if (isExhausted) {
+        leftBadges.push('<span class="aoc-inv-used-tag">已耗尽</span>');
+      }
+      const sourceBadge = leftBadges.length > 0 ? '<span style="display:inline-flex;gap:2px;flex-wrap:wrap;">' + leftBadges.join('') + '</span>' : '<span></span>';
+
+      const qtyText = isAllocated
+        ? '余' + alloc.remainingCount + '/' + alloc.totalCount
+        : shortQuality + '×' + alloc.totalCount;
+      const qtyCls = isExhausted
+        ? 'aoc-inv-qty aoc-qty-zero'
+        : (isAllocated ? 'aoc-inv-qty aoc-qty-used' : 'aoc-inv-qty');
+
+      const cardCls = 'aoc-inv-card' +
+        (isExhausted ? ' aoc-inv-exhausted' : (isAllocated ? ' aoc-inv-allocated' : ''));
+
+      const prepOk = canAllocateToPreprocess(state.inventory, state, item, 1).ok;
+      const pOk = canAllocateToSlot(state.inventory, state, 'primary', item).ok;
+      const sOk = canAllocateToSlot(state.inventory, state, 'secondary', item).ok;
+      const mOk = canAllocateToSlot(state.inventory, state, 'medium', item).ok;
+      const cOk = canAllocateToSlot(state.inventory, state, 'catalyst', item).ok;
+
       const tooltip = [
-        item.displayName + ' (' + item.quality + ' ×' + item.quantity + ')',
+        item.displayName + ' (' + item.quality + ' 剩余 ' + alloc.remainingCount + '/' + alloc.totalCount + ')',
+        isExhausted ? '该材料当前可用余量为 0（已全部上槽）' : '',
         item.profile.occultRaw || item.profile.essenceHead
       ].filter(Boolean).join('\n');
 
-      return '<div class="aoc-inv-card" draggable="true" data-aoc-item="' + aocEscapeHtml(item.displayName) + '" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="' + aocEscapeHtml(tooltip) + '">' +
+      return '<div class="' + cardCls + '" draggable="' + (isExhausted ? 'false' : 'true') + '" aria-disabled="' + (isExhausted ? 'true' : 'false') + '" data-aoc-item="' + aocEscapeHtml(item.displayName) + '" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" data-aoc-remaining="' + alloc.remainingCount + '" data-aoc-total="' + alloc.totalCount + '" data-aoc-allocated="' + alloc.allocatedCount + '" data-aoc-exhausted="' + (isExhausted ? 'true' : 'false') + '" title="' + aocEscapeHtml(tooltip) + '">' +
         '<div class="aoc-inv-top-meta">' +
           sourceBadge +
-          '<span class="aoc-inv-qty">' + aocEscapeHtml(shortQuality) + '×' + item.quantity + '</span>' +
+          '<span class="' + qtyCls + '" data-aoc-role="item-qty">' + aocEscapeHtml(qtyText) + '</span>' +
         '</div>' +
         renderMaterialThumb(item.profile, false) +
         '<div class="aoc-inv-name">' + aocEscapeHtml(item.displayName) + '</div>' +
         '<div class="aoc-tile-actions">' +
-          '<button type="button" class="aoc-micro-btn" data-aoc-action="to-preprocess" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="送入前道基础加工">研</button>' +
-          '<button type="button" class="aoc-micro-btn" data-aoc-action="assign-slot" data-aoc-slot="primary" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 A">主</button>' +
-          '<button type="button" class="aoc-micro-btn" data-aoc-action="assign-slot" data-aoc-slot="secondary" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 B">副</button>' +
-          '<button type="button" class="aoc-micro-btn" data-aoc-action="assign-slot" data-aoc-slot="medium" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 C">中</button>' +
-          '<button type="button" class="aoc-micro-btn" data-aoc-action="assign-slot" data-aoc-slot="catalyst" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 D">催</button>' +
+          '<button type="button" class="aoc-micro-btn' + (prepOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (prepOk ? 'false' : 'true') + '" data-aoc-action="to-preprocess" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="送入前道基础加工">研</button>' +
+          '<button type="button" class="aoc-micro-btn' + (pOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (pOk ? 'false' : 'true') + '" data-aoc-action="assign-slot" data-aoc-slot="primary" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 A">主</button>' +
+          '<button type="button" class="aoc-micro-btn' + (sOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (sOk ? 'false' : 'true') + '" data-aoc-action="assign-slot" data-aoc-slot="secondary" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 B">副</button>' +
+          '<button type="button" class="aoc-micro-btn' + (mOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (mOk ? 'false' : 'true') + '" data-aoc-action="assign-slot" data-aoc-slot="medium" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 C">中</button>' +
+          '<button type="button" class="aoc-micro-btn' + (cOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (cOk ? 'false' : 'true') + '" data-aoc-action="assign-slot" data-aoc-slot="catalyst" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 D">催</button>' +
         '</div>' +
       '</div>';
     }).join('');
@@ -648,6 +689,13 @@ function createCraftingWorkbench(options) {
     $blueprintCheckbox.checked = Boolean(state.hasBlueprint);
 
     const alerts = [];
+    const allocations = computeSlotAllocations(state.inventory, state);
+    if (allocations.hasShortage) {
+      const shortageDesc = allocations.overAllocatedItems
+        .map((it) => '「' + it.displayName + '」需 ' + it.allocatedCount + ' 份但仅有 ' + it.totalCount + ' 份')
+        .join('；');
+      alerts.push('<div class="aoc-alert aoc-alert-danger" data-aoc-warning="stock-shortage">' + renderAocIcon('warning', 13) + '<span>库存余量不足：' + aocEscapeHtml(shortageDesc) + '，请调低制作份数或调整槽位。</span></div>');
+    }
     if (reaction.downgradeWarning) {
       alerts.push('<div class="aoc-alert" data-aoc-warning="same-quality">' + renderAocIcon('warning', 13) + '<span>' + aocEscapeHtml(reaction.downgradeWarning) + '</span></div>');
     }
@@ -805,8 +853,9 @@ function createCraftingWorkbench(options) {
         '</div>';
     }
 
+    const allocations = computeSlotAllocations(state.inventory, state);
     const whisperMsg = state.statusMessage || (reaction.ready ? bb.sensoryVisual : bb.balanceHint);
-    const canProduce = Boolean(reaction.canProduce);
+    const canProduce = Boolean(reaction.canProduce) && !allocations.hasShortage;
 
     $footer.innerHTML =
       confirmHtml +
@@ -861,8 +910,18 @@ function createCraftingWorkbench(options) {
     return 'primary';
   }
 
-  function assignItemToSlot(slotKey, itemEntry) {
-    if (!itemEntry || ['primary', 'secondary', 'medium', 'catalyst'].indexOf(slotKey) < 0) return;
+  function assignItemToSlot(slotKey, itemEntry, assignOpts) {
+    if (!itemEntry || ['primary', 'secondary', 'medium', 'catalyst'].indexOf(slotKey) < 0) return false;
+    const check = canAllocateToSlot(state.inventory, state, slotKey, itemEntry, assignOpts);
+    if (!check.ok) {
+      state.statusMessage = check.reason || '该材料可用余量不足，已被其他槽位占用。';
+      renderAll();
+      return false;
+    }
+    if (assignOpts && assignOpts.releasePreprocess) {
+      state.preprocessItem = null;
+      state.preprocessOpen = false;
+    }
     state.slots[slotKey] = {
       ...itemEntry,
       useQty: itemEntry.useQty || 1
@@ -877,6 +936,7 @@ function createCraftingWorkbench(options) {
     state.statusMessage = '';
     renderAll();
     triggerDropPulse();
+    return true;
   }
 
   async function dispatchActionText(actionText, mode, sourceLabel) {
@@ -928,11 +988,17 @@ function createCraftingWorkbench(options) {
         close();
       } else if (action === 'close-popovers') {
         state.skyPopoverOpen = false;
-        state.preprocessOpen = false;
+        if (state.preprocessOpen) {
+          state.preprocessOpen = false;
+          state.preprocessItem = null;
+        }
         renderAll();
       } else if (action === 'toggle-sky-popover') {
         state.skyPopoverOpen = !state.skyPopoverOpen;
-        state.preprocessOpen = false;
+        if (state.preprocessOpen) {
+          state.preprocessOpen = false;
+          state.preprocessItem = null;
+        }
         renderAll();
       } else if (action === 'toggle-inspector') {
         state.inspectorOpen = !state.inspectorOpen;
@@ -978,10 +1044,16 @@ function createCraftingWorkbench(options) {
         const stepIdx = parseInt(actionEl.getAttribute('data-aoc-step'), 10);
         if (stepIdx === 0) {
           state.preprocessOpen = !state.preprocessOpen;
+          if (!state.preprocessOpen) {
+            state.preprocessItem = null;
+          }
           state.skyPopoverOpen = false;
           renderAll();
         } else {
-          state.preprocessOpen = false;
+          if (state.preprocessOpen) {
+            state.preprocessOpen = false;
+            state.preprocessItem = null;
+          }
           let target = 'primary';
           if (stepIdx === 1) target = 'primary';
           else if (stepIdx === 2) target = !state.slots.secondary ? 'secondary' : 'medium';
@@ -1010,18 +1082,27 @@ function createCraftingWorkbench(options) {
         renderAll();
       } else if (action === 'clear-all-slots') {
         state.slots = { primary: null, secondary: null, medium: null, catalyst: null };
+        state.preprocessItem = null;
+        state.preprocessOpen = false;
         state.pendingConfirm = null;
-        state.statusMessage = '已清空全槽。';
+        state.statusMessage = '已清空全槽，材料余量已全部归还。';
         renderAll();
       } else if (action === 'to-preprocess') {
         ev.stopPropagation();
         const found = findInventoryByStackId(stackId);
         if (found) {
+          const prepCheck = canAllocateToPreprocess(state.inventory, state, found, 1);
+          if (!prepCheck.ok) {
+            state.statusMessage = prepCheck.reason || '该材料可用余量不足，无法重复送入前道加工。';
+            renderAll();
+            return;
+          }
           state.preprocessItem = found;
           state.preprocessOpen = true;
           state.skyPopoverOpen = false;
           state.preprocessQty = 1;
           state.drawerOpen = false;
+          state.statusMessage = '';
           renderAll();
         }
       } else if (action === 'set-prep-method') {
@@ -1029,7 +1110,8 @@ function createCraftingWorkbench(options) {
         renderPreprocessPopover();
       } else if (action === 'clear-preprocess') {
         state.preprocessItem = null;
-        renderPreprocessPopover();
+        state.statusMessage = '';
+        renderAll();
       } else if (action === 'commit-preprocess') {
         if (state.preprocessItem) {
           const transformed = applyPreprocessTransform(
@@ -1039,9 +1121,7 @@ function createCraftingWorkbench(options) {
             state.preprocessQty
           );
           if (transformed) {
-            state.preprocessItem = null;
-            state.preprocessOpen = false;
-            assignItemToSlot(slotKey || 'primary', transformed);
+            assignItemToSlot(slotKey || 'primary', transformed, { releasePreprocess: true });
           }
         }
       } else if (action === 'produce-preprocess-only') {
@@ -1056,6 +1136,7 @@ function createCraftingWorkbench(options) {
             discipline: state.discipline,
             preprocessedItem: transformed
           });
+          state.preprocessItem = null;
           state.preprocessOpen = false;
           dispatchActionText(text, 'auto', '基础加工文本');
         }
@@ -1096,6 +1177,10 @@ function createCraftingWorkbench(options) {
   overlay.addEventListener('dragstart', (ev) => {
     const cardEl = ev.target && ev.target.closest ? ev.target.closest('.aoc-inv-card[data-aoc-stack]') : null;
     if (!cardEl || !ev.dataTransfer) return;
+    if (cardEl.getAttribute('draggable') !== 'true' || cardEl.getAttribute('data-aoc-exhausted') === 'true') {
+      ev.preventDefault();
+      return;
+    }
     ev.dataTransfer.setData('text/plain', cardEl.getAttribute('data-aoc-stack') || '');
     ev.dataTransfer.effectAllowed = 'copy';
   });
@@ -1168,7 +1253,10 @@ function createCraftingWorkbench(options) {
     if (!state.open || ev.key !== 'Escape') return;
     if (state.skyPopoverOpen || state.preprocessOpen || state.inspectorOpen) {
       state.skyPopoverOpen = false;
-      state.preprocessOpen = false;
+      if (state.preprocessOpen) {
+        state.preprocessOpen = false;
+        state.preprocessItem = null;
+      }
       state.inspectorOpen = false;
       renderAll();
       return;
@@ -1192,6 +1280,7 @@ function createCraftingWorkbench(options) {
     state.pendingConfirm = null;
     state.skyPopoverOpen = false;
     state.preprocessOpen = false;
+    state.preprocessItem = null;
     state.inspectorOpen = false;
     renderAll();
   }
@@ -1201,6 +1290,7 @@ function createCraftingWorkbench(options) {
     state.drawerOpen = false;
     state.skyPopoverOpen = false;
     state.preprocessOpen = false;
+    state.preprocessItem = null;
     state.inspectorOpen = false;
     state.pendingConfirm = null;
     overlay.classList.remove('aoc-open');
@@ -1234,6 +1324,7 @@ function createCraftingWorkbench(options) {
         plainCount: state.plainCount,
         filteredCount: state.filteredCount,
         sourceShape: state.sourceShape,
+        allocations: computeSlotAllocations(state.inventory, state),
         skyContext,
         reaction,
         composed,

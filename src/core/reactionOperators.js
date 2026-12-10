@@ -509,7 +509,7 @@ function evaluateCraftingReaction(input) {
 
   let clampNote = null;
   if (rawCheckBonus > 5 || rawCheckBonus < -6) {
-    clampNote = '原始检定加值 ' + (rawCheckBonus > 0 ? '+' : '') + rawCheckBonus + ' 已触发 [-6, +5] 护栏裁剪';
+    clampNote = '已按 [-6, +5] 护栏裁剪';
   }
   if (rangeClampedBonus > maxPositiveBonus) {
     clampNote = '触发低阶基准保底上限：' + effectiveQuality + '品质基准 DC ' + baseDc + ' 保持不变，正向检定加值封顶 +' + maxPositiveBonus;
