@@ -1,0 +1,136 @@
+'use strict';
+
+const { CRAFT_DISCIPLINES } = require('./occultLexicon.js');
+const { sanitizeNoStatNumbers } = require('./riddleComposer.js');
+
+function formatDcDeltaSign(delta) {
+  const n = Number(delta) || 0;
+  if (n > 0) return 'DC +' + n;
+  if (n < 0) return 'DC ' + n;
+  return 'DC ±0';
+}
+
+function buildSkyAndOperatorSummary(reaction, skyContext) {
+  const parts = [];
+  if (skyContext && skyContext.ready && skyContext.source === 'astaria-live') {
+    const periodMap = { morning: '晨间', noon: '正午', dusk: '黄昏', night: '夜晚' };
+    const pText = skyContext.time && periodMap[skyContext.time.period] ? periodMap[skyContext.time.period] : '';
+    const skyNames = (reaction.skyModifiers || []).map((m) => m.name);
+    if (skyNames.length > 0) {
+      parts.push((pText ? pText : '') + skyNames.join('、'));
+    } else if (pText) {
+      parts.push(pText + '常规天时');
+    }
+  } else if (reaction.skyModifiers && reaction.skyModifiers.length > 0) {
+    parts.push(reaction.skyModifiers.map((m) => m.name).join('、'));
+  }
+
+  const opNames = (reaction.operators || []).map((op) => op.name);
+  if (opNames.length > 0) {
+    parts.push(opNames.join(' · '));
+  }
+
+  return parts.length > 0 ? parts.join(' · ') : '常规平衡配伍';
+}
+
+function formatSlotMaterialItem(entry) {
+  const item = entry.item;
+  const name = item.displayName || item.profile.name;
+  const quality = item.quality || '普通';
+  const qty = Math.max(1, parseInt(item.useQty || 1, 10) || 1);
+  return entry.slotLabel + '[' + name + '(' + quality + ')]×' + qty;
+}
+
+function buildReactionActionText(params) {
+  const reaction = params && params.reaction;
+  const composed = params && params.composed;
+  const skyContext = params && params.skyContext;
+  const targetName = String((params && params.targetName) || '').trim() ||
+    (reaction && reaction.discipline ? '未命名' + reaction.discipline.name + '造物' : '未命名造物');
+
+  if (!reaction || !reaction.ready) {
+    return '';
+  }
+
+  const disc = reaction.discipline || CRAFT_DISCIPLINES.alchemy;
+  const tierLabel = reaction.craftTier === 'semi' ? '半成品' : '成品';
+  const qtyText = '×' + reaction.quantity;
+  const blueprintNote = reaction.craftTier === 'final'
+    ? (reaction.hasBlueprint ? '｜持图纸' : '｜无图纸单件')
+    : '';
+
+  const lines = [];
+  lines.push('【发起生产制作】');
+  lines.push(
+    '- 行业与类型：' + disc.name + '（' + disc.attribute + '） · ' + tierLabel +
+    '（目标：' + targetName + ' ' + qtyText + '｜目标品质：' + reaction.effectiveQuality + blueprintNote + '）'
+  );
+
+  // Preprocess declarations (if any slot used the preprocess mortar/workbench)
+  const preprocessSteps = [];
+  for (let i = 0; i < reaction.entries.length; i++) {
+    const meta = reaction.entries[i].item.preprocessMeta;
+    if (meta && meta.applied) {
+      preprocessSteps.push(meta.summaryText);
+    }
+  }
+  if (preprocessSteps.length > 0) {
+    lines.push('- 前道处理：' + preprocessSteps.join('；') + '，再入釜配伍');
+  }
+
+  const slotMaterialList = reaction.entries.map(formatSlotMaterialItem).join(' + ');
+  lines.push('- 投入材料：' + slotMaterialList);
+
+  const summary = buildSkyAndOperatorSummary(reaction, skyContext);
+  lines.push('- 天时与配伍：' + summary);
+
+  lines.push(
+    '- 神秘学调剂DC修正：' + formatDcDeltaSign(reaction.finalDcDelta) +
+    '（' + reaction.effectiveQuality + '品质原版基准 DC ' + reaction.baseDc +
+    ' → 修正后等效基准 DC ' + reaction.finalDc +
+    '，请计入<生产制作协议>第二阶段 {制作检定} 的基础DC计算）'
+  );
+
+  if (reaction.downgradeWarning) {
+    lines.push('- 品质校验提示：' + reaction.downgradeWarning);
+  }
+  if (reaction.controlledLicenseWarning) {
+    lines.push('- 管制许可提示：' + reaction.controlledLicenseWarning);
+  }
+
+  const riddleText = composed && composed.riddle && composed.riddle.fullText
+    ? sanitizeNoStatNumbers(composed.riddle.fullText)
+    : '「釜中气机平稳流转，成器之韵静待开炉揭晓。」';
+
+  lines.push(
+    '- 釜中征兆与成器叙事方向（仅作过程异象与检定成功/精益求精时的词条延伸方向，具体成败、损耗与数值区间严格服从d20检定与<品质效果限定规则>）：'
+  );
+  lines.push('  ' + riddleText);
+
+  return lines.join('\n');
+}
+
+function buildPreprocessActionText(params) {
+  const disciplineId = (params && params.discipline) || 'alchemy';
+  const disc = CRAFT_DISCIPLINES[disciplineId] || CRAFT_DISCIPLINES.alchemy;
+  const preprocessed = params && params.preprocessedItem;
+  if (!preprocessed || !preprocessed.preprocessMeta) {
+    return '';
+  }
+  const meta = preprocessed.preprocessMeta;
+  const lines = [
+    '【发起生产制作】',
+    '- 行业与类型：' + disc.name + '（' + disc.attribute + '） · 基础加工（无需图纸与检定）',
+    '- 加工内容：将背包中的原材料[' + meta.originalName + '(' + meta.quality + ')]×' + meta.quantity +
+      ' 执行「' + meta.methodLabel + '」（' + meta.methodVerb + '），转化为基础' + disc.name + '材料[' + meta.outputName + ']',
+    '- 说明：请按<生产制作协议>基础加工规则执行形态转换与{生产结算}。'
+  ];
+  return lines.join('\n');
+}
+
+module.exports = {
+  formatDcDeltaSign,
+  buildSkyAndOperatorSummary,
+  buildReactionActionText,
+  buildPreprocessActionText
+};

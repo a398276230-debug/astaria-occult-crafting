@@ -6,6 +6,7 @@
   "license": "UNLICENSED",
   "scripts": {
     "build": "node build.js",
-    "test": "node --test tests/*.test.js"
+    "test": "node --test tests/*.test.js",
+    "test:e2e": "node tests/e2e_workbench.spec.js"
   }
 }

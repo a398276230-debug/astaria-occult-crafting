@@ -1,0 +1,317 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const assert = require('node:assert/strict');
+
+function loadPlaywright() {
+  const candidates = [
+    process.env.AW_PLAYWRIGHT,
+    'C:/Users/39827/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright',
+    'playwright'
+  ].filter(Boolean);
+  for (const c of candidates) {
+    try {
+      return require(c);
+    } catch (_) {}
+  }
+  throw new Error('Playwright not found. Set AW_PLAYWRIGHT env var.');
+}
+
+const BUNDLE_PATH = path.resolve(__dirname, '../dist/astaria-occult-crafting.bundle.js');
+
+function buildHarnessHtml() {
+  return [
+    '<!DOCTYPE html>',
+    '<html lang="zh-CN">',
+    '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
+    '<title>Astaria Occult Crafting E2E Harness</title>',
+    '<style>html,body{margin:0;padding:12px;box-sizing:border-box;width:100%;max-width:100vw;overflow-x:hidden;font-family:sans-serif;}#send_textarea{width:100%;box-sizing:border-box;min-height:90px;}</style>',
+    '</head>',
+    '<body>',
+    '<div id="chat_shell"><textarea id="send_textarea" placeholder="SillyTavern Chat Input"></textarea></div>',
+    '</body></html>'
+  ].join('');
+}
+
+async function runScenario(browser, config) {
+  const { name, viewport, withAstariaLive } = config;
+  const context = await browser.newContext({ viewport });
+  const page = await context.newPage();
+
+  const pageErrors = [];
+  const consoleErrors = [];
+  page.on('pageerror', (err) => pageErrors.push(String(err)));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+
+  await page.setContent(buildHarnessHtml(), { waitUntil: 'domcontentloaded' });
+
+  // Install read-only mock host (stat_data with mixed dict + blue-lamp wild drop + clutter, plus optional AstariaWeather)
+  const initialStatData = await page.evaluate((useLive) => {
+    window.__INPUT_EVENTS__ = [];
+    const ta = document.getElementById('send_textarea');
+    ta.addEventListener('input', (e) => window.__INPUT_EVENTS__.push({ type: 'input', bubbles: e.bubbles }));
+    ta.addEventListener('change', (e) => window.__INPUT_EVENTS__.push({ type: 'change', bubbles: e.bubbles }));
+
+    const statData = {
+      主角: {
+        姓名: '赛琳娜',
+        生命层级: '第三层级',
+        属性: { 力量: 12, 智力: 16, 精神: 14, 敏捷: 13 },
+        背包: {
+          '六角霜花': { 数量: 2, 品质: '优良', 类型: '元素材料' },
+          '望他莲': { 数量: 2, 品质: '优良', 类型: '魔法植物' },
+          '山泉水': 4,
+          '秘银': { 数量: 1, 品质: '史诗', 类型: '矿物' },
+          '霜语兽骨': {
+            数量: 2,
+            品质: '稀有',
+            类型: '材料',
+            描述: '孤寂 · 封冻与骨鸣（对应土曜·白极星与土曜次级·银月）'
+          },
+          '制式铁剑': { 数量: 1, 类型: '武器', 描述: '普通长剑' },
+          '银币': { 数量: 120, 类型: '货币' }
+        }
+      }
+    };
+    window.__INITIAL_STAT_DATA_REF__ = statData;
+    window.TavernHelper = {
+      getVariables() {
+        return { stat_data: statData };
+      }
+    };
+
+    if (useLive) {
+      window.__REGISTERED_HUD_APPLETS__ = [];
+      window.AstariaWeather = {
+        isReady: true,
+        apiVersion: '1.1.0',
+        api: {
+          store: {
+            getSnapshot() {
+              return {
+                environment: {
+                  time: { month: 11, day: 15, periodId: 'night' },
+                  location: { raw: '霜语要塞', isOutdoor: true },
+                  weather: { label: '微雪清夜' },
+                  axes: { celsius: -4 },
+                  ecology: { gateMode: 'wild' },
+                  celestial: {
+                    silverMoon: { label: '银月满辉', illum: 96 },
+                    redMoon: { label: '残月', illum: 18 },
+                    blueMoon: { label: '弦月', illum: 48 }
+                  }
+                },
+                globalPhenomena: []
+              };
+            },
+            subscribe() { return () => {}; }
+          },
+          environment: {
+            getCurrentView() { return null; },
+            getCurrentEphemeris() {
+              return {
+                active: true,
+                items: [{ name: '银月', detail: '土曜次级银月清辉满盈' }]
+              };
+            }
+          },
+          domains: {
+            getCatalog(id) {
+              if (id === 'material') return { all: [] };
+              if (id === 'weather') return { byName: {} };
+              return null;
+            }
+          }
+        },
+        ui: {
+          registerHudApplet(def) {
+            window.__REGISTERED_HUD_APPLETS__.push(def.id);
+            return true;
+          },
+          unregisterHudApplet(id) {
+            window.__REGISTERED_HUD_APPLETS__ = window.__REGISTERED_HUD_APPLETS__.filter((x) => x !== id);
+            return true;
+          }
+        }
+      };
+    }
+
+    return JSON.parse(JSON.stringify(statData));
+  }, withAstariaLive);
+
+  // Inject real built bundle (and inject a second time to verify single-instance clean teardown)
+  const bundleCode = fs.readFileSync(BUNDLE_PATH, 'utf8');
+  await page.addScriptTag({ content: bundleCode });
+  await page.addScriptTag({ content: bundleCode });
+
+  const launcherCount = await page.locator('#aoc-floating-launcher').count();
+  assert.equal(launcherCount, 1, name + ': expected exactly 1 launcher after reload');
+
+  // Verify provider mode
+  const mode = await page.evaluate(() => window.__AOC_API__.getMode());
+  assert.equal(mode, withAstariaLive ? 'astaria-live' : 'standalone-fallback', name + ': mode mismatch');
+
+  if (withAstariaLive) {
+    const hudCount = await page.evaluate(() => window.__REGISTERED_HUD_APPLETS__.length);
+    assert.equal(hudCount, 1, name + ': expected HUD applet registered once');
+  }
+
+  // Open workbench via floating launcher click
+  await page.locator('#aoc-floating-launcher').click();
+  await page.locator('#aoc-workbench-overlay.aoc-open').waitFor({ state: 'visible' });
+
+  // Verify sky status badge reflects live vs offline
+  const skyText = await page.locator('[data-aoc-role="sky-status"]').textContent();
+  if (withAstariaLive) {
+    assert.match(skyText, /星联在线/);
+    assert.match(skyText, /银月潮/);
+  } else {
+    assert.match(skyText, /独立离线模式/);
+    // Select simulated silver moon in offline mode
+    await page.locator('[data-aoc-input="manual-sky"]').selectOption('silver-moon');
+  }
+
+  // On mobile narrow viewport, open the slide-out inventory drawer first
+  const isMobile = viewport.width < 960;
+  if (isMobile) {
+    await page.locator('[data-aoc-action="open-drawer"]').click();
+    await page.locator('[data-aoc-section="inventory"].aoc-drawer-open').waitFor({ state: 'visible' });
+  }
+
+  // Verify inventory items recognized (5 valid materials incl. alias 山泉活水 & wild 霜语兽骨; 2 clutter filtered)
+  const invCards = await page.locator('.aoc-inv-card').count();
+  assert.equal(invCards, 5, name + ': expected 5 matched craft items (filtering sword & coins)');
+  const hasWildBadge = await page.locator('.aoc-inv-card[data-aoc-item="霜语兽骨"]').textContent();
+  assert.match(hasWildBadge, /蓝灯自解/);
+
+  // Step 1: Send 望他莲 to preprocess station, choose 冷浸提露, commit to secondary slot
+  await page.locator('.aoc-inv-card[data-aoc-item="望他莲"] [data-aoc-action="to-preprocess"]').click();
+  await page.locator('[data-aoc-action="set-prep-method"][data-aoc-value="distill"]').click();
+  await page.locator('[data-aoc-action="commit-preprocess"][data-aoc-slot="secondary"]').click();
+
+  // Step 2: Put 秘银(史诗) into primary first to verify same-quality mismatch & [史诗]+ controlled warning
+  if (isMobile) {
+    await page.locator('[data-aoc-action="open-drawer"]').click();
+  }
+  await page.locator('.aoc-inv-card[data-aoc-item="秘银"] [data-aoc-action="assign-slot"][data-aoc-slot="primary"]').click();
+  assert.equal(await page.locator('[data-aoc-warning="same-quality"]').count(), 1, name + ': expected same-quality warning');
+  assert.equal(await page.locator('[data-aoc-warning="controlled"]').count(), 1, name + ': expected controlled license warning');
+
+  // Step 3: Replace primary with 六角霜花(优良) and add 山泉活水(普通) as medium
+  if (isMobile) {
+    await page.locator('[data-aoc-action="open-drawer"]').click();
+  }
+  await page.locator('.aoc-inv-card[data-aoc-item="六角霜花"] [data-aoc-action="assign-slot"][data-aoc-slot="primary"]').click();
+  if (isMobile) {
+    await page.locator('[data-aoc-action="open-drawer"]').click();
+  }
+  await page.locator('.aoc-inv-card[data-aoc-item="山泉活水"] [data-aoc-action="assign-slot"][data-aoc-slot="medium"]').click();
+
+  // Fill product name
+  await page.locator('[data-aoc-input="target-name"]').fill('镜霜隐息露');
+
+  // Verify default mode is Pure Blackbox (no DC +/- number in preview panel)
+  const previewBlackbox = await page.locator('[data-aoc-section="preview"]').textContent();
+  assert.match(previewBlackbox, /炉内黑箱感官视窗/);
+  assert.doesNotMatch(previewBlackbox, /DC\s*[+-]\d+/);
+
+  // Check zero horizontal overflow in both desktop and mobile viewports
+  const overflowBlackbox = await page.evaluate(() => ({
+    docOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+    shellOverflow: (() => {
+      const sh = document.querySelector('[data-aoc-role="workbench"]');
+      return sh ? sh.scrollWidth > sh.clientWidth + 1 : false;
+    })()
+  }));
+  assert.equal(overflowBlackbox.docOverflow, false, name + ': document horizontal overflow detected');
+  assert.equal(overflowBlackbox.shellOverflow, false, name + ': workbench shell horizontal overflow detected');
+
+  // Toggle to Open Mode and verify full TriPrima + DC banner + Action Preview appear
+  await page.locator('[data-aoc-action="set-reveal"][data-aoc-value="open"]').click();
+  const previewOpen = await page.locator('[data-aoc-section="preview"]').textContent();
+  assert.match(previewOpen, /明牌算子与 DC 解析/);
+  assert.match(previewOpen, /硫 S/);
+  assert.match(previewOpen, /汞 M/);
+  assert.match(previewOpen, /盐 L/);
+  assert.match(previewOpen, /DC\s*[+-±]\d+/);
+
+  // Pre-fill #send_textarea with user draft to test non-empty overwrite protection
+  await page.evaluate(() => {
+    const ta = document.getElementById('send_textarea');
+    ta.value = '我轻拭坩埚沿口，开始调剂。';
+    window.__INPUT_EVENTS__.length = 0;
+  });
+
+  // Click Produce -> must NOT overwrite silently, must show confirm strip
+  await page.locator('[data-aoc-action="produce"]').click();
+  await page.locator('[data-aoc-role="overwrite-confirm"]').waitFor({ state: 'visible' });
+  const untouchedDraft = await page.locator('#send_textarea').inputValue();
+  assert.equal(untouchedDraft, '我轻拭坩埚沿口，开始调剂。', name + ': draft was overwritten silently!');
+
+  // Click Append -> must write, preserve draft, and fire bubbling input + change events
+  await page.locator('[data-aoc-action="confirm-append"]').click();
+  const finalTextareaVal = await page.locator('#send_textarea').inputValue();
+  assert.match(finalTextareaVal, /^我轻拭坩埚沿口，开始调剂。\n\n【发起生产制作】/);
+  assert.match(finalTextareaVal, /镜霜隐息露/);
+  assert.match(finalTextareaVal, /前道处理：先将\[望他莲×1\]/);
+  assert.match(finalTextareaVal, /神秘学调剂DC修正：DC /);
+  assert.doesNotMatch(finalTextareaVal, /<action_info>/i);
+
+  const dispatchedEvents = await page.evaluate(() => window.__INPUT_EVENTS__);
+  assert.deepEqual(dispatchedEvents, [
+    { type: 'input', bubbles: true },
+    { type: 'change', bubbles: true }
+  ], name + ': input/change bubbling events mismatch');
+
+  // Verify host stat_data is 100% Deep-Equal untouched
+  const finalStatData = await page.evaluate(() => JSON.parse(JSON.stringify(window.__INITIAL_STAT_DATA_REF__)));
+  assert.deepEqual(finalStatData, initialStatData, name + ': host stat_data was mutated!');
+
+  // Verify 0 Page Errors and 0 Console Errors
+  assert.deepEqual(pageErrors, [], name + ': unexpected page errors');
+  assert.deepEqual(consoleErrors, [], name + ': unexpected console errors');
+
+  await context.close();
+  console.log('[E2E] PASS: ' + name + ' (' + viewport.width + 'x' + viewport.height + ', mode=' + mode + ')');
+}
+
+async function main() {
+  if (!fs.existsSync(BUNDLE_PATH)) {
+    throw new Error('Bundle missing at ' + BUNDLE_PATH + '. Run npm run build first.');
+  }
+  const { chromium } = loadPlaywright();
+  const browser = await chromium.launch({ headless: true });
+  try {
+    await runScenario(browser, {
+      name: 'Desktop Live AstariaWeather',
+      viewport: { width: 1280, height: 800 },
+      withAstariaLive: true
+    });
+    await runScenario(browser, {
+      name: 'Desktop Standalone Fallback',
+      viewport: { width: 1280, height: 800 },
+      withAstariaLive: false
+    });
+    await runScenario(browser, {
+      name: 'Mobile Live AstariaWeather',
+      viewport: { width: 390, height: 844 },
+      withAstariaLive: true
+    });
+    await runScenario(browser, {
+      name: 'Mobile Standalone Fallback',
+      viewport: { width: 390, height: 844 },
+      withAstariaLive: false
+    });
+  } finally {
+    await browser.close();
+  }
+  console.log('[E2E] ALL 4 SCENARIOS PASSED (0 page errors, 0 console errors, 0 horizontal overflow, stat_data deep-equal).');
+}
+
+main().catch((err) => {
+  console.error('[E2E] FAILED:', err);
+  process.exit(1);
+});

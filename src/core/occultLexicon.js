@@ -1,0 +1,564 @@
+'use strict';
+
+const { aocRound2, aocDeepFreeze } = require('../versioning.js');
+
+const LUMINARIES = aocDeepFreeze({
+  sun: {
+    id: 'sun',
+    name: '日曜',
+    title: '至纯之硫',
+    triPrima: { sulfur: 1.0, mercury: 0.0, salt: 0.2 },
+    polarity: { heat: 2, order: 1 },
+    role: '提纯赋性、驱散腐毒、稳定升华'
+  },
+  mars: {
+    id: 'mars',
+    name: '火曜',
+    title: '狂暴之硫',
+    triPrima: { sulfur: 1.2, mercury: 0.0, salt: 0.0 },
+    polarity: { heat: 3, order: -2 },
+    role: '猛烈催化、破壁熔炼、高危放大'
+  },
+  venus: {
+    id: 'venus',
+    name: '金曜',
+    title: '芬芳之硫与柔润之汞',
+    triPrima: { sulfur: 0.5, mercury: 0.6, salt: 0.0 },
+    polarity: { heat: 1, order: 0 },
+    role: '芳香浸提、感官致幻、柔化暴烈'
+  },
+  moon: {
+    id: 'moon',
+    name: '月曜',
+    title: '流动之汞',
+    triPrima: { sulfur: 0.0, mercury: 1.1, salt: 0.0 },
+    polarity: { heat: -1, order: -1 },
+    role: '灵性溶剂、镜像双相、牵引潮汐'
+  },
+  mercury: {
+    id: 'mercury',
+    name: '水曜',
+    title: '调和之汞',
+    triPrima: { sulfur: 0.0, mercury: 1.0, salt: 0.2 },
+    polarity: { heat: 0, order: 2 },
+    role: '万能中和剂、降噪稳态、精准控时'
+  },
+  jupiter: {
+    id: 'jupiter',
+    name: '木曜',
+    title: '生命之汞与温润之盐',
+    triPrima: { sulfur: 0.1, mercury: 0.6, salt: 0.6 },
+    polarity: { heat: 1, order: 1 },
+    role: '有机生发、草木基底、缓冲毒性'
+  },
+  saturn: {
+    id: 'saturn',
+    name: '土曜',
+    title: '恒定与死寂之盐',
+    triPrima: { sulfur: 0.0, mercury: 0.0, salt: 1.2 },
+    polarity: { heat: -3, order: 3 },
+    role: '结晶定型、封存锁咒、极性反转'
+  }
+});
+
+const LUMINARY_BY_CN = aocDeepFreeze({
+  '日曜': 'sun',
+  '火曜': 'mars',
+  '金曜': 'venus',
+  '月曜': 'moon',
+  '水曜': 'mercury',
+  '木曜': 'jupiter',
+  '土曜': 'saturn'
+});
+
+const STAR_LEXICON = aocDeepFreeze([
+  // 日曜 (2)
+  { starName: '太阳', aliases: ['烈日'], luminary: 'sun', tier: 'primary', weight: 1.0 },
+  { starName: '长明星', aliases: [], luminary: 'sun', tier: 'secondary', weight: 0.7 },
+  // 火曜 (3)
+  { starName: '炽炬星', aliases: ['炽炬'], luminary: 'mars', tier: 'primary', weight: 1.0 },
+  { starName: '赤月', aliases: ['火月'], luminary: 'mars', tier: 'secondary', weight: 0.7 },
+  { starName: '离调星', aliases: ['离调'], luminary: 'mars', tier: 'secondary', weight: 0.7, extraSalt: 0.3 },
+  // 金曜 (3)
+  { starName: '潜日星', aliases: ['潜日'], luminary: 'venus', tier: 'primary', weight: 1.0 },
+  { starName: '破晓星', aliases: ['晓侍星'], luminary: 'venus', tier: 'secondary', weight: 0.7 },
+  { starName: '暮光星', aliases: ['暮侍星'], luminary: 'venus', tier: 'secondary', weight: 0.7 },
+  // 月曜 (4)
+  { starName: '三轮明月', aliases: ['三轮明月总司', '明月总司'], luminary: 'moon', tier: 'primary', weight: 1.0 },
+  { starName: '双子星', aliases: ['双子'], luminary: 'moon', tier: 'primary', weight: 1.0, inversionCapable: true },
+  { starName: '银侍星', aliases: ['银侍'], luminary: 'moon', tier: 'secondary', weight: 0.7 },
+  { starName: '月坠', aliases: [], luminary: 'moon', tier: 'secondary', weight: 0.7 },
+  // 水曜 (4)
+  { starName: '时钟星', aliases: ['时钟'], luminary: 'mercury', tier: 'primary', weight: 1.0 },
+  { starName: '钟摆星', aliases: ['钟摆'], luminary: 'mercury', tier: 'secondary', weight: 0.7 },
+  { starName: '前刻星', aliases: ['前丝星'], luminary: 'mercury', tier: 'secondary', weight: 0.7 },
+  { starName: '后刻星', aliases: ['后丝星'], luminary: 'mercury', tier: 'secondary', weight: 0.7 },
+  // 木曜 (4)
+  { starName: '苍帝星', aliases: ['苍帝'], luminary: 'jupiter', tier: 'primary', weight: 1.0 },
+  { starName: '天帷星', aliases: ['天帷'], luminary: 'jupiter', tier: 'primary', weight: 1.0 },
+  { starName: '青月', aliases: ['风月'], luminary: 'jupiter', tier: 'secondary', weight: 0.7 },
+  { starName: '苍冕星', aliases: ['苍冕'], luminary: 'jupiter', tier: 'secondary', weight: 0.7 },
+  // 土曜 (6)
+  { starName: '守望星', aliases: ['守望'], luminary: 'saturn', tier: 'primary', weight: 1.0 },
+  { starName: '白极星', aliases: ['白极'], luminary: 'saturn', tier: 'primary', weight: 1.0 },
+  { starName: '渊瞳星', aliases: ['渊瞳'], luminary: 'saturn', tier: 'primary', weight: 1.0, inversionCapable: true, tabooInCooking: true },
+  { starName: '银月', aliases: ['霜月'], luminary: 'saturn', tier: 'secondary', weight: 0.7 },
+  { starName: '紫魄星', aliases: ['紫魄'], luminary: 'saturn', tier: 'secondary', weight: 0.7, inversionCapable: true, tabooInCooking: true },
+  { starName: '老银色星环', aliases: ['银色星环'], luminary: 'saturn', tier: 'secondary', weight: 0.7 }
+]);
+
+// Build alias lookup (exact star names & aliases, longest first for text scanning)
+const STAR_LOOKUP_MAP = {};
+const STAR_SCAN_TOKENS = [];
+for (let i = 0; i < STAR_LEXICON.length; i++) {
+  const s = STAR_LEXICON[i];
+  STAR_LOOKUP_MAP[s.starName] = s;
+  STAR_SCAN_TOKENS.push({ token: s.starName, star: s });
+  for (let j = 0; j < s.aliases.length; j++) {
+    STAR_LOOKUP_MAP[s.aliases[j]] = s;
+    STAR_SCAN_TOKENS.push({ token: s.aliases[j], star: s });
+  }
+}
+STAR_SCAN_TOKENS.sort((a, b) => b.token.length - a.token.length);
+
+const QUALITY_TIERS = aocDeepFreeze([
+  { id: '普通', tier: 1, baseDc: 6, controlled: false },
+  { id: '优良', tier: 2, baseDc: 10, controlled: false },
+  { id: '稀有', tier: 3, baseDc: 16, controlled: false },
+  { id: '史诗', tier: 4, baseDc: 22, controlled: true },
+  { id: '传说', tier: 5, baseDc: 30, controlled: true },
+  { id: '神话', tier: 6, baseDc: 40, controlled: true }
+]);
+
+const QUALITY_TIER_MAP = aocDeepFreeze(
+  QUALITY_TIERS.reduce((acc, q) => {
+    acc[q.id] = q;
+    return acc;
+  }, {})
+);
+
+const CRAFT_DISCIPLINES = aocDeepFreeze({
+  alchemy: {
+    id: 'alchemy',
+    name: '炼金',
+    attribute: '智力',
+    toolName: '炼金反应釜',
+    products: '药水 / 炼金道具 / 爆炸物'
+  },
+  forging: {
+    id: 'forging',
+    name: '锻造',
+    attribute: '力量',
+    toolName: '熔炉与砧台',
+    products: '金属武器 / 重中甲 / 工具'
+  },
+  cooking: {
+    id: 'cooking',
+    name: '烹饪',
+    attribute: '精神',
+    toolName: '秘香汤锅',
+    products: '增益餐食 / 恢复料理'
+  },
+  tailoring: {
+    id: 'tailoring',
+    name: '裁缝',
+    attribute: '敏捷',
+    toolName: '附魔织梭',
+    products: '布皮甲 / 时装 / 容器'
+  }
+});
+
+function getStarInfo(name) {
+  if (!name) return null;
+  const trimmed = String(name).trim();
+  return STAR_LOOKUP_MAP[trimmed] || null;
+}
+
+function getQualityInfo(qualityName) {
+  if (!qualityName) return QUALITY_TIER_MAP['普通'];
+  const q = String(qualityName).trim();
+  return QUALITY_TIER_MAP[q] || QUALITY_TIER_MAP['普通'];
+}
+
+function parseGradeTiers(gradeText) {
+  if (!gradeText) return ['普通'];
+  const text = String(gradeText);
+  const order = ['普通', '优良', '稀有', '史诗', '传说', '神话'];
+  const rangeMatch = text.match(/(普通|优良|稀有|史诗|传说|神话)\s*(?:至|到|-|~|—)\s*(普通|优良|稀有|史诗|传说|神话)/);
+  if (rangeMatch) {
+    const startIdx = order.indexOf(rangeMatch[1]);
+    const endIdx = order.indexOf(rangeMatch[2]);
+    if (startIdx >= 0 && endIdx >= startIdx) {
+      return order.slice(startIdx, endIdx + 1);
+    }
+  }
+  const found = [];
+  for (let i = 0; i < order.length; i++) {
+    if (text.indexOf(order[i]) >= 0) found.push(order[i]);
+  }
+  return found.length > 0 ? found : ['普通'];
+}
+
+function extractStarsFromText(text) {
+  if (!text) return [];
+  const raw = String(text);
+  const hits = [];
+  const seen = new Set();
+
+  // Prefer matching inside the parenthetical occult clause if present, then full text
+  const parenMatch = raw.match(/[（(][^）)]*(?:对应|曜|星|月|太阳|星环)[^）)]*[）)]/);
+  const primarySegment = parenMatch ? parenMatch[0] : raw;
+
+  const scanSegment = (seg) => {
+    const foundWithPos = [];
+    for (let i = 0; i < STAR_SCAN_TOKENS.length; i++) {
+      const { token, star } = STAR_SCAN_TOKENS[i];
+      const idx = seg.indexOf(token);
+      if (idx >= 0) {
+        // Avoid matching "太阳" inside "小太阳草" or "太阳泪木" when scanning full text without parens
+        if (token === '太阳' && !parenMatch) {
+          const prevChar = idx > 0 ? seg[idx - 1] : '';
+          const nextChar = seg[idx + token.length] || '';
+          if (prevChar === '小' || nextChar === '草' || nextChar === '泪') {
+            continue;
+          }
+        }
+        if (token === '钟摆' && !parenMatch && seg[idx + token.length] === '草') {
+          continue;
+        }
+        if (token === '赤月' || token === '银月' || token === '青月' || token === '月坠') {
+          // Exact moon/star names are unambiguous
+        }
+        foundWithPos.push({ idx, star });
+      }
+    }
+    foundWithPos.sort((a, b) => a.idx - b.idx);
+    for (let i = 0; i < foundWithPos.length; i++) {
+      const st = foundWithPos[i].star;
+      if (!seen.has(st.starName)) {
+        seen.add(st.starName);
+        hits.push({
+          starName: st.starName,
+          luminary: st.luminary,
+          tier: st.tier
+        });
+      }
+    }
+  };
+
+  scanSegment(primarySegment);
+  if (hits.length === 0 && primarySegment !== raw) {
+    scanSegment(raw);
+  }
+
+  // Fallback: explicit seven-luminary mention without named star (common in wild blue-lamp drops)
+  if (hits.length === 0) {
+    const defaultPrimaryByLuminary = {
+      sun: '太阳',
+      mars: '炽炬星',
+      venus: '潜日星',
+      moon: '三轮明月',
+      mercury: '时钟星',
+      jupiter: '苍帝星',
+      saturn: '守望星'
+    };
+    const lumKeys = Object.keys(LUMINARY_BY_CN);
+    for (let i = 0; i < lumKeys.length; i++) {
+      const cn = lumKeys[i];
+      if (raw.indexOf(cn) >= 0) {
+        const lumId = LUMINARY_BY_CN[cn];
+        const starInfo = getStarInfo(defaultPrimaryByLuminary[lumId]);
+        if (starInfo && !seen.has(starInfo.starName)) {
+          seen.add(starInfo.starName);
+          hits.push({
+            starName: starInfo.starName,
+            luminary: starInfo.luminary,
+            tier: starInfo.tier
+          });
+        }
+      }
+    }
+  }
+
+  return hits;
+}
+
+function computeTriPrimaFromStars(stars) {
+  if (!Array.isArray(stars) || stars.length === 0) {
+    return {
+      triPrima: { sulfur: 0.3, mercury: 0.4, salt: 0.3 },
+      polarity: { heat: 0, order: 0 }
+    };
+  }
+  let s = 0;
+  let m = 0;
+  let l = 0;
+  let heatSum = 0;
+  let orderSum = 0;
+  let weightSum = 0;
+
+  for (let i = 0; i < stars.length; i++) {
+    const anchor = stars[i];
+    const info = getStarInfo(anchor.starName);
+    const lum = LUMINARIES[anchor.luminary || (info && info.luminary)];
+    if (!lum) continue;
+    const w = info ? info.weight : (anchor.tier === 'secondary' ? 0.7 : 1.0);
+    s += lum.triPrima.sulfur * w;
+    m += lum.triPrima.mercury * w;
+    l += lum.triPrima.salt * w + (info && info.extraSalt ? info.extraSalt : 0);
+    heatSum += lum.polarity.heat * w;
+    orderSum += lum.polarity.order * w;
+    weightSum += w;
+  }
+
+  const normWeight = weightSum > 0 ? weightSum : 1;
+  return {
+    triPrima: {
+      sulfur: aocRound2(s),
+      mercury: aocRound2(m),
+      salt: aocRound2(l)
+    },
+    polarity: {
+      heat: aocRound2(heatSum / normWeight),
+      order: aocRound2(orderSum / normWeight)
+    }
+  };
+}
+
+function parseOccultClause(occultRaw) {
+  const text = String(occultRaw || '').trim();
+  let essenceHead = '';
+  let aspectKeywords = [];
+
+  const mainClause = text.replace(/[（(][^）)]*[）)]/g, '').trim();
+  const dotParts = mainClause.split(/[·・•]/).map((p) => p.trim()).filter(Boolean);
+  if (dotParts.length >= 2) {
+    essenceHead = dotParts[0];
+    aspectKeywords = dotParts
+      .slice(1)
+      .join('与')
+      .split(/[与和、，,\/]+/)
+      .map((k) => k.trim())
+      .filter((k) => k.length > 0 && k.length <= 12);
+  } else if (dotParts.length === 1 && dotParts[0].length <= 12) {
+    essenceHead = dotParts[0];
+  }
+
+  const stars = extractStarsFromText(text);
+  const { triPrima, polarity } = computeTriPrimaFromStars(stars);
+
+  return {
+    occultRaw: text,
+    essenceHead: essenceHead || (stars[0] ? LUMINARIES[stars[0].luminary].name : '未定'),
+    aspectKeywords,
+    stars,
+    triPrima,
+    polarity
+  };
+}
+
+function inferPreprocessMeta(domain, name, category) {
+  const cat = String(category || '');
+  if (domain === 'plant') {
+    if (cat.indexOf('花卉') >= 0 || cat.indexOf('睡莲') >= 0 || cat.indexOf('香草') >= 0) {
+      return { requiresPreprocess: true, preprocessForm: name + '提露' };
+    }
+    if (cat.indexOf('纤维') >= 0) {
+      return { requiresPreprocess: true, preprocessForm: name + '精纺线' };
+    }
+    if (cat.indexOf('乔木') >= 0 || cat.indexOf('坚果') >= 0) {
+      return { requiresPreprocess: true, preprocessForm: name + '碎屑粉' };
+    }
+    return { requiresPreprocess: true, preprocessForm: name + '药粉' };
+  }
+  if (domain === 'material') {
+    if (cat.indexOf('矿石') >= 0 || cat.indexOf('金属') >= 0 || cat.indexOf('魔晶') >= 0) {
+      if (name === '水银') {
+        return { requiresPreprocess: false, preprocessForm: '精馏水银' };
+      }
+      return { requiresPreprocess: true, preprocessForm: name + '碎砂' };
+    }
+    if (cat.indexOf('热砂') >= 0 || cat.indexOf('矿盐') >= 0) {
+      return { requiresPreprocess: false, preprocessForm: '精研' + name };
+    }
+    return { requiresPreprocess: false, preprocessForm: '精制' + name };
+  }
+  if (domain === 'creature_drop') {
+    return { requiresPreprocess: false, preprocessForm: '净制' + name };
+  }
+  return { requiresPreprocess: false, preprocessForm: '精制' + name };
+}
+
+function buildCatalogProfile(raw) {
+  const parsed = parseOccultClause(raw.occult);
+  const prep = inferPreprocessMeta(raw.domain, raw.name, raw.category);
+  const aliases = Array.isArray(raw.aliases)
+    ? raw.aliases.filter(Boolean)
+    : String(raw.aliases || '')
+        .split(/[、，,/；;]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+  return {
+    id: raw.domain + ':' + raw.name,
+    domain: raw.domain,
+    name: raw.name,
+    aliases,
+    category: raw.category || '',
+    requiresPreprocess: raw.requiresPreprocess !== undefined ? Boolean(raw.requiresPreprocess) : prep.requiresPreprocess,
+    preprocessForm: raw.preprocessForm || prep.preprocessForm,
+    gradeText: raw.grade || null,
+    gradeTiers: parseGradeTiers(raw.grade),
+    occultRaw: parsed.occultRaw,
+    essenceHead: parsed.essenceHead,
+    aspectKeywords: parsed.aspectKeywords,
+    stars: parsed.stars,
+    triPrima: parsed.triPrima,
+    polarity: parsed.polarity
+  };
+}
+
+// Authoritative 38 Materials + 42 Plants from 世界书 (verbatim verified)
+const RAW_BUILTIN_MATERIALS_38 = [
+  { name: '熔岩火岩', aliases: '火岩', category: '矿物-炼金矿石', grade: '优良至稀有', occult: '暴烈 · 地火与熔炼（对应火曜·炽炬星与火曜次级·赤月）' },
+  { name: '山泉活水', aliases: '山泉水', category: '炼金素材-水体', grade: '普通至优良', occult: '澄澈 · 甘冽与调和（对应水曜·时钟星与月曜次级·月坠）' },
+  { name: '露蜜', aliases: '', category: '炼金素材-花蜜', grade: '优良至稀有', occult: '甘甜 · 晨露与馈赠（对应金曜次级·破晓星与月曜次级·月坠）' },
+  { name: '花膜蜜', aliases: '', category: '炼金素材-花蜜', grade: '优良', occult: '芬芳 · 蜜膜与甘甜（对应金曜·潜日星与金曜次级·破晓星）' },
+  { name: '冰元素结晶', aliases: '冰结晶、冰魔晶', category: '矿物-魔晶', grade: '普通至稀有', occult: '沉静 · 严寒与凝晶（对应土曜·白极星与土曜次级·银月）' },
+  { name: '六角霜花', aliases: '霜花', category: '元素材料-凝晶', grade: '优良至稀有', occult: '凝晶 · 霜花与冬华（对应土曜次级·银月与月曜次级·月坠）' },
+  { name: '日曜石', aliases: '日之石', category: '矿物-宝石', grade: '优良至稀有', occult: '炽盛 · 权威与烈日（对应日曜·太阳与火曜·炽炬星）' },
+  { name: '月辉石', aliases: '月之石', category: '矿物-宝石', grade: '优良至稀有', occult: '清澈 · 夜华与潮汐（对应月曜·三轮明月与土曜次级·银月）' },
+  { name: '倒转日月耀石', aliases: '倒转日月辉石', category: '矿物-宝石', grade: '稀有至史诗', occult: '反转 · 双相与颠倒（对应土曜·渊瞳星与月曜·双子星）' },
+  { name: '温银天泪', aliases: '', category: '元素材料-凝露', grade: '优良至稀有', occult: '安宁 · 抚平与共情（对应月曜·三轮明月与水曜次级·钟摆星）' },
+  { name: '灰蓝苦泪', aliases: '', category: '元素材料-凝露', grade: '优良至稀有', occult: '哀伤 · 追忆与迟滞（对应月曜·三轮明月与水曜次级·后刻星）' },
+  { name: '实质云团', aliases: '', category: '元素材料-云汽', grade: '优良至稀有', occult: '沉降 · 凝云与轻柔（对应土曜·守望星与木曜·天帷星）' },
+  { name: '祝圣金尘', aliases: '', category: '元素材料-微尘', grade: '优良至稀有', occult: '炽盛 · 祝圣与恩典（对应日曜·太阳与木曜·天帷星）' },
+  { name: '滚烫流砂', aliases: '', category: '元素材料-热砂', grade: '优良至稀有', occult: '炽烈 · 熔蚀与恒热（对应日曜·太阳与火曜·炽炬星）' },
+  { name: '龙血', aliases: '真龙之血、亚龙之血', category: '生物材料', grade: '稀有至传说', occult: '狂暴 · 焚魔与龙威（对应火曜·炽炬星）' },
+  { name: '辰砂', aliases: '龙血辰砂', category: '矿物-炼金矿石', grade: '优良至稀有', occult: '嬗变 · 双相与绯红（对应火曜·炽炬星与水曜·时钟星）' },
+  { name: '海珀', aliases: '封时树脂', category: '矿物-宝石', grade: '优良至稀有', occult: '封存 · 凝时与余温（对应日曜次级·长明星与土曜·守望星）' },
+  { name: '龙涎香', aliases: '深海鲸涎、灰珀香', category: '生物材料', grade: '稀有至史诗', occult: '留驻 · 化奇与定香（对应金曜·潜日星与月曜·三轮明月）' },
+  { name: '雌黄', aliases: '金箔石磺、黄金之影', category: '矿物-炼金矿石', grade: '优良', occult: '伪金 · 月影与蜕变（对应月曜次级·银侍星与火曜次级·赤月）' },
+  { name: '雄黄', aliases: '赤日石磺、鸡冠石', category: '矿物-炼金矿石', grade: '优良', occult: '辟毒 · 日影与驱蛇（对应日曜·太阳与火曜次级·赤月）' },
+  { name: '绿矾', aliases: '绿色雄狮、矾石', category: '矿物-炼金矿石', grade: '优良至稀有', occult: '吞噬 · 强酸与黑墨（对应火曜·炽炬星与水曜·时钟星）' },
+  { name: '地霜之盐', aliases: '硝石、霜硝', category: '矿物-矿盐', grade: '普通至优良', occult: '惊爆 · 寒表与烈火（对应火曜·炽炬星与土曜次级·银月）' },
+  { name: '黑铅与铅白', aliases: '黑铅、铅白', category: '矿物-金属', grade: '普通至优良', occult: '沉寂 · 隔魔与蜕白（对应土曜·守望星与土曜·渊瞳星）' },
+  { name: '秘银', aliases: '银铁、月银、真银', category: '矿物-金属', grade: '史诗', occult: '澄明 · 轻盈与永耀（对应月曜·三轮明月与土曜次级·银月）' },
+  { name: '处女羊皮纸', aliases: '初生羔羊皮纸、胎羊皮纸', category: '炼金素材-皮卷', grade: '优良至稀有', occult: '纯白 · 无瑕与锁咒（对应土曜次级·银月与木曜次级·苍冕星）' },
+  { name: '罪人盐', aliases: '苦盐、死海苦卤', category: '矿物-矿盐', grade: '优良至稀有', occult: '死寂 · 剥离与悔恨（对应土曜·渊瞳星与土曜次级·紫魄星）' },
+  { name: '沙之魔晶', aliases: '琥珀金魔晶', category: '矿物-魔晶', grade: '优良至稀有', occult: '嬗变 · 结晶与镀金（对应日曜·太阳与火曜·炽炬星）' },
+  { name: '没药', aliases: '苦没药', category: '炼金素材-香脂', grade: '优良至稀有', occult: '封存 · 苦泪与不朽（对应土曜·守望星与火曜次级·离调星）' },
+  { name: '乳香', aliases: '白乳香', category: '炼金素材-香脂', grade: '优良至稀有', occult: '祝圣 · 纯白与升腾（对应日曜·太阳与木曜次级·苍冕星）' },
+  { name: '水银', aliases: '活水银、灵银', category: '矿物-金属', grade: '优良至稀有', occult: '流转 · 融金与调和（对应水曜·时钟星与月曜·双子星）' },
+  { name: '硫磺', aliases: '火山黄晶', category: '矿物-炼金矿石', grade: '普通至优良', occult: '炽燃 · 蓝焰与挥发（对应火曜·炽炬星与日曜·太阳）' },
+  { name: '飞鹰之盐', aliases: '硇砂、升华白盐', category: '矿物-矿盐', grade: '优良至稀有', occult: '升华 · 飞白与携行（对应水曜·时钟星与木曜·天帷星）' },
+  { name: '铜绿', aliases: '金星之锈、翡翠铜霜', category: '矿物-炼金矿石', grade: '普通至优良', occult: '蚀美 · 翠锈与化腐（对应金曜·潜日星与水曜次级·钟摆星）' },
+  { name: '磁石', aliases: '宿命引铁', category: '矿物-炼金矿石', grade: '普通至稀有', occult: '牵引 · 宿命与指北（对应土曜次级·老银色星环与土曜·守望星）' },
+  { name: '白垩', aliases: '圣域画粉', category: '矿物-炼金矿石', grade: '普通至优良', occult: '界限 · 纯白与隔绝（对应土曜·守望星与土曜次级·银月）' },
+  { name: '君王之泪', aliases: '鲁伯特之泪', category: '元素材料-凝晶', grade: '优良至稀有', occult: '悖论 · 至坚与瞬崩（对应火曜·炽炬星与土曜·白极星）' },
+  { name: '酒石', aliases: '酒桶霜盐', category: '炼金素材-花蜜', grade: '普通至优良', occult: '醇化 · 酵晶与温盐（对应金曜·潜日星与木曜次级·苍冕星）' },
+  { name: '熟白灰', aliases: '月光石灰', category: '矿物-炼金矿石', grade: '普通至优良', occult: '沸白 · 敛腐与封固（对应土曜次级·银月与火曜次级·赤月）' }
+];
+
+const RAW_BUILTIN_PLANTS_42 = [
+  { name: '丰收祝圣金麦', aliases: '祝圣金麦', category: '农作物-谷物', grade: '优良', occult: '温润 · 丰饶与祝圣（对应木曜次级·苍冕星与日曜·太阳）' },
+  { name: '腐败诅咒黑麦', aliases: '诅咒黑麦', category: '异变作物-谷物', grade: '优良', occult: '阴寒 · 腐败与诅咒（对应土曜次级·紫魄星与土曜·渊瞳星）' },
+  { name: '为夜绽放', aliases: '夜绽魔花', category: '魔法植物-感光花卉', grade: '优良至稀有', occult: '清冽 · 夜华与共鸣（对应月曜·三轮明月与金曜次级·暮光星）' },
+  { name: '亮闪闪幻菌', aliases: '', category: '魔法真菌-伞菌', grade: '优良至稀有', occult: '迷幻 · 绚烂与致幻（对应金曜·潜日星与土曜次级·紫魄星）' },
+  { name: '脉光银叶树', aliases: '银叶树', category: '魔法乔木-阔叶乔木', grade: '优良', occult: '安宁 · 引路与澄明（对应月曜次级·月坠与木曜次级·青月）' },
+  { name: '大蒲公英', aliases: '', category: '草本植物-菊科草本', grade: '普通至优良', occult: '轻盈 · 远行与顺风（对应木曜次级·青月与水曜次级·前刻星）' },
+  { name: '翠蕾白花', aliases: '', category: '魔法植物-岩生花卉', grade: '优良至稀有', occult: '苏生 · 破障与勃发（对应木曜·苍帝星与水曜次级·前刻星）' },
+  { name: '爱梅斯薰衣梦草', aliases: '薰衣梦草', category: '魔法植物-唇形香草', grade: '普通至优良', occult: '好梦 · 重逢与安眠（对应金曜次级·暮光星与月曜·三轮明月）' },
+  { name: '曼德拉草', aliases: '曼德拉根', category: '魔法植物-块根植物', grade: '优良至稀有', occult: '惊啸 · 拟生与魂震（对应土曜·渊瞳星与月曜·双子星）' },
+  { name: '暗影颠茄', aliases: '颠茄、睡眠与预言之果', category: '魔法植物-茄科草本', grade: '优良至稀有', occult: '幽邃 · 预言与沉眠（对应土曜·渊瞳星与月曜·三轮明月）' },
+  { name: '斑点毒参', aliases: '毒参、哲人饮', category: '魔法植物-伞形草本', grade: '优良', occult: '冰寂 · 凝躯与安眠（对应土曜·白极星与土曜·守望星）' },
+  { name: '狼毒乌头', aliases: '乌头、兜帽花', category: '魔法植物-毛茛科草本', grade: '优良至稀有', occult: '凛杀 · 克兽与止狂（对应土曜·白极星与火曜次级·离调星）' },
+  { name: '槲寄生', aliases: '金枝', category: '魔法植物-寄生灌木', grade: '稀有', occult: '灵桥 · 凌空与调和（对应木曜·苍帝星与水曜·时钟星）' },
+  { name: '龙血树', aliases: '龙血竭、血竭', category: '魔法乔木-树脂乔木', grade: '优良至稀有', occult: '炽血 · 凝脂与代血（对应火曜·炽炬星与日曜·太阳）' },
+  { name: '白曼陀罗', aliases: '遗忘之花', category: '魔法植物-茄科花卉', grade: '优良', occult: '迷梦 · 遗忘与无痛（对应月曜·三轮明月与金曜次级·暮光星）' },
+  { name: '黑曼陀罗', aliases: '深渊喇叭花', category: '魔法植物-茄科花卉', grade: '稀有', occult: '狂魇 · 幻视与嗜血（对应土曜·渊瞳星与火曜次级·离调星）' },
+  { name: '苦艾', aliases: '绿妖精草', category: '草本植物-菊科苦草', grade: '普通至优良', occult: '清苦 · 驱邪与通灵（对应木曜次级·青月与水曜次级·后刻星）' },
+  { name: '小太阳草', aliases: '贯叶金丝桃', category: '魔法植物-金丝桃草本', grade: '普通至优良', occult: '炽盛 · 驱魔与破郁（对应日曜·太阳与日曜次级·长明星）' },
+  { name: '迷迭香', aliases: '海之露', category: '草本植物-常绿灌木', grade: '普通至优良', occult: '铭记 · 清醒与忠贞（对应水曜次级·后刻星与日曜次级·长明星）' },
+  { name: '黑莨菪', aliases: '莨菪', category: '魔法植物-茄科毒草', grade: '优良', occult: '迷狂 · 幻飞与夜游（对应月曜·双子星与土曜次级·紫魄星）' },
+  { name: '银蕨', aliases: '满月银蕨', category: '魔法植物-蕨类', grade: '优良至稀有', occult: '映月 · 指路与破隐（对应土曜次级·银月与月曜次级·银侍星）' },
+  { name: '野蔷薇血果', aliases: '蔷薇血果', category: '魔法植物-蔷薇科灌木', grade: '优良', occult: '战血 · 不屈与芬芳（对应火曜·炽炬星与金曜·潜日星）' },
+  { name: '曼陀罗', aliases: '曼陀罗花', category: '魔法植物-茄科花卉', grade: '优良至稀有', occult: '双相 · 致幻与随土（对应月曜·三轮明月与土曜·渊瞳星）' },
+  { name: '绞架苔', aliases: '颅骨苔', category: '魔法植物-苔藓', grade: '优良至稀有', occult: '凝止 · 锁血与留魂（对应土曜·守望星与土曜·渊瞳星）' },
+  { name: '忘却之果', aliases: '食莲者之果', category: '魔法植物-藤本果实', grade: '优良至稀有', occult: '沉溺 · 忘乡与甘甜（对应金曜·潜日星与月曜次级·银侍星）' },
+  { name: '血根草', aliases: '泣血草', category: '魔法植物-根茎草本', grade: '普通至优良', occult: '血契 · 拟脉与寻踪（对应火曜·炽炬星与水曜次级·前刻星）' },
+  { name: '灰沼亚麻', aliases: '', category: '草本植物-纤维草本', grade: '优良', occult: '隔绝 · 敛息与坚韧（对应土曜·守望星与土曜次级·银月）' },
+  { name: '铁线蕨', aliases: '少女发蕨', category: '魔法植物-蕨类', grade: '普通至优良', occult: '纤尘 · 拒水与剥离（对应水曜·时钟星与土曜次级·银月）' },
+  { name: '葬礼香棘', aliases: '没药棘', category: '魔法植物-刺灌木', grade: '优良至稀有', occult: '封存 · 苦泪与不朽（对应土曜·守望星与火曜次级·离调星）' },
+  { name: '太阳泪木', aliases: '乳香木', category: '魔法乔木-芳香乔木', grade: '优良至稀有', occult: '祝圣 · 纯白与升腾（对应日曜·太阳与木曜次级·苍冕星）' },
+  { name: '眩晕草', aliases: '醉麦', category: '异变作物-禾本杂草', grade: '普通至优良', occult: '迷乱 · 伪装与眩晕（对应月曜次级·银侍星与土曜次级·紫魄星）' },
+  { name: '捕蝇魔毡', aliases: '红露毛毡苔', category: '魔法植物-食肉草本', grade: '优良', occult: '吞噬 · 甜露与合拢（对应金曜·潜日星与土曜次级·紫魄星）' },
+  { name: '墓地幽兰', aliases: '鬼火兰', category: '魔法植物-兰科草本', grade: '优良至稀有', occult: '幽光 · 冷火与引魂（对应土曜·渊瞳星与月曜次级·月坠）' },
+  { name: '眠蒲', aliases: '催眠香蒲', category: '魔法植物-挺水植物', grade: '普通至优良', occult: '安眠 · 飞绒与倦怠（对应金曜次级·暮光星与水曜次级·钟摆星）' },
+  { name: '荆棘冠', aliases: '圣血刺藤', category: '魔法植物-木质刺藤', grade: '优良至稀有', occult: '救赎 · 饮痛与绽白（对应木曜次级·苍冕星与日曜·太阳）' },
+  { name: '夜莺草', aliases: '歌喉草', category: '草本植物-禾本草', grade: '普通至优良', occult: '清越 · 润喉与共鸣（对应金曜·潜日星与水曜次级·钟摆星）' },
+  { name: '灰百合', aliases: '灰烬百合', category: '魔法植物-球根花卉', grade: '稀有', occult: '复燃 · 余烬与新生（对应火曜次级·离调星与日曜·太阳）' },
+  { name: '钟摆草', aliases: '滴答草', category: '魔法植物-对叶草本', grade: '优良', occult: '节律 · 恒摆与守时（对应水曜·时钟星与水曜次级·钟摆星）' },
+  { name: '望他莲', aliases: '', category: '魔法植物-睡莲', grade: '优良至稀有', occult: '映心 · 倒影与思念（对应月曜次级·银侍星与金曜次级·暮光星）' },
+  { name: '矮人橡果', aliases: '铁木槲果', category: '魔法乔木-坚果', grade: '普通至优良', occult: '坚毅 · 铁壳与烈酿（对应土曜·守望星与木曜次级·苍冕星）' },
+  { name: '吃雾花', aliases: '雾绒花', category: '魔法植物-绒毛草本', grade: '普通至优良', occult: '汲取 · 吞雾与澄水（对应水曜次级·钟摆星与月曜次级·月坠）' },
+  { name: '勿忘我', aliases: '蓝星花、鼠耳草', category: '魔法植物-紫草科草本', grade: '普通至优良', occult: '恒念 · 羁绊与铭心（对应水曜次级·后刻星与金曜次级·暮光星）' }
+];
+
+// 30 distinct monster-derived materials from the 31 creatures in 世界书
+const RAW_BUILTIN_CREATURE_DROPS = [
+  { name: '蛇妖深海鳞', aliases: '深海蛇妖鳞', category: '魔物衍生-鳞甲', grade: '稀有', occult: '幽渊 · 狂澜与惑心（对应月曜·三轮明月与土曜·渊瞳星）' },
+  { name: '柔韧喉囊皮', aliases: '大嘴水鸟喉囊皮', category: '魔物衍生-皮革', grade: '普通至优良', occult: '顺遂 · 潮信与亲和（对应水曜次级·钟摆星）' },
+  { name: '河鳄厚皮', aliases: '深水河鳄皮', category: '魔物衍生-皮革', grade: '优良', occult: '潜伏 · 凶戾与撕咬（对应火曜·炽炬星与土曜次级·紫魄星）' },
+  { name: '暖棕鹿皮', aliases: '林鹿皮', category: '魔物衍生-皮革', grade: '普通至优良', occult: '敏锐 · 风息与温顺（对应木曜次级·青月与水曜次级·前刻星）' },
+  { name: '月华落角', aliases: '月之麋鹿落角', category: '魔物衍生-角骨', grade: '稀有', occult: '清澈 · 庇护与指引（对应月曜·三轮明月与土曜次级·银月）' },
+  { name: '花膜蜂蜡', aliases: '黄蜂蜡', category: '魔物衍生-蜡脂', grade: '优良', occult: '芬芳 · 采撷与甘甜（对应金曜·潜日星与金曜次级·破晓星）' },
+  { name: '海兔软绒蜕膜', aliases: '彩绒海兔蜕膜', category: '魔物衍生-皮膜', grade: '优良', occult: '柔润 · 安逸与温潮（对应月曜次级·银侍星与金曜次级·暮光星）' },
+  { name: '大雪熊冬绒', aliases: '雪熊冬绒', category: '魔物衍生-毛绒', grade: '优良', occult: '厚重 · 耐寒与守望（对应土曜·守望星与木曜次级·苍冕星）' },
+  { name: '苍白剑齿', aliases: '寻狩虎剑齿', category: '魔物衍生-骨牙', grade: '稀有', occult: '凛冽 · 霜猎与杀伐（对应土曜·白极星与火曜次级·离调星）' },
+  { name: '盐晶贝壳', aliases: '盐贼贝壳', category: '魔物衍生-壳材', grade: '普通至优良', occult: '凝结 · 识盐与纯白（对应土曜·守望星与水曜次级·钟摆星）' },
+  { name: '罐底凝露', aliases: '罐装小球凝露', category: '魔物衍生-凝霜', grade: '优良', occult: '调和 · 冷萃与伴生（对应水曜·时钟星与水曜次级·钟摆星）' },
+  { name: '隐沙甲片', aliases: '馋甲兽甲片', category: '魔物衍生-甲片', grade: '优良', occult: '狡黠 · 隐沙与贪食（对应火曜次级·赤月与金曜·潜日星）' },
+  { name: '岩彩石羽', aliases: '石羽鸟石羽', category: '魔物衍生-石羽', grade: '稀有', occult: '守望 · 岩彩与恋巢（对应土曜·守望星与土曜次级·老银色星环）' },
+  { name: '瘴兽润皮', aliases: '瘴兽皮', category: '魔物衍生-皮革', grade: '优良至稀有', occult: '幽毒 · 辟瘴与潜袭（对应土曜次级·紫魄星）' },
+  { name: '雨狩水核', aliases: '游荡雨狩水核', category: '魔物衍生-魔核', grade: '优良至稀有', occult: '共鸣 · 雨雾与心绪（对应月曜·三轮明月与水曜次级·后刻星）' },
+  { name: '沙豚气囊皮', aliases: '浮球沙豚气囊皮', category: '魔物衍生-皮革', grade: '普通至优良', occult: '机敏 · 鼓气与轻浮（对应火曜次级·赤月与水曜次级·前刻星）' },
+  { name: '哭泣柳树脂', aliases: '悲歌琥珀', category: '魔物衍生-树脂', grade: '稀有', occult: '悲泣 · 拟音与缠缚（对应水曜次级·后刻星与土曜次级·紫魄星）' },
+  { name: '渡鸦亮扣', aliases: '寻宝渡鸦亮扣', category: '魔物衍生-杂珍', grade: '普通至优良', occult: '敏锐 · 寻珍与学舌（对应水曜次级·前刻星与土曜次级·老银色星环）' },
+  { name: '甜香南瓜肉', aliases: '南瓜妖瓜肉', category: '魔物衍生-食材', grade: '普通至优良', occult: '顽皮 · 灯火与秋实（对应火曜次级·赤月与金曜次级·暮光星）' },
+  { name: '南瓜王铁壳', aliases: '大南瓜妖铁壳', category: '魔物衍生-壳材', grade: '优良至稀有', occult: '狂暴 · 巨藤与烈火（对应火曜·炽炬星与土曜次级·紫魄星）' },
+  { name: '镜蝶彩鳞粉', aliases: '镜蝶鳞粉', category: '魔物衍生-鳞粉', grade: '优良至稀有', occult: '折光 · 镜翼与虹尘（对应金曜·潜日星与月曜次级·银侍星）' },
+  { name: '星杖猫落须', aliases: '魔女黑猫落须', category: '魔物衍生-毛须', grade: '优良', occult: '灵巧 · 夜聚与星火（对应月曜次级·银侍星与金曜次级·暮光星）' },
+  { name: '使魔鼠遗果', aliases: '仙子小鼠遗果', category: '魔物衍生-果籽', grade: '普通至优良', occult: '机敏 · 传书与识香（对应水曜次级·前刻星与金曜次级·破晓星）' },
+  { name: '石化鸡蛇灰', aliases: '魔眼灰烬', category: '魔物衍生-魔灰', grade: '稀有', occult: '凝死 · 石化与剧毒（对应土曜·白极星与土曜·渊瞳星）' },
+  { name: '雪鸮消音羽', aliases: '冰原雪鸮飞羽', category: '魔物衍生-羽毛', grade: '优良至稀有', occult: '静谧 · 雪航与守信（对应土曜次级·银月与日曜次级·长明星）' },
+  { name: '梦貘香绒', aliases: '食梦貘香绒', category: '魔物衍生-毛绒', grade: '优良至稀有', occult: '好梦 · 吞魇与安眠（对应金曜次级·暮光星与月曜·三轮明月）' },
+  { name: '净墨银纸屑', aliases: '吃字鱼纸屑', category: '魔物衍生-纸屑', grade: '普通至优良', occult: '澄澈 · 游卷与净墨（对应水曜·时钟星与水曜次级·后刻星）' },
+  { name: '微醺暖绒', aliases: '酒桶绒绒暖绒', category: '魔物衍生-毛绒', grade: '普通至优良', occult: '醇香 · 微醺与守窖（对应金曜·潜日星与木曜次级·苍冕星）' },
+  { name: '草蟹坚螯', aliases: '风滚草蟹螯', category: '魔物衍生-壳材', grade: '普通至优良', occult: '顺风 · 拟草与滚行（对应木曜次级·青月与火曜次级·赤月）' },
+  { name: '活化石像碎块', aliases: '钟楼石像鬼碎块', category: '魔物衍生-石材', grade: '优良至稀有', occult: '守望 · 凝石与夜巡（对应土曜·守望星与水曜·时钟星）' }
+];
+
+const BUILTIN_OCCULT_CATALOG = aocDeepFreeze([
+  ...RAW_BUILTIN_MATERIALS_38.map((r) => buildCatalogProfile({ ...r, domain: 'material' })),
+  ...RAW_BUILTIN_PLANTS_42.map((r) => buildCatalogProfile({ ...r, domain: 'plant' })),
+  ...RAW_BUILTIN_CREATURE_DROPS.map((r) => buildCatalogProfile({ ...r, domain: 'creature_drop' }))
+]);
+
+module.exports = {
+  LUMINARIES,
+  LUMINARY_BY_CN,
+  STAR_LEXICON,
+  QUALITY_TIERS,
+  QUALITY_TIER_MAP,
+  CRAFT_DISCIPLINES,
+  BUILTIN_OCCULT_CATALOG,
+  getStarInfo,
+  getQualityInfo,
+  parseGradeTiers,
+  extractStarsFromText,
+  computeTriPrimaFromStars,
+  parseOccultClause,
+  inferPreprocessMeta,
+  buildCatalogProfile
+};

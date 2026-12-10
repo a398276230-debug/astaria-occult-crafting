@@ -1,0 +1,52 @@
+'use strict';
+
+const AOC_SVG_PATHS = Object.freeze({
+  // Seven Luminaries (monochrome line art, 24x24)
+  sun: '<circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="1" fill="currentColor" stroke="none"/><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M18.7 5.3l-1.8 1.8M7.1 16.9l-1.8 1.8"/>',
+  moon: '<path d="M17.5 14.8A6.8 6.8 0 0 1 9.2 6.5a6.8 6.8 0 1 0 8.3 8.3Z"/>',
+  mars: '<circle cx="10" cy="14" r="5"/><path d="M13.6 10.4L19.5 4.5M14.5 4.5h5v5"/>',
+  mercury: '<circle cx="12" cy="11" r="4"/><path d="M8.5 5.2a4.2 4.2 0 0 0 7 0M12 15v6M9.5 18.5h5"/>',
+  jupiter: '<path d="M7.5 6.5c2.2 0 3.5 1.3 3.5 3.3 0 2.5-2.8 4.2-4.5 4.7h11M14.5 5.5v13"/>',
+  venus: '<circle cx="12" cy="9.5" r="4.5"/><path d="M12 14v6.5M9 17.5h6"/>',
+  saturn: '<path d="M7 5.5h5M9.5 3.5v12.5c0-3 2.2-4.8 4.5-4.8 2 0 3.2 1.3 3.2 3.1 0 2.2-1.8 3.6-1.8 5.2 0 .7.4 1.3 1.2 1.5"/>',
+
+  // TriPrima symbols
+  sulfur: '<path d="M12 3.5L18.5 13h-13L12 3.5ZM12 13v7.5M8.5 17h7"/>',
+  mercuryPrima: '<circle cx="12" cy="11" r="3.8"/><path d="M8.5 5.2a4 4 0 0 0 7 0M12 14.8v5.7M9.2 17.8h5.6"/>',
+  salt: '<circle cx="12" cy="12" r="7"/><path d="M5 12h14"/>',
+
+  // Four Crafting Disciplines
+  alchemy: '<path d="M9.5 3.5h5M10.5 3.5v5.2L5.6 17.4A2 2 0 0 0 7.3 20.5h9.4a2 2 0 0 0 1.7-3.1l-4.9-8.7V3.5"/><path d="M7.5 14.5h9"/>',
+  forging: '<path d="M3.5 9.5h17v2.5c0 1.8-1.6 3-3.5 3H15l1.5 4.5H7.5L9 15H7c-2 0-3.5-1.2-3.5-3V9.5Z"/><path d="M6.5 9.5V7h11v2.5"/>',
+  cooking: '<path d="M4.5 10.5h15v5.5a4 4 0 0 1-4 4h-7a4 4 0 0 1-4-4v-5.5Z"/><path d="M2.5 11.5h2M19.5 11.5h2M8.5 7.5c0-1.2.8-2 .8-3M12 7.5c0-1.2.8-2 .8-3M15.5 7.5c0-1.2.8-2 .8-3"/>',
+  tailoring: '<path d="M4 12c2.5-4.2 5.3-6 8-6s5.5 1.8 8 6c-2.5 4.2-5.3 6-8 6s-5.5-1.8-8-6Z"/><circle cx="12" cy="12" r="2"/><path d="M9 12h-2M17 12h-2"/>',
+
+  // Workbench Controls
+  mortar: '<path d="M4.5 11.5h15a7.5 7.5 0 0 1-15 0Z"/><path d="M8 19h8M14 11.5l4.2-6.2a1.2 1.2 0 0 1 2 1.3l-3.4 4.9"/>',
+  eyeClosed: '<path d="M3 12s3.6-5.5 9-5.5S21 12 21 12s-3.6 5.5-9 5.5S3 12 3 12Z"/><path d="M4 4l16 16"/>',
+  eyeOpen: '<path d="M2.5 12s3.8-6 9.5-6 9.5 6 9.5 6-3.8 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.8"/>',
+  warning: '<path d="M12 3.8L20.5 19H3.5L12 3.8Z"/><path d="M12 9.5v4.5"/><circle cx="12" cy="16.5" r=".7" fill="currentColor" stroke="none"/>',
+  close: '<path d="M6 6l12 12M18 6L6 18"/>',
+  theme: '<circle cx="12" cy="12" r="6.5"/><path d="M12 5.5v13"/><path d="M12 5.5a6.5 6.5 0 0 1 0 13" fill="currentColor" stroke="none" opacity=".28"/>',
+  refresh: '<path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 4.5v4h-4"/>',
+  spark: '<path d="M12 3l1.9 6.1L20 11l-6.1 1.9L12 19l-1.9-6.1L4 11l6.1-1.9L12 3Z"/>',
+  drawer: '<rect x="3.5" y="4.5" width="17" height="15" rx="2"/><path d="M3.5 13.5h5l1.5 2h4l1.5-2h5"/>',
+  trash: '<path d="M5 7h14M9.5 7V4.8h5V7M7.5 7l.8 12.2h7.4l.8-12.2"/>',
+  copy: '<rect x="9" y="8" width="10" height="11.5" rx="1.5"/><path d="M6.5 16H5.8A1.3 1.3 0 0 1 4.5 14.7V5.8A1.3 1.3 0 0 1 5.8 4.5h8.4a1.3 1.3 0 0 1 1.3 1.3v.7"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  search: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="M15 15l4.5 4.5"/>',
+  chevronDown: '<path d="M6.5 9.5L12 15l5.5-5.5"/>',
+  launcher: '<path d="M12 3L19.5 7.5v9L12 21l-7.5-4.5v-9L12 3Z"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6"/>'
+});
+
+function renderAocIcon(name, size, extraClass) {
+  const px = Number.isFinite(size) ? size : 16;
+  const cls = extraClass ? 'aoc-icon ' + extraClass : 'aoc-icon';
+  const body = AOC_SVG_PATHS[name] || AOC_SVG_PATHS.spark;
+  return '<svg class="' + cls + '" width="' + px + '" height="' + px + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + '</svg>';
+}
+
+module.exports = {
+  AOC_SVG_PATHS,
+  renderAocIcon
+};
