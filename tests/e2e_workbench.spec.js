@@ -769,7 +769,6 @@ async function runScenario(browser, config) {
   assert.match(inspectorText, /镜霜隐息露/);
   assert.match(inspectorText, /原版品质基准DC/);
   await page.locator('[data-aoc-section="inspector"] [data-aoc-action="toggle-inspector"]').click();
-
   // Verify custom prompt settings popover (modern role="switch" + localStorage persistence)
   await page.locator('[data-aoc-action="toggle-settings-popover"]').click();
   await page.locator('[data-aoc-section="settings-popover"].aoc-visible').waitFor({ state: 'visible' });

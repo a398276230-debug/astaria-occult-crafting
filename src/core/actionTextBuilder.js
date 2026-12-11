@@ -162,10 +162,15 @@ function buildReactionActionText(params) {
     '所有材料、技能、设施与免阻结算完毕后，最终DC保底不低于 ' + dcFloor + '；不足则按该保底结算）');
 
   if (breakdown && breakdown.auxUncalibratedSlots.length) {
-    const auxNotes = breakdown.auxUncalibratedSlots.map(({ slotKey, slotIndex, exemptPercent }) =>
-      (slotKey === 'medium' ? 'C' : 'D') + ' 槽第 ' + (slotIndex + 1) + ' 项免计 ' + exemptPercent + '%');
-    lines.push('- 辅媒顺应免阻：' + auxNotes.join('、') +
-      ' 自身材料 DC 修正（基础免阻率 90%，按阶差折算）；只在对应材料项计入余下部分，本项未并入上方合并账单（不计入重复扣减），仍须遵守最终DC保底。');
+    const auxNotes = breakdown.auxUncalibratedSlots.map(({ slotKey, slotIndex, exemptPercent }) => {
+      const entry = (reaction.entries || []).find((candidate) => candidate.slotKey === slotKey && candidate.slotIndex === slotIndex);
+      const item = entry && entry.item;
+      const label = entry ? entry.slotLabel + '[' + (item.displayName || item.profile.name) + '(' +
+        (item.quality || '普通') + ')]' : (slotKey === 'medium' ? '中和辅媒' : '引星辅媒') + '[未命名材料]';
+      return label + '免计 ' + exemptPercent + '% 自身材料DC修正（仅将余下 ' + (100 - exemptPercent) +
+        '% 计入基础DC该材料项，未并入上方合并账单，仍须遵守最终DC保底）';
+    });
+    lines.push('- 辅媒顺应免阻：' + auxNotes.join('；') + '。');
   }
 
   // Extreme Polarization Route (Section 3.2)

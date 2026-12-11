@@ -2669,6 +2669,7 @@ const TIER_SCALING_TABLE = aocDeepFreeze([
 ]);
 const AUX_EXEMPT_RATE = 0.9;
 const FULL_HARMONY_SCORE = 6;
+const POLAR_HARMONY_SCORE = 2.4;
 const CONSERVATION_STARS = new Set(['守望星', '老银色星环', '苍冕星', '后刻星', '长明星', '离调星']);
 
 function isAuxiliarySlot(slotKey) {
@@ -3225,7 +3226,7 @@ function computeSilentLossProfile(params) {
   const disciplineId = (params && params.disciplineId) || 'alchemy';
   const targetQualityTier = Math.max(1, Math.min(6, Number(params && params.targetQualityTier) || 1));
   const actorTier = Number.isFinite(params && params.effectiveActorTier)
-    ? Math.max(0, Math.min(6, params.effectiveActorTier))
+    ? Math.max(0, Math.min(7, params.effectiveActorTier))
     : targetQualityTier;
   const entries = Array.isArray(params && params.entries) ? params.entries : [];
   const actorGrimoire = (params && params.actorGrimoire) || null;
@@ -3745,10 +3746,12 @@ function settleMaterialResistance(params) {
   const { entries, quality, hasOccultInput, hasBothCoreSlots, rawScore, rawOperatorScore, severe, volatility, polarization } = params;
   const scaling = TIER_SCALING_TABLE[quality.tier - 1];
   const canTune = hasOccultInput && hasBothCoreSlots;
-  const aligned = canTune && rawScore <= 0 && !severe;
-  const harmony = aligned ? aocClamp(-rawScore / FULL_HARMONY_SCORE, 0, 1) : 0;
+  const nonPolarScore = aocRound2(rawScore - (polarization ? polarization.dcDelta : 0));
+  const aligned = canTune && !severe && nonPolarScore <= 0;
+  const harmonySpan = polarization ? POLAR_HARMONY_SCORE : FULL_HARMONY_SCORE;
+  const harmony = aligned ? aocClamp(-nonPolarScore / harmonySpan, 0, 1) : 0;
   const tameABRate = scaling.tameABMax * harmony * (polarization || volatility >= 4 ? 0.5 : 1);
-  const auxExemptRate = aligned ? AUX_EXEMPT_RATE : (canTune && rawScore > 0 && !severe ? 0.5 : 0);
+  const auxExemptRate = aligned ? AUX_EXEMPT_RATE : (canTune && !severe && nonPolarScore > 0 ? 0.5 : 0);
   const materials = entries.map(({ slotKey, slotIndex, item }) => {
     const itemTier = getQualityInfo(item.quality).tier;
     const tier = TIER_SCALING_TABLE[itemTier - 1];
@@ -3765,7 +3768,9 @@ function settleMaterialResistance(params) {
       eta,
       resistance: isAuxiliary && parsedMaterialDc == null ? null : resistance,
       // Anchors estimate taming but only the protocol minimum can fund the floor.
-      minimumResistance: parsedMaterialDc ?? (isAuxiliary ? 0 : tier.minimumResistance),
+      minimumResistance: parsedMaterialDc != null
+        ? Math.max(0, parsedMaterialDc)
+        : (isAuxiliary ? 0 : tier.minimumResistance),
       estimatedAdjustment: isAuxiliary
         ? (parsedMaterialDc == null ? 0 : Math.min(resistance, Math.round(resistance * auxExemptRate * eta)))
         : resistance * tameABRate
@@ -3774,13 +3779,19 @@ function settleMaterialResistance(params) {
   const ab = materials.filter((m) => !isAuxiliarySlot(m.slotKey));
   const aux = materials.filter((m) => isAuxiliarySlot(m.slotKey));
   const sum = (items, key) => items.reduce((total, item) => total + item[key], 0);
-  // Widen high-tier favorable operator output, not the polarity or the raw sky/phase tables.
-  const ritualStrength = Math.max(1, -scaling.ritualCap / FULL_HARMONY_SCORE);
-  const backlashDc = canTune && rawScore > 0
-    ? Math.round(materials.reduce((total, m) => total + (m.itemTier >= 4 ?
-      (m.resistance ?? TIER_SCALING_TABLE[m.itemTier - 1].anchor) * (m.itemTier + 2) / 32 : 0), 0))
+  // Widen high-tier favorable operator output across reachable harmony span (polarized routes
+  // structurally forfeit Golden Bridge and Sublimation/Distillation, leaving POLAR_HARMONY_SCORE).
+  const ritualStrength = Math.max(1, -scaling.ritualCap / harmonySpan);
+  const backlashRatio = severe || nonPolarScore > 0
+    ? aocClamp(nonPolarScore / 4, severe ? 0.5 : 0, 1)
     : 0;
-  const ritualRaw = rawScore < 0 ? -Math.round(-rawScore * ritualStrength) : Math.round(rawScore) + backlashDc;
+  const backlashDc = canTune && backlashRatio > 0
+    ? Math.round(materials.reduce((total, m) => total + (m.itemTier >= 4 ?
+      (m.resistance ?? TIER_SCALING_TABLE[m.itemTier - 1].anchor) * (m.itemTier + 2) / 32 : 0), 0) * backlashRatio)
+    : 0;
+  const ritualRaw = (nonPolarScore < 0
+    ? -Math.round(-nonPolarScore * ritualStrength)
+    : Math.round(nonPolarScore)) + (polarization ? polarization.dcDelta : 0) + backlashDc;
   const abTame = Math.round(sum(ab, 'estimatedAdjustment'));
   const auxExempt = sum(aux, 'estimatedAdjustment');
   const ritualDcMod = aocClamp(ritualRaw, scaling.ritualCap, scaling.backlashCap);
@@ -3796,7 +3807,7 @@ function settleMaterialResistance(params) {
   const dcMod = Math.max(preFloorMod, minDcMod) || 0;
   const rawDcMod = ritualRaw - abTame - auxExempt;
   const estimatedFinalDc = quality.baseDc + materials.reduce((total, m) =>
-    total + (m.parsedMaterialDc ?? m.resistance ?? 0), 0) + dcMod;
+    total + (m.resistance ?? 0), 0) + dcMod;
   return {
     dcMod,
     rawDcMod,
@@ -3811,6 +3822,8 @@ function settleMaterialResistance(params) {
     dcBreakdown: {
       rawOperatorScore,
       rawScore,
+      nonPolarScore,
+      backlashRatio,
       ritualDcMod,
       backlashDc,
       harmony,
@@ -3818,14 +3831,14 @@ function settleMaterialResistance(params) {
       abTameDc: abTame,
       auxCalibratedExemptDc: auxExempt,
       auxExemptRate,
-      auxUncalibratedSlots: aligned ? aux.filter((m) => m.parsedMaterialDc == null)
-        .map(({ slotKey, slotIndex, eta }) => ({
-          slotKey,
-          slotIndex,
-          eta,
-          exemptPercent: AUX_EXEMPT_RATE * 100,
-          exemptRate: AUX_EXEMPT_RATE
-        })) : [],
+      auxUncalibratedSlots: auxExemptRate > 0 ? aux.filter((m) => m.parsedMaterialDc == null)
+        .filter((m) => m.itemTier > 1)
+        .map(({ slotKey, slotIndex, eta }) => {
+          const exemptRate = aocRound2(auxExemptRate * eta);
+          const exemptPercent = Math.round(exemptRate * 100);
+          return { slotKey, slotIndex, eta, exemptPercent, exemptRate };
+        })
+        .filter((m) => m.exemptPercent > 0) : [],
       floorAdjustmentDc: dcMod - preFloorMod,
       estimatedFinalDc: Math.max(scaling.finalDcFloor, estimatedFinalDc),
       conservativeFinalDc: Math.max(scaling.finalDcFloor, materialDcBefore + dcMod),
@@ -4599,13 +4612,13 @@ function evaluateReactionPass(input, modifiersOnly) {
   const { dcMod, rawDcMod, minDcMod } = dcLedger;
 
   const highTier = targetTier >= 4 && hasBothCoreSlots;
-  const coreLead = slotAgg.primary.stars[0];
+  const coreLead = (slotAgg.primary.stars || []).find((star) => star.tier === 'primary') || slotAgg.primary.stars[0];
   const leadStar = coreLead && coreLead.tier === 'primary' ? getStarInfo(coreLead.starName) : null;
   const refinementTier = craftTier === 'semi' && hasBothCoreSlots ? entries.reduce((tier, { slotKey, item }) => {
     if (slotKey !== 'primary' && slotKey !== 'secondary') return tier;
     const itemTier = getQualityInfo(item.quality).tier;
     return item.profile.domain !== 'plain' && (item.profile.stars || []).some((star) => star.tier === 'primary')
-      ? Math.max(tier, itemTier) : tier;
+      ? Math.max(tier, Math.min(targetTier, itemTier)) : tier;
   }, 0) : 0;
   const masteryShifts = {
     polarization: polarization ? polarization.masteryShift : 0,
@@ -4625,7 +4638,9 @@ function evaluateReactionPass(input, modifiersOnly) {
   let inscriptionAnchor = null;
   const isSkyModifier = (op) => op.category === 'sky' || op.category === 'tide';
   const appliedSkyModifiers = allModifiers.filter(isSkyModifier);
-  if (highTier && !severe && rawScore <= 0 && leadStar && scoreModifiers(appliedSkyModifiers) < 0) {
+  const anchorEligible = highTier && !severe && dcLedger.dcBreakdown.nonPolarScore <= 0 &&
+    leadStar && scoreModifiers(appliedSkyModifiers) < 0;
+  if (anchorEligible) {
     // Re-evaluate the lead in isolation so a blessing earned solely by an unrelated C/D star
     // cannot mint a law for A. Compare against the same non-stellar weather conditions.
     const skyForLead = (includeLead) => evaluateSkyMatrix({
@@ -6034,10 +6049,15 @@ function buildReactionActionText(params) {
     '所有材料、技能、设施与免阻结算完毕后，最终DC保底不低于 ' + dcFloor + '；不足则按该保底结算）');
 
   if (breakdown && breakdown.auxUncalibratedSlots.length) {
-    const auxNotes = breakdown.auxUncalibratedSlots.map(({ slotKey, slotIndex, exemptPercent }) =>
-      (slotKey === 'medium' ? 'C' : 'D') + ' 槽第 ' + (slotIndex + 1) + ' 项免计 ' + exemptPercent + '%');
-    lines.push('- 辅媒顺应免阻：' + auxNotes.join('、') +
-      ' 自身材料 DC 修正（基础免阻率 90%，按阶差折算）；只在对应材料项计入余下部分，本项未并入上方合并账单（不计入重复扣减），仍须遵守最终DC保底。');
+    const auxNotes = breakdown.auxUncalibratedSlots.map(({ slotKey, slotIndex, exemptPercent }) => {
+      const entry = (reaction.entries || []).find((candidate) => candidate.slotKey === slotKey && candidate.slotIndex === slotIndex);
+      const item = entry && entry.item;
+      const label = entry ? entry.slotLabel + '[' + (item.displayName || item.profile.name) + '(' +
+        (item.quality || '普通') + ')]' : (slotKey === 'medium' ? '中和辅媒' : '引星辅媒') + '[未命名材料]';
+      return label + '免计 ' + exemptPercent + '% 自身材料DC修正（仅将余下 ' + (100 - exemptPercent) +
+        '% 计入基础DC该材料项，未并入上方合并账单，仍须遵守最终DC保底）';
+    });
+    lines.push('- 辅媒顺应免阻：' + auxNotes.join('；') + '。');
   }
 
   // Extreme Polarization Route (Section 3.2)

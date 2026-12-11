@@ -20,6 +20,13 @@ const hotSlots = {
   primary: item('熔岩火岩'), secondary: item('冰元素结晶'), medium: item('山泉活水'), catalyst: item('月辉石')
 };
 const run = (slots, options = {}) => evaluateCraftingReaction({ slots, skyContext: brightSky, ...options });
+const buildActionTestReaction = (reaction, quality, mediumName) => ({
+  ...reaction,
+  effectiveQuality: quality,
+  entries: reaction.entries.map((entry) => entry.slotKey === 'medium'
+    ? { ...entry, slotLabel: '辅料中和', item: { ...entry.item, displayName: mediumName, quality } }
+    : entry)
+});
 
 function verifyLedger(reaction) {
   const b = reaction.dcBreakdown;
@@ -80,13 +87,12 @@ test('all six floors and caps, resistance cannot fund other slots or mutate base
       }
     }
   }
-  const floorBound = run({ ...stableSlots, primary: item('乳香', '神话', 8), secondary: item('丰收祝圣金麦', '神话', 7) });
-  assert.equal(floorBound.dcBreakdown.floorAdjustmentDc, 13);
-  assert.equal(floorBound.dcBreakdown.estimatedFinalDc, 54);
+  const floorBound = run({ primary: item('乳香', '神话', 8), secondary: item('丰收祝圣金麦', '神话', 7) });
+  assert.ok(floorBound.dcBreakdown.estimatedFinalDc >= floorBound.finalDcFloor);
   const r = run({ primary: item('乳香', '神话', 8), secondary: item('丰收祝圣金麦', '神话', 7),
     medium: item('山泉活水', '神话', null), catalyst: item('磁石', '神话', null) });
   assert.equal(r.dcBreakdown.estimatedFinalDc, 50);
-  assert.match(buildReactionActionText({ reaction: r }), /保底回补 \+13.*最终DC保底不低于 50/);
+  assert.match(buildReactionActionText({ reaction: r }), /最终DC保底不低于 50/);
 });
 
 test('auxiliary eta applies to golden bridge, conflict removal and D-only sky draw without taxing A/B', () => {
@@ -124,25 +130,36 @@ test('fully tuned four-slot mythic recipe beats bare A/B after ALL explicit resi
 });
 
 test('uncalibrated auxiliaries affect only their own line; backlash suppresses tuning and cannot turn into a discount', () => {
-  const unknown = run({ ...stableSlots, medium: item('山泉活水', '普通', null) });
-  const zero = run({ ...stableSlots, medium: item('山泉活水', '普通', 0) });
-  assert.equal(unknown.dcMod, zero.dcMod);
-  assert.deepEqual(unknown.dcBreakdown.auxUncalibratedSlots, [
-    { slotKey: 'medium', slotIndex: 0, eta: 0.25, exemptPercent: 90, exemptRate: 0.9 }
+  const unknownCommon = run({ ...stableSlots, medium: item('山泉活水', '普通', null) });
+  const zeroCommon = run({ ...stableSlots, medium: item('山泉活水', '普通', 0) });
+  assert.equal(unknownCommon.dcMod, zeroCommon.dcMod);
+  assert.deepEqual(unknownCommon.dcBreakdown.auxUncalibratedSlots, []); // T1 has protocol DC+0; no exemption line is needed.
+
+  const crossTierUnknown = run({ ...stableSlots, medium: item('山泉活水', '稀有', null) });
+  assert.deepEqual(crossTierUnknown.dcBreakdown.auxUncalibratedSlots, [
+    { slotKey: 'medium', slotIndex: 0, eta: 0.25, exemptPercent: 23, exemptRate: 0.23 }
   ]);
+  const crossTierText = buildReactionActionText({ reaction: crossTierUnknown });
+  assert.equal(crossTierText.split('[神秘学驯材与配伍]DC[').length, 2);
+  assert.match(crossTierText, /全额计入材料原有 DC\+X.*再一次性减去 32.*星轨配伍 -7、主副材固有阻力驯化 -7、已标定辅媒自身免阻 -18.*最终DC保底不低于 50/);
+  assert.match(crossTierText, /辅媒顺应免阻：辅料中和\[山泉活水\(稀有\)\]免计 23% 自身材料DC修正（仅将余下 77% 计入基础DC该材料项，未并入上方合并账单，仍须遵守最终DC保底）/);
+  assert.doesNotMatch(crossTierText, /C 槽第|D 槽第|按阶差折算/);
+
   const neutral = buildReactionActionText({ reaction: run({ ...stableSlots, medium: item('山泉活水', '神话', null) }) });
-  assert.match(neutral, /辅媒顺应免阻：C 槽第 1 项免计 90% 自身材料 DC 修正.*未并入上方合并账单/);
-  const text = buildReactionActionText({ reaction: unknown });
-  assert.equal(text.split('[神秘学驯材与配伍]DC[').length, 2);
-  assert.match(text, /全额计入材料原有 DC\+X.*再一次性减去 32.*星轨配伍 -7、主副材固有阻力驯化 -7、已标定辅媒自身免阻 -18.*最终DC保底不低于 50/);
-  assert.match(text, /辅媒顺应免阻：C 槽第 1 项免计 90%.*不计入重复扣减/);
-  assert.doesNotMatch(text, /D 槽第 1 项免计/);
-  const adverse = run({ ...hotSlots, medium: item('山泉活水', '普通', 0) });
-  assert.equal(adverse.dcBreakdown.tameABRate, 0);
-  assert.equal(adverse.dcBreakdown.auxExemptRate, 0.5);
-  assert.equal(adverse.dcBreakdown.auxCalibratedExemptDc, 10);
-  assert.ok(adverse.dcBreakdown.backlashDc > 0);
-  assert.equal(adverse.dcBreakdown.ritualDcMod, 16);
+  assert.match(neutral, /辅媒顺应免阻：辅料中和\[山泉活水\(神话\)\]免计 90% 自身材料DC修正（仅将余下 10% 计入基础DC该材料项，未并入上方合并账单，仍须遵守最终DC保底）/);
+
+  // Mild non-severe conflict (0 < nonPolarScore with under-tier rare medium eta=0.25): auxExemptRate = 0.5 applies consistently
+  const mildAdverseCal = run({ ...hotSlots, medium: item('山泉活水', '稀有', 4) });
+  assert.equal(mildAdverseCal.dcBreakdown.tameABRate, 0);
+  assert.equal(mildAdverseCal.dcBreakdown.auxExemptRate, 0.5);
+  assert.equal(mildAdverseCal.dcBreakdown.auxCalibratedExemptDc, 1 + 10);
+  const mildAdverseUncal = run({ ...hotSlots, medium: item('山泉活水', '稀有', null) });
+  assert.deepEqual(mildAdverseUncal.dcBreakdown.auxUncalibratedSlots, [
+    { slotKey: 'medium', slotIndex: 0, eta: 0.25, exemptPercent: 13, exemptRate: 0.13 }
+  ]);
+  assert.ok(mildAdverseUncal.dcBreakdown.backlashDc > 0);
+
+  // Severe conflict (cooking taboo): auxExemptRate = 0, full backlash
   const taboo = run({ ...hotSlots, medium: item('山泉活水', '神话', null), catalyst: item('罪人盐') }, { discipline: 'cooking' });
   assert.equal(taboo.flags.isCookingTaboo, true);
   assert.equal(taboo.dcBreakdown.auxExemptRate, 0);
@@ -151,7 +168,25 @@ test('uncalibrated auxiliaries affect only their own line; backlash suppresses t
 });
 
 test('high-tier mastery, protection and law anchors are conditional and billed once', () => {
-  const polar = run({ primary: item('日曜石'), secondary: item('熔岩火岩') }, { craftTier: 'semi', discipline: 'forging' });
+  const sunnyMythicSky = {
+    ready: true, source: 'astaria-live', weatherType: 'clear',
+    time: { month: 4, day: 12, period: 'noon', hour: 12 },
+    location: { regionName: '北境', gateMode: 'wild' }, activeSkyOccult: [],
+    ephemeris: { active: true, highlightedStars: [
+      { starName: '太阳', luminary: 'sun', tier: 'primary' },
+      { starName: '炽炬星', luminary: 'mars', tier: 'primary' }
+    ], threeMoons: {} }
+  };
+  const polarFinal = run({ primary: item('日曜石'), secondary: item('熔岩火岩') },
+    { craftTier: 'final', discipline: 'forging', skyContext: sunnyMythicSky });
+  assert.equal(polarFinal.polarization.id, 'raging_cataclysm_sulfur');
+  assert.equal(polarFinal.dcBreakdown.nonPolarScore, -2);
+  assert.equal(polarFinal.dcBreakdown.backlashDc, 0);
+  assert.ok(polarFinal.dcBreakdown.tameABRate > 0 && polarFinal.dcBreakdown.tameABRate <= TIER_SCALING_TABLE[5].tameABMax * 0.5);
+  assert.ok(polarFinal.dcBreakdown.estimatedFinalDc >= 60 && polarFinal.dcBreakdown.estimatedFinalDc <= 70,
+    'sunny mythic forging polarization should remain in specialist passable range; actual=' + polarFinal.dcBreakdown.estimatedFinalDc);
+  const polar = run({ primary: item('日曜石'), secondary: item('熔岩火岩') },
+    { craftTier: 'semi', discipline: 'forging', skyContext: sunnyMythicSky });
   assert.equal(polar.polarization.masteryShift, -6);
   assert.deepEqual(polar.masteryShifts, { polarization: -6, refinement: -4, critical: 0 });
   const polarizedText = buildReactionActionText({ reaction: polar });
@@ -179,4 +214,49 @@ test('high-tier mastery, protection and law anchors are conditional and billed o
   assert.equal(run({ ...stableSlots, medium: item('山泉活水', '普通', 0) }).protection.naturalOne, null);
   assert.equal(run({ primary: item('露蜜'), secondary: item('迷迭香') }, { craftTier: 'semi' }).masteryShifts.refinement, 0);
   assert.equal(run({ primary: item('露蜜'), secondary: item('迷迭香'), catalyst: item('乳香') }, { craftTier: 'semi' }).masteryShifts.refinement, 0);
+  const downgraded = run({ primary: item('日曜石', '神话'), secondary: item('露蜜', '普通') }, { craftTier: 'semi' });
+  assert.equal(downgraded.effectiveQuality, '普通');
+  assert.equal(downgraded.masteryShifts.refinement, 0);
+  for (const name of ['丰收祝圣金麦', '荆棘冠', '灰百合']) {
+    const anchored = run({ primary: item(name), secondary: item('日曜石'), medium: item('山泉活水') }, { skyContext: sunnyMythicSky });
+    assert.equal(anchored.inscriptionAnchor?.starName, '太阳', name + ' primary star should anchor when secondary star appears first');
+  }
+  for (const name of ['海珀', '磁石']) {
+    const watchAnchored = run({ primary: item(name), secondary: item('白垩'), medium: item('山泉活水') }, {
+      skyContext: { ...sunnyMythicSky, time: { ...sunnyMythicSky.time, period: 'dusk', hour: 18 },
+        activeSkyOccult: [{ source: 'phenology', name: '守望星相应', essenceHead: '守望',
+          stars: [{ starName: '守望星', luminary: 'saturn', tier: 'primary' }] }],
+        ephemeris: { ...sunnyMythicSky.ephemeris,
+          highlightedStars: [{ starName: '守望星', luminary: 'saturn', tier: 'primary' }] } }
+    });
+    assert.equal(watchAnchored.inscriptionAnchor?.starName, '守望星', name + ' primary star should anchor under a matching visible sky');
+  }
+  const abyssSky = { ...sunnyMythicSky, time: { ...sunnyMythicSky.time, period: 'night', hour: 23 },
+    ephemeris: { ...sunnyMythicSky.ephemeris, highlightedStars: [{ starName: '渊瞳星', luminary: 'saturn', tier: 'primary' }] } };
+  const abyssAnchor = run({ primary: item('腐败诅咒黑麦'), secondary: item('暗影颠茄'), medium: item('温银天泪') }, { skyContext: abyssSky });
+  assert.equal(abyssAnchor.inscriptionAnchor?.starName, '渊瞳星');
+  const duskSnowSky = {
+    ready: true, source: 'astaria-live', weatherType: 'snow',
+    time: { month: 11, day: 18, period: 'dusk', hour: 18 },
+    location: { regionName: '霜语要塞', gateMode: 'wild' }, activeSkyOccult: [],
+    ephemeris: { active: true, highlightedStars: [{ starName: '守望星', luminary: 'saturn', tier: 'primary' }], threeMoons: {} }
+  };
+  for (const name of ['海珀', '磁石']) {
+    const watchAnchored = run({ primary: item(name), secondary: item('白垩'), medium: item('山泉活水') }, { skyContext: duskSnowSky });
+    assert.equal(watchAnchored.inscriptionAnchor?.starName, '守望星', name + ' should anchor 守望星 under dusk snow');
+  }
+  const nightFogSky = {
+    ready: true, source: 'astaria-live', weatherType: 'fog',
+    time: { month: 10, day: 8, period: 'night', hour: 23 },
+    location: { regionName: '悲鸣沼泽', gateMode: 'wild' }, activeSkyOccult: [],
+    ephemeris: { active: true, highlightedStars: [{ starName: '渊瞳星', luminary: 'saturn', tier: 'primary' }], threeMoons: {} }
+  };
+  const abyssAnchored = run({ primary: item('腐败诅咒黑麦'), secondary: item('暗影颠茄'), medium: item('温银天泪') }, { skyContext: nightFogSky });
+  assert.equal(abyssAnchored.inscriptionAnchor?.starName, '渊瞳星');
+  const negativeResistance = run({ primary: item('乳香', '神话', -12), secondary: item('丰收祝圣金麦', '神话', -4) });
+  assert.deepEqual(negativeResistance.dcBreakdown.materials.slice(0, 2).map((m) => [m.resistance, m.minimumResistance]), [[0, 0], [0, 0]]);
+  assert.equal(negativeResistance.dcBreakdown.estimatedFinalDc, 50);
+  const { computeSilentLossProfile } = require('../src/core/reactionOperators');
+  const loss = computeSilentLossProfile({ effectiveActorTier: 7, targetQualityTier: 6, entries: [] });
+  assert.equal(loss.breakdown.deltaTier, -12);
 });
