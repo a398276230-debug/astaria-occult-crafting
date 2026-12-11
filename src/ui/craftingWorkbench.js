@@ -53,7 +53,7 @@ const {
   hotUpdateAocInSession
 } = require('../bridge/updateService.js');
 const { renderAocIcon } = require('./icons.js');
-const { resolveStageVisualState, renderDisciplineStageSvg } = require('./stageArt.js');
+const { resolveStageVisualState, buildDisciplineStageModel, renderDisciplineStageSvg } = require('./stageArt.js');
 
 const AOC_WORKBENCH_OVERLAY_ID = 'aoc-workbench-overlay';
 
@@ -1517,27 +1517,179 @@ function createCraftingWorkbench(options) {
       bodyHtml;
   }
 
+  function patchAstrolabeSvg($wrap, model) {
+    if (!$wrap || !model) return;
+    const $svg = $wrap.querySelector('.aoc-astrolabe-svg');
+    if (!$svg) return;
+
+    const prevDepth = Number($svg.getAttribute('data-aoc-stage-depth') || 0);
+    const nextDepth = model.activeDepth;
+    const prefersReduced = typeof win.matchMedia === 'function' &&
+      win.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    $wrap.setAttribute('data-aoc-stage-state', model.visualState);
+    const attrKeys = Object.keys(model.rootAttrs);
+    for (let i = 0; i < attrKeys.length; i++) {
+      $svg.setAttribute(attrKeys[i], model.rootAttrs[attrKeys[i]]);
+    }
+
+    if ($svg._aocDefsSig !== model.defsSig) {
+      const $defs = $svg.querySelector('defs');
+      if ($defs) $defs.innerHTML = model.defsInnerHtml;
+      $svg._aocDefsSig = model.defsSig;
+    }
+
+    const layerKeys = ['mist', 'rank0', 'rank1', 'rank2', 'rank3', 'rank4'];
+    for (let i = 0; i < layerKeys.length; i++) {
+      const key = layerKeys[i];
+      const spec = model.layers[key];
+      const $layer = $svg.querySelector('[data-aoc-layer="' + key + '"]');
+      if (!$layer || !spec) continue;
+
+      if ($layer._aocSig !== spec.signature) {
+        if (key === 'rank0' && typeof spec.dialInnerHtml === 'string') {
+          const $dialNode = $layer.querySelector('.aoc-astrolabe-dial');
+          if ($dialNode) $dialNode.innerHTML = spec.dialInnerHtml;
+          else {
+            const $body = $layer.querySelector('[data-aoc-layer-body="' + key + '"]');
+            if ($body) $body.innerHTML = spec.bodyHtml;
+          }
+        } else {
+          const $body = $layer.querySelector('[data-aoc-layer-body="' + key + '"]');
+          if ($body) $body.innerHTML = spec.bodyHtml;
+        }
+        $layer._aocSig = spec.signature;
+      }
+
+      $layer.setAttribute('opacity', spec.opacity);
+      $layer.setAttribute('data-aoc-dof-diff', String(spec.dofDiff || 0));
+
+      const prevDiff = Number($layer._aocPrevDiff || 0);
+      const nextDiff = Number(spec.dofDiff || 0);
+      if ($layer._aocFilterTimer) {
+        clearTimeout($layer._aocFilterTimer);
+        $layer._aocFilterTimer = null;
+      }
+      if (!prefersReduced && nextDiff > prevDiff && spec.filterUrl) {
+        $layer._aocFilterTimer = setTimeout(() => {
+          $layer._aocFilterTimer = null;
+          if ($layer.isConnected) $layer.setAttribute('filter', spec.filterUrl);
+        }, 140);
+      } else if (spec.filterUrl) {
+        $layer.setAttribute('filter', spec.filterUrl);
+      } else {
+        $layer.removeAttribute('filter');
+      }
+      $layer._aocPrevDiff = nextDiff;
+
+      if (!prefersReduced && nextDepth !== prevDepth && spec.rank !== null) {
+        $layer.classList.remove('is-awakening', 'is-refocusing');
+        if (nextDepth > prevDepth && spec.rank === nextDepth) {
+          void $layer.getBoundingClientRect();
+          $layer.classList.add('is-awakening');
+        } else if (nextDepth < prevDepth && spec.rank === nextDepth) {
+          void $layer.getBoundingClientRect();
+          $layer.classList.add('is-refocusing');
+        }
+      }
+    }
+
+    const $dial = $svg.querySelector('.aoc-astrolabe-dial');
+    if ($dial) $dial.style.transform = 'rotate(' + model.dialRotateDeg + 'deg)';
+    const $bary = $svg.querySelector('.aoc-bary-carrier');
+    if ($bary && model.barycenter) {
+      $bary.style.transform = 'translate(' + model.barycenter.bx + 'px, ' + model.barycenter.by + 'px)';
+    }
+  }
+
   function renderArenaAndTargetBar(reaction, composed) {
     const shell = getDisciplineShell(state.discipline);
     const stageState = resolveStageVisualState(reaction);
     const bb = composed.blackbox;
+    const stageModel = buildDisciplineStageModel(state.discipline, reaction, state.slots, { alchemySolvent: state.alchemySolvent });
 
     $shell.style.setProperty('--aoc-vessel-hue', bb.vesselHex || '#6eb5c0');
     $shell.style.setProperty('--aoc-vessel-glow', hexToRgbaGlow(bb.vesselHex || '#6eb5c0', 0.28));
 
     $arena.classList.toggle('aoc-arena-has-expanded', Boolean(state.expandedSlot));
-    $arena.innerHTML =
-      renderSlotOrb(shell.slots.primary, 'tl') +
-      renderSlotOrb(shell.slots.secondary, 'tr') +
-      '<div class="aoc-stage-center">' +
-        '<div class="aoc-stage-wrap" data-aoc-stage-state="' + stageState + '">' +
-          '<div class="aoc-stage-aura"></div>' +
-          renderDisciplineStageSvg(state.discipline, reaction, state.slots, { alchemySolvent: state.alchemySolvent }) +
+
+    const orbSpecs = [
+      { key: 'primary', html: renderSlotOrb(shell.slots.primary, 'tl') },
+      { key: 'secondary', html: renderSlotOrb(shell.slots.secondary, 'tr') },
+      { key: 'medium', html: renderSlotOrb(shell.slots.medium, 'bl') },
+      { key: 'catalyst', html: renderSlotOrb(shell.slots.catalyst, 'br') }
+    ];
+    const panelHtml = renderExpandedSlotPanel(shell);
+
+    const existingWrap = $arena.querySelector('.aoc-stage-wrap');
+    if (!existingWrap) {
+      $arena.innerHTML =
+        orbSpecs[0].html +
+        orbSpecs[1].html +
+        '<div class="aoc-stage-center">' +
+          '<div class="aoc-stage-wrap" data-aoc-stage-state="' + stageState + '">' +
+            '<div class="aoc-stage-aura"></div>' +
+            renderDisciplineStageSvg(state.discipline, reaction, state.slots, { alchemySolvent: state.alchemySolvent }) +
+          '</div>' +
         '</div>' +
-      '</div>' +
-      renderSlotOrb(shell.slots.medium, 'bl') +
-      renderSlotOrb(shell.slots.catalyst, 'br') +
-      renderExpandedSlotPanel(shell);
+        orbSpecs[2].html +
+        orbSpecs[3].html +
+        panelHtml;
+      const mountedSvg = $arena.querySelector('.aoc-astrolabe-svg');
+      if (mountedSvg) {
+        mountedSvg._aocDefsSig = stageModel.defsSig;
+        ['mist', 'rank0', 'rank1', 'rank2', 'rank3', 'rank4'].forEach((k) => {
+          const $l = mountedSvg.querySelector('[data-aoc-layer="' + k + '"]');
+          if ($l && stageModel.layers[k]) {
+            $l._aocSig = stageModel.layers[k].signature;
+            $l._aocPrevDiff = Number(stageModel.layers[k].dofDiff || 0);
+          }
+        });
+      }
+      $arena._aocOrbCache = {
+        primary: orbSpecs[0].html,
+        secondary: orbSpecs[1].html,
+        medium: orbSpecs[2].html,
+        catalyst: orbSpecs[3].html
+      };
+      $arena._aocPanelCache = panelHtml;
+    } else {
+      // Patch corner orbs in-place without destroying the persistent astrolabe SVG timeline
+      const cache = $arena._aocOrbCache || {};
+      for (let i = 0; i < orbSpecs.length; i++) {
+        const sp = orbSpecs[i];
+        if (cache[sp.key] !== sp.html) {
+          const oldOrb = $arena.querySelector('.aoc-slot-orb[data-aoc-slot="' + sp.key + '"]');
+          if (oldOrb) {
+            const tpl = doc.createElement('div');
+            tpl.innerHTML = sp.html;
+            if (tpl.firstElementChild) oldOrb.replaceWith(tpl.firstElementChild);
+          }
+          cache[sp.key] = sp.html;
+        }
+      }
+      $arena._aocOrbCache = cache;
+
+      // Patch expanded stage overlay without touching central SVG
+      if ($arena._aocPanelCache !== panelHtml) {
+        const oldPanel = $arena.querySelector('.aoc-slot-stage-panel');
+        if (!panelHtml) {
+          if (oldPanel) oldPanel.remove();
+        } else {
+          const tpl = doc.createElement('div');
+          tpl.innerHTML = panelHtml;
+          const nextPanel = tpl.firstElementChild;
+          if (nextPanel) {
+            if (oldPanel) oldPanel.replaceWith(nextPanel);
+            else $arena.appendChild(nextPanel);
+          }
+        }
+        $arena._aocPanelCache = panelHtml;
+      }
+
+      // Keyed in-place patch of the 5-layer living astrolabe SVG
+      patchAstrolabeSvg(existingWrap, stageModel);
+    }
 
     if ($stageCaption) {
       $stageCaption.innerHTML =

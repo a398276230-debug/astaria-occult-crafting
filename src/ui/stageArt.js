@@ -17,6 +17,37 @@ const LUMINARY_ORDER = [
   { id: 'saturn', angle: 308.57 }
 ];
 
+// Progressive Optical Depth-of-Field table:
+// As higher ritual layers awaken (depth 0 -> 4), every lower layer steps back in opacity, subtle depth scale & soft gaussian defocus.
+const DOF_OPACITY_BY_DIFF = [0.98, 0.50, 0.30, 0.19, 0.13];
+const DOF_FILTER_BY_DIFF = ['', 'url(#aoc-dof-1)', 'url(#aoc-dof-2)', 'url(#aoc-dof-3)', 'url(#aoc-dof-4)'];
+
+function resolveLayerOptics(activeDepth, layerRank, dormantOpacity) {
+  if (activeDepth < layerRank) {
+    const idleOp = dormantOpacity != null ? dormantOpacity : 0.12;
+    const filterUrl = idleOp > 0 ? 'url(#aoc-dof-1)' : '';
+    return {
+      opacity: idleOp,
+      filterUrl,
+      filterAttr: filterUrl ? ' filter="' + filterUrl + '"' : '',
+      dofDiff: 1,
+      isFocal: false,
+      isDormant: true
+    };
+  }
+  const diff = Math.max(0, Math.min(4, activeDepth - layerRank));
+  const opacity = DOF_OPACITY_BY_DIFF[diff];
+  const filterUrl = DOF_FILTER_BY_DIFF[diff];
+  return {
+    opacity,
+    filterUrl,
+    filterAttr: filterUrl ? ' filter="' + filterUrl + '"' : '',
+    dofDiff: diff,
+    isFocal: diff === 0,
+    isDormant: false
+  };
+}
+
 function polarToCartesian(cx, cy, r, angleDeg) {
   const rad = ((angleDeg - 90) * Math.PI) / 180;
   return {
@@ -42,12 +73,12 @@ function resolveStageVisualState(reaction) {
 }
 
 function renderMiniLuminaryGlyph(id, x, y, active) {
-  const op = active ? '0.96' : '0.26';
-  const sw = active ? '1.3' : '0.9';
+  const op = active ? '0.94' : '0.26';
+  const sw = active ? '1.3' : '0.85';
   const stroke = active ? 'var(--aoc-vessel-hue)' : 'currentColor';
   let inner = '';
   if (id === 'sun') {
-    inner = '<circle cx="0" cy="0" r="4.2" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/><circle cx="0" cy="0" r="1.2" fill="' + stroke + '" stroke="none"/>';
+    inner = '<circle cx="0" cy="0" r="4.1" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/><circle cx="0" cy="0" r="1.2" fill="' + stroke + '" stroke="none"/>';
   } else if (id === 'moon') {
     inner = '<path d="M1.6-4a4 4 0 1 0 0 8 3.2 3.2 0 0 1 0-8Z" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/>';
   } else if (id === 'mars') {
@@ -62,7 +93,7 @@ function renderMiniLuminaryGlyph(id, x, y, active) {
     inner = '<path d="M-2.5-4.1v7.4M-4-2.1h3M-2.5 0.4c1.9-1.6 4-0.9 4 1.3 0 1.5-0.8 2.5-2.1 3.2" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/>';
   }
   const halo = active
-    ? '<circle cx="0" cy="0" r="8.6" fill="var(--aoc-vessel-hue)" opacity="0.16" stroke="none"/>'
+    ? '<circle class="aoc-glyph-halo" cx="0" cy="0" r="8.2" fill="var(--aoc-vessel-hue)" opacity="0.18" stroke="none"/>'
     : '';
   return '<g class="aoc-astro-glyph' + (active ? ' aoc-glyph-active' : '') + '" transform="translate(' + x + ' ' + y + ')" opacity="' + op + '">' + halo + inner + '</g>';
 }
@@ -79,92 +110,13 @@ function buildDialTicks() {
     parts.push(
       '<line x1="' + p1.x + '" y1="' + p1.y + '" x2="' + p2.x + '" y2="' + p2.y + '"' +
       ' stroke="currentColor" stroke-width="' + (isMajor ? '1.05' : '0.65') + '"' +
-      ' opacity="' + (isMajor ? '0.45' : '0.2') + '"/>'
+      ' opacity="' + (isMajor ? '0.52' : '0.22') + '"/>'
     );
   }
   return parts.join('');
 }
 
 const CACHED_DIAL_TICKS = buildDialTicks();
-
-function build26StarRingLayer(activeStarSet, allPlain) {
-  if (allPlain) {
-    return '<g class="aoc-astro-26stars" opacity="0.18"><circle cx="180" cy="180" r="122" stroke="currentColor" stroke-width="0.7" stroke-dasharray="1.5 6" fill="none"/></g>';
-  }
-  const parts = [
-    '<circle cx="180" cy="180" r="122" stroke="currentColor" stroke-width="0.65" stroke-dasharray="1.5 4.5" opacity="0.28" fill="none"/>'
-  ];
-  for (let i = 0; i < STAR_LEXICON.length; i++) {
-    const st = STAR_LEXICON[i];
-    const angle = Number.isFinite(st.orbitAngle) ? st.orbitAngle : (i * (360 / STAR_LEXICON.length));
-    const pt = polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 122, angle);
-    const active = activeStarSet.has(st.starName);
-    const lumPal = LUMINARY_COLOR_PALETTE[st.luminary];
-    const color = active && lumPal ? lumPal.hex : 'currentColor';
-    if (active) {
-      parts.push(
-        '<g class="aoc-star-point aoc-star-active" data-aoc-star="' + st.starName + '">' +
-          '<circle cx="' + pt.x + '" cy="' + pt.y + '" r="6.5" fill="' + color + '" opacity="0.2" stroke="none"/>' +
-          '<circle cx="' + pt.x + '" cy="' + pt.y + '" r="2.6" fill="' + color + '" stroke="none" opacity="0.96"/>' +
-          '<path d="M' + (pt.x - 5.2).toFixed(1) + ' ' + pt.y + 'H' + (pt.x + 5.2).toFixed(1) +
-            'M' + pt.x + ' ' + (pt.y - 5.2).toFixed(1) + 'V' + (pt.y + 5.2).toFixed(1) +
-            '" stroke="' + color + '" stroke-width="0.65" opacity="0.72"/>' +
-        '</g>'
-      );
-    } else {
-      const r = st.tier === 'primary' ? '1.35' : '0.95';
-      parts.push(
-        '<circle class="aoc-star-point" cx="' + pt.x + '" cy="' + pt.y + '" r="' + r + '" fill="currentColor" opacity="' + (st.tier === 'primary' ? '0.32' : '0.18') + '" stroke="none"/>'
-      );
-    }
-  }
-  return '<g class="aoc-astro-26stars">' + parts.join('') + '</g>';
-}
-
-function buildDisciplineWatermark(disciplineId, alchemySolvent) {
-  // Centered around (180, 180) inside r=48 inner ring
-  let inner = '';
-  if (disciplineId === 'forging') {
-    inner =
-      '<path d="M-38 5Q-30 1-20 1H28V7H16Q10 9 9 16V20Q11 27 20 30L22 36H-22L-20 30Q-11 27-9 20V16Q-10 11-14 9Q-28 9-38 5Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" fill="none"/>' +
-      '<path d="M-8 16H8" stroke="currentColor" stroke-width="0.7" opacity="0.4"/>' +
-      '<g transform="translate(-12 -9) rotate(-6)">' +
-        '<path d="M-6 -9L-2.5 -13H2.5L6 -9V6L7.5 9H-7.5L-6 6Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" fill="none"/>' +
-        '<path d="M-6 -9H6" stroke="currentColor" stroke-width="0.75" opacity="0.5"/>' +
-        '<path d="M6 0H52" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>' +
-        '<path d="M34 0H52" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" opacity="0.9"/>' +
-      '</g>';
-  } else if (disciplineId === 'cooking') {
-    inner =
-      '<path d="M-26 -2h52v11c0 12-10 21-26 21s-26-9-26-21v-11Z" stroke="currentColor" stroke-width="1.2" fill="none"/>' +
-      '<ellipse cx="0" cy="-2" rx="26" ry="5" stroke="currentColor" stroke-width="1.1" fill="none"/>' +
-      '<circle cx="-30.5" cy="5" r="3.6" stroke="currentColor" stroke-width="1" fill="none"/>' +
-      '<circle cx="30.5" cy="5" r="3.6" stroke="currentColor" stroke-width="1" fill="none"/>' +
-      '<path d="M12 -2l15-21" stroke="currentColor" stroke-width="1.1" fill="none"/>' +
-      '<circle cx="28" cy="-24.5" r="1.6" fill="currentColor" stroke="none"/>' +
-      '<path d="M-12 -10c-3-5 3-9 0-15M0 -11c-3-6 3-11 0-17M12 -9c-2.5-5 2.5-8 0-13" stroke="currentColor" stroke-width="0.9" opacity="0.72" fill="none"/>';
-  } else if (disciplineId === 'tailoring') {
-    inner =
-      '<path d="M-33 0c14-14 52-14 66 0-14 14-52 14-66 0Z" stroke="currentColor" stroke-width="1.2" fill="none"/>' +
-      '<path d="M-16 0c7-5 25-5 32 0-7 5-25 5-32 0Z" stroke="currentColor" stroke-width="0.85" opacity="0.72" fill="none"/>' +
-      '<path d="M-8 -3.5v7M0 -4.5v9M8 -3.5v7" stroke="currentColor" stroke-width="0.75" opacity="0.58" fill="none"/>' +
-      '<path d="M-18 23l36-46" stroke="currentColor" stroke-width="1.15" fill="none"/>' +
-      '<ellipse cx="19.5" cy="-25" rx="1.6" ry="3.2" transform="rotate(38 19.5 -25)" stroke="currentColor" stroke-width="0.85" fill="none"/>' +
-      '<path d="M19 -23c11 6 14 20 2 32s-26 14-36 10" stroke="currentColor" stroke-width="0.85" stroke-dasharray="2.5 2.5" opacity="0.62" fill="none"/>';
-  } else {
-    const solventInner = alchemySolvent === 'oil'
-      ? '<polygon points="0,0.5 7,12.5 -7,12.5" stroke="var(--aoc-vessel-hue)" stroke-width="1.05" fill="var(--aoc-vessel-hue)" fill-opacity="0.16"/>' +
-        '<circle cx="0" cy="8.8" r="1.6" fill="var(--aoc-vessel-hue)" stroke="none"/>'
-      : '<polygon points="-7,2 7,2 0,14" stroke="var(--aoc-vessel-hue)" stroke-width="1.05" fill="var(--aoc-vessel-hue)" fill-opacity="0.14"/>' +
-        '<line x1="-4" y1="5.5" x2="4" y2="5.5" stroke="var(--aoc-vessel-hue)" stroke-width="0.85" opacity="0.75"/>';
-    inner =
-      '<path d="M-6 -27h12M-4 -27v12l-13 18a18.5 18.5 0 1 0 34 0l-13-18v-12" stroke="currentColor" stroke-width="1.2" fill="none"/>' +
-      '<path d="M-15.5 6c9-3 22-3 31 0" stroke="currentColor" stroke-width="0.8" opacity="0.45" fill="none"/>' +
-      '<path d="M-11 28h22" stroke="currentColor" stroke-width="0.85" opacity="0.55" fill="none"/>' +
-      solventInner;
-  }
-  return '<g class="aoc-astro-watermark" transform="translate(180 180) scale(1.06)" opacity="0.64">' + inner + '</g>';
-}
 
 function getSlotLeadAngle(items, fallbackDeg) {
   for (let i = 0; i < items.length; i++) {
@@ -181,166 +133,270 @@ function getSlotLeadAngle(items, fallbackDeg) {
   return fallbackDeg;
 }
 
-function buildDirectedChordWebLayer(slots, reaction, flags, visualState, allPlain) {
-  const pItems = normalizeSlotItems(slots && slots.primary);
-  const sItems = normalizeSlotItems(slots && slots.secondary);
-  const mItems = normalizeSlotItems(slots && slots.medium);
-  const cItems = normalizeSlotItems(slots && slots.catalyst);
-  const totalCount = pItems.length + sItems.length + mItems.length + cItems.length;
-
-  if (totalCount === 0 || allPlain) {
-    return '<g class="aoc-astro-chords" opacity="0.18"><circle cx="180" cy="180" r="96" stroke="currentColor" stroke-width="0.75" stroke-dasharray="2 6" fill="none"/></g>';
+// Rank 1 Body: 26-Star Celestial Ring + First-Slot Anchor Ray
+function buildStarFieldBody(activeStarSet, pPt, chordStroke, allPlain) {
+  if (allPlain) {
+    return '<circle class="aoc-star-orbit-ring" cx="180" cy="180" r="122" stroke="currentColor" stroke-width="0.7" stroke-dasharray="1.5 6" fill="none"/>';
   }
-
-  const isClash = visualState === 'clash';
-  const isDry = Boolean(flags && flags.isDryStagnant);
-  const isSublimated = Boolean(flags && flags.isThermalSublimated);
-  const isPolarized = Boolean(reaction && reaction.polarization);
-  const dashAttr = isDry ? ' stroke-dasharray="2.5 5"' : (isClash ? ' stroke-dasharray="8 4 2 4"' : '');
-  const chordStroke = isClash ? 'var(--aoc-bad)' : (isPolarized ? '#e2984a' : 'var(--aoc-vessel-hue)');
-
-  const parts = [];
-  const pPt = pItems.length > 0 ? polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 98, getSlotLeadAngle(pItems, 315)) : null;
-  const sPt = sItems.length > 0 ? polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 98, getSlotLeadAngle(sItems, 45)) : null;
-  const mPt = mItems.length > 0 ? polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 98, getSlotLeadAngle(mItems, 225)) : null;
-  const cPt = cItems.length > 0 ? polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 98, getSlotLeadAngle(cItems, 135)) : null;
-
-  // Directed twin-strand arc from A (Matrix) -> B (Intruder)
-  if (pPt && sPt) {
-    const midX = (pPt.x + sPt.x) / 2;
-    const midY = (pPt.y + sPt.y) / 2;
-    const ctrl1X = Number(((midX + ASTROLABE_CX * 0.45) / 1.45).toFixed(2));
-    const ctrl1Y = Number(((midY + ASTROLABE_CY * 0.45) / 1.45).toFixed(2));
-    const ctrl2X = Number((midX + (ASTROLABE_CX - midX) * 0.58).toFixed(2));
-    const ctrl2Y = Number((midY + (ASTROLABE_CY - midY) * 0.58).toFixed(2));
-    parts.push(
-      '<path d="M' + pPt.x + ' ' + pPt.y + ' Q' + ctrl1X + ' ' + ctrl1Y + ' ' + sPt.x + ' ' + sPt.y +
-        '" stroke="' + chordStroke + '" stroke-width="1.35" opacity="0.86" fill="none"' + dashAttr + '/>' +
-      '<path d="M' + pPt.x + ' ' + pPt.y + ' Q' + ctrl2X + ' ' + ctrl2Y + ' ' + sPt.x + ' ' + sPt.y +
-        '" stroke="' + chordStroke + '" stroke-width="0.75" opacity="0.45" fill="none"' + dashAttr + '/>'
-    );
-  } else if (pPt) {
-    parts.push('<line x1="180" y1="180" x2="' + pPt.x + '" y2="' + pPt.y + '" stroke="' + chordStroke + '" stroke-width="1.15" opacity="0.75"/>');
-  } else if (sPt) {
-    parts.push('<line x1="180" y1="180" x2="' + sPt.x + '" y2="' + sPt.y + '" stroke="' + chordStroke + '" stroke-width="1.05" opacity="0.65"/>');
+  const parts = [
+    '<circle class="aoc-star-orbit-ring" cx="180" cy="180" r="122" stroke="currentColor" stroke-width="0.65" stroke-dasharray="1.5 4.5" opacity="0.34" fill="none"/>'
+  ];
+  for (let i = 0; i < STAR_LEXICON.length; i++) {
+    const st = STAR_LEXICON[i];
+    const angle = Number.isFinite(st.orbitAngle) ? st.orbitAngle : (i * (360 / STAR_LEXICON.length));
+    const pt = polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 122, angle);
+    const active = activeStarSet.has(st.starName);
+    const lumPal = LUMINARY_COLOR_PALETTE[st.luminary];
+    const color = active && lumPal ? lumPal.hex : 'currentColor';
+    if (active) {
+      const delay = ((i % 7) * 0.41).toFixed(2);
+      parts.push(
+        '<g class="aoc-star-point aoc-star-active" data-aoc-star="' + st.starName + '" style="--aoc-star-delay:' + delay + 's;">' +
+          '<circle cx="' + pt.x + '" cy="' + pt.y + '" r="7.2" fill="' + color + '" opacity="0.24" stroke="none"/>' +
+          '<circle cx="' + pt.x + '" cy="' + pt.y + '" r="2.6" fill="' + color + '" stroke="none" opacity="0.98"/>' +
+          '<path d="M' + (pt.x - 5.8).toFixed(1) + ' ' + pt.y + 'H' + (pt.x + 5.8).toFixed(1) +
+            'M' + pt.x + ' ' + (pt.y - 5.8).toFixed(1) + 'V' + (pt.y + 5.8).toFixed(1) +
+            '" stroke="' + color + '" stroke-width="0.7" opacity="0.78"/>' +
+        '</g>'
+      );
+    } else {
+      const r = st.tier === 'primary' ? '1.35' : '0.9';
+      parts.push(
+        '<circle class="aoc-star-point" cx="' + pt.x + '" cy="' + pt.y + '" r="' + r + '" fill="currentColor" opacity="' + (st.tier === 'primary' ? '0.32' : '0.16') + '" stroke="none"/>'
+      );
+    }
   }
-
-  // Slot C forms a harmonic buffer ring connecting toward center
-  if (mPt) {
-    parts.push(
-      '<line x1="180" y1="180" x2="' + mPt.x + '" y2="' + mPt.y + '" stroke="' + chordStroke + '" stroke-width="0.95" opacity="0.62" stroke-dasharray="3 3"/>' +
-      '<circle cx="180" cy="180" r="76" stroke="' + chordStroke + '" stroke-width="0.85" opacity="0.48" fill="none"/>'
-    );
-  }
-
-  // Slot D projects an astral catalyst seal & internal diamond chord
-  if (cPt) {
-    parts.push(
-      '<line x1="180" y1="180" x2="' + cPt.x + '" y2="' + cPt.y + '" stroke="' + chordStroke + '" stroke-width="0.95" opacity="0.74"/>' +
-      '<polygon points="180,104 256,180 180,256 104,180" stroke="' + chordStroke + '" stroke-width="0.7" opacity="0.28" fill="none"' + dashAttr + '/>'
-    );
-  }
-
-  // A (Matrix: double solid ring anchor), B (Intruder: diamond star arrow), C/D nodes
   if (pPt) {
     parts.push(
-      '<circle cx="' + pPt.x + '" cy="' + pPt.y + '" r="7.5" stroke="' + chordStroke + '" stroke-width="1.1" opacity="0.68" fill="none"/>' +
-      '<circle cx="' + pPt.x + '" cy="' + pPt.y + '" r="3.6" fill="' + chordStroke + '" stroke="none" opacity="0.96"/>'
+      '<line class="aoc-anchor-ray aoc-draw-on-awaken" pathLength="100" x1="180" y1="180" x2="' + pPt.x + '" y2="' + pPt.y + '" stroke="' + chordStroke + '" stroke-width="1.15" opacity="0.78" stroke-dasharray="3 3"/>' +
+      '<circle cx="' + pPt.x + '" cy="' + pPt.y + '" r="6.8" stroke="' + chordStroke + '" stroke-width="1.0" opacity="0.65" fill="none"/>' +
+      '<circle cx="' + pPt.x + '" cy="' + pPt.y + '" r="3.2" fill="' + chordStroke + '" stroke="none" opacity="0.96"/>'
     );
   }
-  if (sPt) {
-    parts.push(
-      '<polygon points="' + sPt.x + ',' + (sPt.y - 5.6).toFixed(1) + ' ' + (sPt.x + 5.6).toFixed(1) + ',' + sPt.y + ' ' +
-        sPt.x + ',' + (sPt.y + 5.6).toFixed(1) + ' ' + (sPt.x - 5.6).toFixed(1) + ',' + sPt.y +
-        '" stroke="' + chordStroke + '" stroke-width="1.15" fill="' + chordStroke + '" fill-opacity="0.26"/>'
-    );
-  }
-  if (mPt) {
-    parts.push(
-      '<circle cx="' + mPt.x + '" cy="' + mPt.y + '" r="4.5" stroke="' + chordStroke + '" stroke-width="1.1" fill="none" opacity="0.82"/>'
-    );
-  }
-  if (cPt) {
-    parts.push(
-      '<circle cx="' + cPt.x + '" cy="' + cPt.y + '" r="3.2" fill="' + chordStroke + '" stroke="none" opacity="0.9"/>' +
-      '<circle cx="' + cPt.x + '" cy="' + cPt.y + '" r="6.8" stroke="' + chordStroke + '" stroke-width="0.75" stroke-dasharray="2 2" opacity="0.55" fill="none"/>'
-    );
-  }
-
-  // Thermal Sublimation twin counter-rings
-  if (isSublimated) {
-    parts.push(
-      '<circle class="aoc-astro-subl-ring-a" cx="180" cy="180" r="88" stroke="#d4a56a" stroke-width="1.05" stroke-dasharray="32 18" opacity="0.72" fill="none"/>' +
-      '<circle class="aoc-astro-subl-ring-b" cx="180" cy="180" r="82" stroke="#9fb4c7" stroke-width="1.05" stroke-dasharray="24 20" opacity="0.66" fill="none"/>'
-    );
-  }
-
-  // Polarization crown pulse ring
-  if (isPolarized) {
-    parts.push(
-      '<circle class="aoc-astro-polar-ring" cx="180" cy="180" r="106" stroke="#e2984a" stroke-width="1.2" stroke-dasharray="14 8" opacity="0.75" fill="none"/>'
-    );
-  }
-
-  const offsetTransform = isClash ? ' transform="translate(2.5 -1.8)"' : '';
-  return '<g class="aoc-astro-chords"' + offsetTransform + '>' + parts.join('') + '</g>';
+  return parts.join('');
 }
 
-function buildBarycenterLayer(reaction, visualState, allPlain) {
+// Rank 2 Body: Directed A -> B Transmutation Chords + TriPrima Base Triangle + Soft Silk Tethers
+// Kinetic Core (.aoc-kin-chords) is isolated from the Optical Shell so CSS shear tremor never overwrites SVG positioning.
+function buildChordMatrixBody(pts, flags, visualState, chordStroke, allPlain, hasSlots) {
+  const isClash = visualState === 'clash';
+  const isDry = Boolean(flags && flags.isDryStagnant);
+  const mainDashAttr = isDry ? ' stroke-dasharray="2.5 5"' : (isClash ? ' stroke-dasharray="14 5 3 6"' : '');
+  const subDashAttr = isDry ? ' stroke-dasharray="2.5 5"' : (isClash ? ' stroke-dasharray="6 9 2 7"' : '');
+
+  const tethers =
+    '<g class="aoc-svg-tethers">' +
+      '<line class="aoc-tether' + (hasSlots.p ? ' aoc-tether-active' : '') + '" data-aoc-tether="primary" style="animation-delay:0s;" x1="76" y1="76" x2="18" y2="18" stroke="url(#aoc-tether-tl)" stroke-width="0.95"/>' +
+      '<line class="aoc-tether' + (hasSlots.s ? ' aoc-tether-active' : '') + '" data-aoc-tether="secondary" style="animation-delay:0.6s;" x1="284" y1="76" x2="342" y2="18" stroke="url(#aoc-tether-tr)" stroke-width="0.95"/>' +
+      '<line class="aoc-tether' + (hasSlots.m ? ' aoc-tether-active' : '') + '" data-aoc-tether="medium" style="animation-delay:1.2s;" x1="76" y1="284" x2="18" y2="342" stroke="url(#aoc-tether-bl)" stroke-width="0.95"/>' +
+      '<line class="aoc-tether' + (hasSlots.c ? ' aoc-tether-active' : '') + '" data-aoc-tether="catalyst" style="animation-delay:1.8s;" x1="284" y1="284" x2="342" y2="342" stroke="url(#aoc-tether-br)" stroke-width="0.95"/>' +
+    '</g>';
+
   if (allPlain) {
     return (
-      '<g class="aoc-astro-barycenter">' +
-        '<circle cx="180" cy="180" r="56" stroke="currentColor" stroke-width="0.8" opacity="0.24" fill="none"/>' +
-        '<circle cx="180" cy="180" r="30" stroke="currentColor" stroke-width="0.7" opacity="0.2" fill="none"/>' +
+      tethers +
+      '<g class="aoc-kin-chords">' +
+        '<circle cx="180" cy="180" r="96" stroke="currentColor" stroke-width="0.75" stroke-dasharray="2 6" fill="none"/>' +
       '</g>'
     );
   }
 
-  const tp = reaction && reaction.triPrima ? reaction.triPrima : null;
-  const hasPrima = Boolean(tp && tp.total > 0);
-  const ratios = tp && tp.ratios ? tp.ratios : null;
-  const rawS = hasPrima && ratios && Number.isFinite(ratios.sulfur) ? ratios.sulfur : 0.333;
-  const rawM = hasPrima && ratios && Number.isFinite(ratios.mercury) ? ratios.mercury : 0.334;
-  const rawL = hasPrima && ratios && Number.isFinite(ratios.salt) ? ratios.salt : 0.333;
-  const ratioSum = (rawS + rawM + rawL) || 1;
-  const sPct = rawS / ratioSum;
-  const mPct = rawM / ratioSum;
-  const lPct = rawL / ratioSum;
-
-  const vS = { x: 180, y: 122 };
-  const vM = { x: 129.77, y: 209 };
-  const vL = { x: 230.23, y: 209 };
-
-  const bx = Number((vS.x * sPct + vM.x * mPct + vL.x * lPct).toFixed(2));
-  const by = Number((vS.y * sPct + vM.y * mPct + vL.y * lPct).toFixed(2));
-
-  const isInverted = visualState === 'inverted';
-  const isGolden = Boolean(hasPrima && tp.inGoldenMercuryBand);
-  const invertTransform = isInverted ? ' transform="translate(0 360) scale(1 -1)"' : '';
-
-  const coreNode = isInverted
-    ? (
-      '<circle class="aoc-bary-dot" cx="' + bx + '" cy="' + by + '" r="7" fill="#0d0c14" stroke="#b8c4d4" stroke-width="1.5"/>' +
-      '<circle cx="' + bx + '" cy="' + by + '" r="12" fill="none" stroke="#9fb4c7" stroke-width="0.75" opacity="0.48"/>'
-    )
-    : (
-      '<circle cx="' + bx + '" cy="' + by + '" r="' + (isGolden ? '13.5' : '9.5') + '" fill="var(--aoc-vessel-hue)" opacity="' + (hasPrima ? '0.2' : '0.08') + '" stroke="none"/>' +
-      '<circle class="aoc-bary-dot" cx="' + bx + '" cy="' + by + '" r="' + (hasPrima ? '4' : '2.4') + '" fill="var(--aoc-vessel-hue)" opacity="' + (hasPrima ? '0.96' : '0.45') + '" stroke="none"/>'
-    );
-
-  return (
-    '<g class="aoc-astro-barycenter"' + invertTransform + '>' +
-      '<polygon points="' + vS.x + ',' + vS.y + ' ' + vM.x + ',' + vM.y + ' ' + vL.x + ',' + vL.y + '" stroke="currentColor" stroke-width="0.85" opacity="' + (hasPrima ? '0.34' : '0.16') + '" fill="none"/>' +
-      '<circle cx="' + vS.x + '" cy="' + vS.y + '" r="1.9" fill="currentColor" opacity="0.45" stroke="none"/>' +
-      '<circle cx="' + vM.x + '" cy="' + vM.y + '" r="1.9" fill="currentColor" opacity="0.45" stroke="none"/>' +
-      '<circle cx="' + vL.x + '" cy="' + vL.y + '" r="1.9" fill="currentColor" opacity="0.45" stroke="none"/>' +
-      '<circle cx="180" cy="180" r="20" stroke="' + (isGolden ? '#d4a56a' : 'currentColor') + '" stroke-width="' + (isGolden ? '1.25' : '0.75') + '" stroke-dasharray="' + (isGolden ? 'none' : '2 4') + '" opacity="' + (isGolden ? '0.82' : '0.26') + '" fill="none"/>' +
-      coreNode +
-    '</g>'
+  const innerParts = [];
+  const vS = { x: 180, y: 118 };
+  const vM = { x: 126.3, y: 211 };
+  const vL = { x: 233.7, y: 211 };
+  innerParts.push(
+    '<polygon points="' + vS.x + ',' + vS.y + ' ' + vM.x + ',' + vM.y + ' ' + vL.x + ',' + vL.y + '" stroke="currentColor" stroke-width="0.85" opacity="0.38" fill="none"/>' +
+    '<circle cx="' + vS.x + '" cy="' + vS.y + '" r="1.8" fill="currentColor" opacity="0.48" stroke="none"/>' +
+    '<circle cx="' + vM.x + '" cy="' + vM.y + '" r="1.8" fill="currentColor" opacity="0.48" stroke="none"/>' +
+    '<circle cx="' + vL.x + '" cy="' + vL.y + '" r="1.8" fill="currentColor" opacity="0.48" stroke="none"/>'
   );
+
+  if (pts.p && pts.s) {
+    const midX = (pts.p.x + pts.s.x) / 2;
+    const midY = (pts.p.y + pts.s.y) / 2;
+    const ctrl1X = Number(((midX + ASTROLABE_CX * 0.45) / 1.45).toFixed(2));
+    const ctrl1Y = Number(((midY + ASTROLABE_CY * 0.45) / 1.45).toFixed(2));
+    const ctrl2X = Number((midX + (ASTROLABE_CX - midX) * 0.58).toFixed(2));
+    const ctrl2Y = Number((midY + (ASTROLABE_CY - midY) * 0.58).toFixed(2));
+    innerParts.push(
+      '<path class="aoc-chord-strand-main aoc-draw-on-awaken" pathLength="100" d="M' + pts.p.x + ' ' + pts.p.y + ' Q' + ctrl1X + ' ' + ctrl1Y + ' ' + pts.s.x + ' ' + pts.s.y +
+        '" stroke="' + chordStroke + '" stroke-width="1.45" opacity="0.94" fill="none"' + mainDashAttr + '/>' +
+      '<path class="aoc-chord-strand-sub" pathLength="100" d="M' + pts.p.x + ' ' + pts.p.y + ' Q' + ctrl2X + ' ' + ctrl2Y + ' ' + pts.s.x + ' ' + pts.s.y +
+        '" stroke="' + chordStroke + '" stroke-width="0.85" opacity="0.48" fill="none"' + subDashAttr + '/>' +
+      '<circle cx="' + pts.p.x + '" cy="' + pts.p.y + '" r="8" stroke="' + chordStroke + '" stroke-width="1.15" opacity="0.72" fill="none"/>' +
+      '<circle cx="' + pts.p.x + '" cy="' + pts.p.y + '" r="3.6" fill="' + chordStroke + '" stroke="none" opacity="0.98"/>' +
+      '<polygon points="' + pts.s.x + ',' + (pts.s.y - 6).toFixed(1) + ' ' + (pts.s.x + 6).toFixed(1) + ',' + pts.s.y + ' ' +
+        pts.s.x + ',' + (pts.s.y + 6).toFixed(1) + ' ' + (pts.s.x - 6).toFixed(1) + ',' + pts.s.y +
+        '" stroke="' + chordStroke + '" stroke-width="1.2" fill="' + chordStroke + '" fill-opacity="0.28"/>'
+    );
+  } else if (pts.s) {
+    innerParts.push(
+      '<line class="aoc-chord-strand-main aoc-draw-on-awaken" pathLength="100" x1="180" y1="180" x2="' + pts.s.x + '" y2="' + pts.s.y + '" stroke="' + chordStroke + '" stroke-width="1.15" opacity="0.72"/>'
+    );
+  }
+
+  return tethers + '<g class="aoc-kin-chords">' + innerParts.join('') + '</g>';
 }
 
-function renderDisciplineStageSvg(disciplineId, reaction, slots, options) {
+// Rank 3 Body: Harmonic Mercury Closure Rings + Sublimation/Polarization Seal + Smooth Barycenter Carrier
+function buildHarmonicClosureBody(pts, reaction, flags, visualState, chordStroke, allPlain, activeDepth, barycenter) {
+  if (allPlain) {
+    return '<circle cx="180" cy="180" r="64" stroke="currentColor" stroke-width="0.85" opacity="0.38" fill="none"/>';
+  }
+
+  const tp = reaction && reaction.triPrima ? reaction.triPrima : null;
+  const hasPrima = Boolean(tp && tp.total > 0);
+  const isInverted = visualState === 'inverted';
+  const isGolden = Boolean(hasPrima && tp.inGoldenMercuryBand);
+  const isSublimated = Boolean(flags && flags.isThermalSublimated);
+  const isPolarized = Boolean(reaction && reaction.polarization);
+  const goldTone = 'var(--aoc-harmonic-gold, #d8ad6a)';
+  const eclipseCore = 'var(--aoc-eclipse-core, #0d0c14)';
+  const eclipseCorona = 'var(--aoc-eclipse-corona, #b8c4d4)';
+
+  const parts = [];
+
+  if (pts.m || activeDepth >= 3) {
+    parts.push(
+      '<circle cx="180" cy="180" r="78" stroke="' + chordStroke + '" stroke-width="1.15" opacity="0.72" fill="none"/>' +
+      '<circle class="aoc-bary-buffer-dashed" cx="180" cy="180" r="70" stroke="' + chordStroke + '" stroke-width="0.65" stroke-dasharray="6 4" opacity="0.45" fill="none"/>'
+    );
+    if (pts.m) {
+      parts.push(
+        '<line class="aoc-draw-on-awaken" pathLength="100" x1="180" y1="180" x2="' + pts.m.x + '" y2="' + pts.m.y + '" stroke="' + chordStroke + '" stroke-width="1.05" opacity="0.68" stroke-dasharray="3 3"/>' +
+        '<circle cx="' + pts.m.x + '" cy="' + pts.m.y + '" r="4.8" stroke="' + chordStroke + '" stroke-width="1.2" fill="none" opacity="0.88"/>'
+      );
+    }
+  }
+
+  if (isSublimated) {
+    parts.push(
+      '<circle class="aoc-astro-subl-ring-a" cx="180" cy="180" r="88" stroke="' + goldTone + '" stroke-width="1.15" stroke-dasharray="32 16" opacity="0.82" fill="none"/>' +
+      '<circle class="aoc-astro-subl-ring-b" cx="180" cy="180" r="82" stroke="' + eclipseCorona + '" stroke-width="1.1" stroke-dasharray="22 18" opacity="0.74" fill="none"/>'
+    );
+  }
+
+  if (isPolarized) {
+    parts.push(
+      '<circle class="aoc-astro-polar-ring" cx="180" cy="180" r="102" stroke="#e2984a" stroke-width="1.25" stroke-dasharray="14 8" opacity="0.82" fill="none"/>'
+    );
+  }
+
+  // Golden center sanctuary ring + Twin Harmonic Resonance Ripples (revealed in harmonic state)
+  parts.push(
+    '<circle cx="180" cy="180" r="22" stroke="' + (isGolden ? goldTone : 'currentColor') + '" stroke-width="' + (isGolden ? '1.3' : '0.75') + '" stroke-dasharray="' + (isGolden ? 'none' : '2 4') + '" opacity="' + (isGolden ? '0.88' : '0.3') + '" fill="none"/>' +
+    '<circle class="aoc-harmonic-ripple aoc-ripple-1" cx="180" cy="180" r="22" stroke="' + goldTone + '" stroke-width="0.9" fill="none"/>' +
+    '<circle class="aoc-harmonic-ripple aoc-ripple-2" cx="180" cy="180" r="22" stroke="var(--aoc-vessel-hue)" stroke-width="0.75" fill="none"/>'
+  );
+
+  // Smooth gliding barycenter carrier (origin-centered so CSS transition slides cleanly between ratios)
+  const carrierInner = isInverted
+    ? '<circle class="aoc-bary-dot" cx="0" cy="0" r="7" fill="' + eclipseCore + '" stroke="' + eclipseCorona + '" stroke-width="1.5"/>' +
+      '<circle class="aoc-eclipse-corona" cx="0" cy="0" r="12" fill="none" stroke="' + eclipseCorona + '" stroke-width="0.8" opacity="0.56"/>'
+    : '<circle class="aoc-bary-halo" cx="0" cy="0" r="' + (isGolden ? '14' : '9.5') + '" fill="var(--aoc-vessel-hue)" opacity="' + (hasPrima ? '0.24' : '0.08') + '" stroke="none"/>' +
+      '<circle class="aoc-bary-dot" cx="0" cy="0" r="' + (hasPrima ? '4.1' : '2.4') + '" fill="var(--aoc-vessel-hue)" opacity="' + (hasPrima ? '0.98' : '0.45') + '" stroke="none"/>';
+
+  parts.push(
+    '<g class="aoc-bary-carrier" style="transform:translate(' + barycenter.bx + 'px, ' + barycenter.by + 'px);">' +
+      carrierInner +
+    '</g>'
+  );
+
+  const mirrorAttr = isInverted ? ' transform="translate(0 360) scale(1 -1)"' : '';
+  return '<g class="aoc-bary-mirror"' + mirrorAttr + '>' + parts.join('') + '</g>';
+}
+
+// Rank 4 Body: Apex Catalyst Octagram Crown + Razor-Sharp Discipline Soul (blur:0, integer scale:1)
+function buildFocalHeroBody(disciplineId, alchemySolvent, pts, chordStroke, visualState, allPlain, activeDepth) {
+  const parts = [];
+  const goldTone = 'var(--aoc-harmonic-gold, #d8ad6a)';
+
+  if (!allPlain && (pts.c || activeDepth >= 4)) {
+    const isApexFocal = activeDepth >= 4;
+    const apexOp = isApexFocal ? 0.96 : 0.62;
+    const glowAttr = isApexFocal ? ' filter="url(#aoc-focal-glow)"' : '';
+    const isClash = visualState === 'clash';
+    const crownStroke = isClash ? 'var(--aoc-bad, var(--aoc-danger))' : (isApexFocal ? goldTone : chordStroke);
+    parts.push(
+      '<g class="aoc-astro-apex-crown" opacity="' + apexOp.toFixed(2) + '"' + glowAttr + '>' +
+        '<g class="aoc-apex-octagram-outer">' +
+          '<polygon points="180,108 252,180 180,252 108,180" stroke="' + crownStroke + '" stroke-width="1.15" opacity="0.88" fill="none"/>' +
+          '<circle cx="180" cy="108" r="2.6" fill="' + crownStroke + '" stroke="none"/>' +
+          '<circle cx="252" cy="180" r="2.6" fill="' + crownStroke + '" stroke="none"/>' +
+          '<circle cx="180" cy="252" r="2.6" fill="' + crownStroke + '" stroke="none"/>' +
+          '<circle cx="108" cy="180" r="2.6" fill="' + crownStroke + '" stroke="none"/>' +
+        '</g>' +
+        '<g class="aoc-apex-octagram-inner">' +
+          '<polygon points="129.1,129.1 230.9,129.1 230.9,230.9 129.1,230.9" stroke="' + chordStroke + '" stroke-width="0.7" opacity="0.46" fill="none"/>' +
+        '</g>' +
+        (pts.c
+          ? '<line class="aoc-draw-on-awaken" pathLength="100" x1="180" y1="180" x2="' + pts.c.x + '" y2="' + pts.c.y + '" stroke="' + crownStroke + '" stroke-width="1.15" opacity="0.84"/>' +
+            '<circle cx="' + pts.c.x + '" cy="' + pts.c.y + '" r="3.4" fill="' + crownStroke + '" stroke="none"/>' +
+            '<circle cx="' + pts.c.x + '" cy="' + pts.c.y + '" r="7.4" stroke="' + crownStroke + '" stroke-width="0.85" stroke-dasharray="2.5 2.5" opacity="0.72" fill="none"/>'
+          : '') +
+      '</g>'
+    );
+  }
+
+  const soulOpacityByDepth = [0.48, 0.64, 0.78, 0.88, 0.98];
+  const soulOpacity = soulOpacityByDepth[Math.max(0, Math.min(4, activeDepth))];
+  const soulGlow = activeDepth >= 2 ? ' filter="url(#aoc-focal-glow)"' : '';
+
+  let inner = '';
+  if (disciplineId === 'forging') {
+    inner =
+      '<path d="M-38 5Q-30 1-20 1H28V7H16Q10 9 9 16V20Q11 27 20 30L22 36H-22L-20 30Q-11 27-9 20V16Q-10 11-14 9Q-28 9-38 5Z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" fill="none"/>' +
+      '<path d="M-8 16H8" stroke="currentColor" stroke-width="0.7" opacity="0.45"/>' +
+      '<g transform="translate(-12 -9) rotate(-6)">' +
+        '<path d="M-6 -9L-2.5 -13H2.5L6 -9V6L7.5 9H-7.5L-6 6Z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" fill="none"/>' +
+        '<path d="M-6 -9H6" stroke="currentColor" stroke-width="0.75" opacity="0.5"/>' +
+        '<path d="M6 0H52" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>' +
+        '<path d="M34 0H52" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" opacity="0.9"/>' +
+      '</g>';
+  } else if (disciplineId === 'cooking') {
+    inner =
+      '<path d="M-26 -2h52v11c0 12-10 21-26 21s-26-9-26-21v-11Z" stroke="currentColor" stroke-width="1.25" fill="none"/>' +
+      '<ellipse cx="0" cy="-2" rx="26" ry="5" stroke="currentColor" stroke-width="1.15" fill="none"/>' +
+      '<circle cx="-30.5" cy="5" r="3.6" stroke="currentColor" stroke-width="1" fill="none"/>' +
+      '<circle cx="30.5" cy="5" r="3.6" stroke="currentColor" stroke-width="1" fill="none"/>' +
+      '<path d="M12 -2l15-21" stroke="currentColor" stroke-width="1.15" fill="none"/>' +
+      '<circle cx="28" cy="-24.5" r="1.6" fill="currentColor" stroke="none"/>' +
+      '<path d="M-12 -10c-3-5 3-9 0-15M0 -11c-3-6 3-11 0-17M12 -9c-2.5-5 2.5-8 0-13" stroke="currentColor" stroke-width="0.95" opacity="0.78" fill="none"/>';
+  } else if (disciplineId === 'tailoring') {
+    inner =
+      '<path d="M-33 0c14-14 52-14 66 0-14 14-52 14-66 0Z" stroke="currentColor" stroke-width="1.25" fill="none"/>' +
+      '<path d="M-16 0c7-5 25-5 32 0-7 5-25 5-32 0Z" stroke="currentColor" stroke-width="0.9" opacity="0.75" fill="none"/>' +
+      '<path d="M-8 -3.5v7M0 -4.5v9M8 -3.5v7" stroke="currentColor" stroke-width="0.75" opacity="0.6" fill="none"/>' +
+      '<path d="M-18 23l36-46" stroke="currentColor" stroke-width="1.2" fill="none"/>' +
+      '<ellipse cx="19.5" cy="-25" rx="1.6" ry="3.2" transform="rotate(38 19.5 -25)" stroke="currentColor" stroke-width="0.9" fill="none"/>' +
+      '<path d="M19 -23c11 6 14 20 2 32s-26 14-36 10" stroke="currentColor" stroke-width="0.9" stroke-dasharray="2.5 2.5" opacity="0.68" fill="none"/>';
+  } else {
+    const solventInner = alchemySolvent === 'oil'
+      ? '<polygon points="0,0.5 7,12.5 -7,12.5" stroke="var(--aoc-vessel-hue)" stroke-width="1.1" fill="var(--aoc-vessel-hue)" fill-opacity="0.22"/>' +
+        '<circle cx="0" cy="8.8" r="1.6" fill="var(--aoc-vessel-hue)" stroke="none"/>'
+      : '<polygon points="-7,2 7,2 0,14" stroke="var(--aoc-vessel-hue)" stroke-width="1.1" fill="var(--aoc-vessel-hue)" fill-opacity="0.18"/>' +
+        '<line x1="-4" y1="5.5" x2="4" y2="5.5" stroke="var(--aoc-vessel-hue)" stroke-width="0.9" opacity="0.82"/>';
+    inner =
+      '<path d="M-6 -27h12M-4 -27v12l-13 18a18.5 18.5 0 1 0 34 0l-13-18v-12" stroke="currentColor" stroke-width="1.25" fill="none"/>' +
+      '<path d="M-15.5 6c9-3 22-3 31 0" stroke="currentColor" stroke-width="0.85" opacity="0.52" fill="none"/>' +
+      '<path d="M-11 28h22" stroke="currentColor" stroke-width="0.9" opacity="0.62" fill="none"/>' +
+      solventInner;
+  }
+
+  // Strictly integer positioning (no fractional scale(1.04)) + isolated inner kinetic poise group
+  parts.push(
+    '<g class="aoc-astro-watermark" transform="translate(180 180)" opacity="' + soulOpacity.toFixed(2) + '"' + soulGlow + '>' +
+      '<g class="aoc-astro-watermark-kin">' +
+        inner +
+      '</g>' +
+    '</g>'
+  );
+
+  return parts.join('');
+}
+
+function buildDisciplineStageModel(disciplineId, reaction, slots, options) {
   const disc = disciplineId || 'alchemy';
   const visualState = resolveStageVisualState(reaction);
   const entries = (reaction && Array.isArray(reaction.entries)) ? reaction.entries : [];
@@ -348,10 +404,17 @@ function renderDisciplineStageSvg(disciplineId, reaction, slots, options) {
   const alchemySolvent = (options && options.alchemySolvent === 'oil') ? 'oil' : 'water';
   const allPlain = entries.length > 0 && entries.every((e) => e.item && e.item.profile && e.item.profile.domain === 'plain');
 
-  const hasP = normalizeSlotItems(slots && slots.primary).length > 0;
-  const hasS = normalizeSlotItems(slots && slots.secondary).length > 0;
-  const hasM = normalizeSlotItems(slots && slots.medium).length > 0;
-  const hasC = normalizeSlotItems(slots && slots.catalyst).length > 0;
+  const pItems = normalizeSlotItems(slots && slots.primary);
+  const sItems = normalizeSlotItems(slots && slots.secondary);
+  const mItems = normalizeSlotItems(slots && slots.medium);
+  const cItems = normalizeSlotItems(slots && slots.catalyst);
+  const hasSlots = {
+    p: pItems.length > 0,
+    s: sItems.length > 0,
+    m: mItems.length > 0,
+    c: cItems.length > 0
+  };
+  const activeDepth = (hasSlots.p ? 1 : 0) + (hasSlots.s ? 1 : 0) + (hasSlots.m ? 1 : 0) + (hasSlots.c ? 1 : 0);
 
   const domLums = (reaction && Array.isArray(reaction.dominantLuminaries)) ? reaction.dominantLuminaries : [];
   const activeLumSet = new Set();
@@ -380,41 +443,89 @@ function renderDisciplineStageSvg(disciplineId, reaction, slots, options) {
     secondaryHue = '#6d6962';
   }
 
+  const isClash = visualState === 'clash';
+  const isPolarized = Boolean(reaction && reaction.polarization);
+  const chordStroke = isClash ? 'var(--aoc-bad, var(--aoc-danger))' : (isPolarized ? '#e2984a' : 'var(--aoc-vessel-hue)');
+
   const primaryLumObj = domLums[0] ? LUMINARY_ORDER.find((l) => l.id === domLums[0].id) : null;
   const dialRotateDeg = (!allPlain && primaryLumObj) ? Number((-primaryLumObj.angle).toFixed(2)) : 0;
 
-  const mistA = visualState === 'clash' ? { cx: 126, cy: 132, r: 92 } : { cx: 155, cy: 155, r: 102 };
-  const mistB = visualState === 'clash' ? { cx: 234, cy: 228, r: 92 } : { cx: 205, cy: 205, r: 98 };
-  const mistOpacity = entries.length === 0 ? '0.12' : (allPlain ? '0.14' : '0.28');
+  const mistA = isClash ? { cx: 126, cy: 132, r: 96 } : { cx: 155, cy: 155, r: 108 };
+  const mistB = isClash ? { cx: 234, cy: 228, r: 96 } : { cx: 205, cy: 205, r: 102 };
+  const mistOpacity = entries.length === 0 ? '0.12' : (allPlain ? '0.14' : (activeDepth >= 3 ? '0.32' : '0.24'));
 
-  const tethers =
-    '<g class="aoc-svg-tethers">' +
-      '<line class="aoc-tether' + (hasP ? ' aoc-tether-active' : '') + '" data-aoc-tether="primary" x1="72" y1="72" x2="10" y2="10"/>' +
-      '<line class="aoc-tether' + (hasS ? ' aoc-tether-active' : '') + '" data-aoc-tether="secondary" x1="288" y1="72" x2="350" y2="10"/>' +
-      '<line class="aoc-tether' + (hasM ? ' aoc-tether-active' : '') + '" data-aoc-tether="medium" x1="72" y1="288" x2="10" y2="350"/>' +
-      '<line class="aoc-tether' + (hasC ? ' aoc-tether-active' : '') + '" data-aoc-tether="catalyst" x1="288" y1="288" x2="350" y2="350"/>' +
-    '</g>';
+  const pts = {
+    p: hasSlots.p ? polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 98, getSlotLeadAngle(pItems, 315)) : null,
+    s: hasSlots.s ? polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 98, getSlotLeadAngle(sItems, 45)) : null,
+    m: hasSlots.m ? polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 98, getSlotLeadAngle(mItems, 225)) : null,
+    c: hasSlots.c ? polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 98, getSlotLeadAngle(cItems, 135)) : null
+  };
 
-  const defs =
-    '<defs>' +
-      '<clipPath id="aoc-astrolabe-clip"><circle cx="180" cy="180" r="146"/></clipPath>' +
-      '<radialGradient id="aoc-veil-grad-a" cx="50%" cy="50%" r="50%">' +
-        '<stop offset="0%" stop-color="' + primaryHue + '" stop-opacity="0.9"/>' +
-        '<stop offset="65%" stop-color="' + primaryHue + '" stop-opacity="0.22"/>' +
-        '<stop offset="100%" stop-color="' + primaryHue + '" stop-opacity="0"/>' +
-      '</radialGradient>' +
-      '<radialGradient id="aoc-veil-grad-b" cx="50%" cy="50%" r="50%">' +
-        '<stop offset="0%" stop-color="' + secondaryHue + '" stop-opacity="0.85"/>' +
-        '<stop offset="65%" stop-color="' + secondaryHue + '" stop-opacity="0.2"/>' +
-        '<stop offset="100%" stop-color="' + secondaryHue + '" stop-opacity="0"/>' +
-      '</radialGradient>' +
-    '</defs>';
+  // Compute TriPrima Barycenter coordinates (smoothly transitioned via CSS transform on .aoc-bary-carrier)
+  const tp = reaction && reaction.triPrima ? reaction.triPrima : null;
+  const hasPrima = Boolean(tp && tp.total > 0);
+  const ratios = tp && tp.ratios ? tp.ratios : null;
+  const rawS = hasPrima && ratios && Number.isFinite(ratios.sulfur) ? ratios.sulfur : 0.333;
+  const rawM = hasPrima && ratios && Number.isFinite(ratios.mercury) ? ratios.mercury : 0.334;
+  const rawL = hasPrima && ratios && Number.isFinite(ratios.salt) ? ratios.salt : 0.333;
+  const ratioSum = (rawS + rawM + rawL) || 1;
+  const barycenter = {
+    bx: Number((180 * (rawS / ratioSum) + 126.3 * (rawM / ratioSum) + 233.7 * (rawL / ratioSum)).toFixed(2)),
+    by: Number((118 * (rawS / ratioSum) + 211 * (rawM / ratioSum) + 211 * (rawL / ratioSum)).toFixed(2))
+  };
 
-  const layerMist =
-    '<g class="aoc-astro-mist" clip-path="url(#aoc-astrolabe-clip)" opacity="' + mistOpacity + '">' +
-      '<circle class="aoc-mist-orb-a" cx="' + mistA.cx + '" cy="' + mistA.cy + '" r="' + mistA.r + '" fill="url(#aoc-veil-grad-a)" stroke="none"/>' +
-      '<circle class="aoc-mist-orb-b" cx="' + mistB.cx + '" cy="' + mistB.cy + '" r="' + mistB.r + '" fill="url(#aoc-veil-grad-b)" stroke="none"/>' +
-    '</g>';
+  const optBaseDial = resolveLayerOptics(activeDepth, 0, 0.88);
+  const optStarField = resolveLayerOptics(activeDepth, 1, 0.16);
+  const optChordMatrix = resolveLayerOptics(activeDepth, 2, 0.14);
+  const optHarmonicClosure = resolveLayerOptics(activeDepth, 3, 0.18);
+
+  const defsInnerHtml =
+    '<clipPath id="aoc-astrolabe-clip"><circle cx="180" cy="180" r="148"/></clipPath>' +
+    '<filter id="aoc-dof-1" x="-8%" y="-8%" width="116%" height="116%"><feGaussianBlur stdDeviation="0.55"/></filter>' +
+    '<filter id="aoc-dof-2" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="1.15"/></filter>' +
+    '<filter id="aoc-dof-3" x="-12%" y="-12%" width="124%" height="124%"><feGaussianBlur stdDeviation="1.85"/></filter>' +
+    '<filter id="aoc-dof-4" x="-14%" y="-14%" width="128%" height="128%"><feGaussianBlur stdDeviation="2.55"/></filter>' +
+    '<filter id="aoc-focal-glow" x="-18%" y="-18%" width="136%" height="136%">' +
+      '<feGaussianBlur stdDeviation="1.8" result="b"/>' +
+      '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>' +
+    '</filter>' +
+    '<radialGradient id="aoc-veil-grad-a" cx="50%" cy="50%" r="50%">' +
+      '<stop offset="0%" stop-color="' + primaryHue + '" stop-opacity="0.92"/>' +
+      '<stop offset="62%" stop-color="' + primaryHue + '" stop-opacity="0.22"/>' +
+      '<stop offset="100%" stop-color="' + primaryHue + '" stop-opacity="0"/>' +
+    '</radialGradient>' +
+    '<radialGradient id="aoc-veil-grad-b" cx="50%" cy="50%" r="50%">' +
+      '<stop offset="0%" stop-color="' + secondaryHue + '" stop-opacity="0.86"/>' +
+      '<stop offset="62%" stop-color="' + secondaryHue + '" stop-opacity="0.2"/>' +
+      '<stop offset="100%" stop-color="' + secondaryHue + '" stop-opacity="0"/>' +
+    '</radialGradient>' +
+    '<linearGradient id="aoc-tether-tl" x1="18" y1="18" x2="76" y2="76" gradientUnits="userSpaceOnUse">' +
+      '<stop offset="0%" stop-color="' + chordStroke + '" stop-opacity="0"/>' +
+      '<stop offset="48%" stop-color="' + chordStroke + '" stop-opacity="0.65"/>' +
+      '<stop offset="100%" stop-color="' + chordStroke + '" stop-opacity="0.06"/>' +
+    '</linearGradient>' +
+    '<linearGradient id="aoc-tether-tr" x1="342" y1="18" x2="284" y2="76" gradientUnits="userSpaceOnUse">' +
+      '<stop offset="0%" stop-color="' + chordStroke + '" stop-opacity="0"/>' +
+      '<stop offset="48%" stop-color="' + chordStroke + '" stop-opacity="0.65"/>' +
+      '<stop offset="100%" stop-color="' + chordStroke + '" stop-opacity="0.06"/>' +
+    '</linearGradient>' +
+    '<linearGradient id="aoc-tether-bl" x1="18" y1="342" x2="76" y2="284" gradientUnits="userSpaceOnUse">' +
+      '<stop offset="0%" stop-color="' + chordStroke + '" stop-opacity="0"/>' +
+      '<stop offset="48%" stop-color="' + chordStroke + '" stop-opacity="0.65"/>' +
+      '<stop offset="100%" stop-color="' + chordStroke + '" stop-opacity="0.06"/>' +
+    '</linearGradient>' +
+    '<linearGradient id="aoc-tether-br" x1="342" y1="342" x2="284" y2="284" gradientUnits="userSpaceOnUse">' +
+      '<stop offset="0%" stop-color="' + chordStroke + '" stop-opacity="0"/>' +
+      '<stop offset="48%" stop-color="' + chordStroke + '" stop-opacity="0.65"/>' +
+      '<stop offset="100%" stop-color="' + chordStroke + '" stop-opacity="0.06"/>' +
+    '</linearGradient>';
+
+  const defsSig = primaryHue + '|' + secondaryHue + '|' + chordStroke;
+
+  const mistBodyHtml =
+    '<circle class="aoc-mist-orb-a" cx="' + mistA.cx + '" cy="' + mistA.cy + '" r="' + mistA.r + '" fill="url(#aoc-veil-grad-a)" stroke="none"/>' +
+    '<circle class="aoc-mist-orb-b" cx="' + mistB.cx + '" cy="' + mistB.cy + '" r="' + mistB.r + '" fill="url(#aoc-veil-grad-b)" stroke="none"/>';
+  const mistSig = isClash ? 'clash' : 'calm';
 
   const lumGlyphs = allPlain
     ? ''
@@ -422,43 +533,182 @@ function renderDisciplineStageSvg(disciplineId, reaction, slots, options) {
         const pt = polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 136, lum.angle);
         return renderMiniLuminaryGlyph(lum.id, pt.x, pt.y, activeLumSet.has(lum.id));
       }).join('');
+  const activeLumSig = allPlain ? 'plain' : Array.from(activeLumSet).sort().join(',');
 
-  const layerDial =
+  const rank0BodyHtml =
     '<g class="aoc-astro-bezel">' +
-      '<circle cx="180" cy="180" r="159" stroke="currentColor" stroke-width="0.7" opacity="0.24" fill="none"/>' +
-      '<circle cx="180" cy="180" r="146" stroke="currentColor" stroke-width="0.9" opacity="0.36" fill="none"/>' +
-      '<path d="M180 12v9M180 339v9M12 180h9M339 180h9" stroke="currentColor" stroke-width="1.1" opacity="0.5"/>' +
+      '<circle cx="180" cy="180" r="159" stroke="currentColor" stroke-width="0.7" opacity="0.28" fill="none"/>' +
+      '<circle cx="180" cy="180" r="146" stroke="currentColor" stroke-width="0.9" opacity="0.44" fill="none"/>' +
+      '<path d="M180 12v9M180 339v9M12 180h9M339 180h9" stroke="currentColor" stroke-width="1.1" opacity="0.54"/>' +
       CACHED_DIAL_TICKS +
     '</g>' +
     '<g class="aoc-astrolabe-dial" style="transform:rotate(' + dialRotateDeg + 'deg);">' +
       lumGlyphs +
     '</g>';
 
-  const layer26Stars = build26StarRingLayer(activeStarSet, allPlain);
-  const layerChords = buildDirectedChordWebLayer(slots, reaction, flags, visualState, allPlain);
-  const layerBarycenter = buildBarycenterLayer(reaction, visualState, allPlain);
-  const layerWatermark = buildDisciplineWatermark(disc, alchemySolvent);
+  const rank1BodyHtml = buildStarFieldBody(activeStarSet, pts.p, chordStroke, allPlain);
+  const rank1Sig = (allPlain ? 'plain' : Array.from(activeStarSet).sort().join(',')) + '|' + (pts.p ? (pts.p.x + ',' + pts.p.y) : 'none') + '|' + chordStroke;
+  const rank1Opacity = allPlain ? Math.min(0.26, optStarField.opacity) : optStarField.opacity;
 
+  const rank2BodyHtml = buildChordMatrixBody(pts, flags, visualState, chordStroke, allPlain, hasSlots);
+  const rank2Sig = [
+    allPlain ? 'P' : 'O',
+    visualState,
+    flags && flags.isDryStagnant ? 'D' : 'N',
+    chordStroke,
+    hasSlots.p ? '1' : '0', hasSlots.s ? '1' : '0', hasSlots.m ? '1' : '0', hasSlots.c ? '1' : '0',
+    pts.p ? (pts.p.x + ',' + pts.p.y) : '-',
+    pts.s ? (pts.s.x + ',' + pts.s.y) : '-'
+  ].join('|');
+  const rank2Opacity = allPlain ? Math.min(0.28, optChordMatrix.opacity) : optChordMatrix.opacity;
+  const rank2FilterUrl = allPlain
+    ? optChordMatrix.filterUrl
+    : (optChordMatrix.isFocal ? 'url(#aoc-focal-glow)' : optChordMatrix.filterUrl);
+
+  const rank3BodyHtml = buildHarmonicClosureBody(pts, reaction, flags, visualState, chordStroke, allPlain, activeDepth, barycenter);
+  const isGolden = Boolean(hasPrima && tp.inGoldenMercuryBand);
+  const rank3Sig = [
+    allPlain ? 'P' : 'O',
+    hasPrima ? 'H' : '0',
+    isGolden ? 'G' : 'n',
+    visualState === 'inverted' ? 'I' : 'N',
+    flags && flags.isThermalSublimated ? 'S' : 'n',
+    isPolarized ? 'Z' : 'n',
+    activeDepth >= 3 ? '3' : '0',
+    pts.m ? (pts.m.x + ',' + pts.m.y) : '-',
+    chordStroke
+  ].join('|');
+  const rank3Opacity = allPlain
+    ? Math.min(0.32, optHarmonicClosure.opacity)
+    : (activeDepth >= 3 ? optHarmonicClosure.opacity : (hasPrima ? 0.56 : 0.22));
+  const rank3FilterUrl = allPlain
+    ? optHarmonicClosure.filterUrl
+    : (activeDepth >= 3 ? optHarmonicClosure.filterUrl : '');
+  const rank3DofDiff = activeDepth >= 3 ? optHarmonicClosure.dofDiff : 0;
+
+  const rank4BodyHtml = buildFocalHeroBody(disc, alchemySolvent, pts, chordStroke, visualState, allPlain, activeDepth);
+  const rank4Sig = [
+    disc,
+    alchemySolvent,
+    allPlain ? 'P' : 'O',
+    visualState,
+    activeDepth,
+    pts.c ? (pts.c.x + ',' + pts.c.y) : '-',
+    chordStroke
+  ].join('|');
+
+  return {
+    visualState,
+    activeDepth,
+    dialRotateDeg,
+    barycenter,
+    rootAttrs: {
+      'data-aoc-stage-discipline': disc,
+      'data-aoc-stage-state': visualState,
+      'data-aoc-stage-depth': String(activeDepth),
+      'data-aoc-solvent': disc === 'alchemy' ? alchemySolvent : 'none',
+      'data-aoc-volatility': String(Number(reaction && reaction.volatility) || 0),
+      'data-aoc-slot-count': String(entries.length)
+    },
+    defsInnerHtml,
+    defsSig,
+    layers: {
+      mist: {
+        rank: null,
+        className: 'aoc-astro-mist',
+        extraAttrs: ' clip-path="url(#aoc-astrolabe-clip)"',
+        opacity: mistOpacity,
+        filterUrl: '',
+        dofDiff: 0,
+        signature: mistSig,
+        bodyHtml: mistBodyHtml
+      },
+      rank0: {
+        rank: 0,
+        className: 'aoc-layer-shell aoc-astro-depth-0',
+        extraAttrs: '',
+        opacity: optBaseDial.opacity.toFixed(2),
+        filterUrl: optBaseDial.filterUrl,
+        dofDiff: optBaseDial.dofDiff,
+        signature: activeLumSig,
+        dialInnerHtml: lumGlyphs,
+        bodyHtml: rank0BodyHtml
+      },
+      rank1: {
+        rank: 1,
+        className: 'aoc-layer-shell aoc-astro-26stars',
+        extraAttrs: '',
+        opacity: rank1Opacity.toFixed(2),
+        filterUrl: optStarField.filterUrl,
+        dofDiff: optStarField.dofDiff,
+        signature: rank1Sig,
+        bodyHtml: rank1BodyHtml
+      },
+      rank2: {
+        rank: 2,
+        className: 'aoc-layer-shell aoc-astro-chords',
+        extraAttrs: '',
+        opacity: rank2Opacity.toFixed(2),
+        filterUrl: rank2FilterUrl,
+        dofDiff: optChordMatrix.dofDiff,
+        signature: rank2Sig,
+        bodyHtml: rank2BodyHtml
+      },
+      rank3: {
+        rank: 3,
+        className: 'aoc-layer-shell aoc-astro-barycenter',
+        extraAttrs: '',
+        opacity: rank3Opacity.toFixed(2),
+        filterUrl: rank3FilterUrl,
+        dofDiff: rank3DofDiff,
+        signature: rank3Sig,
+        bodyHtml: rank3BodyHtml
+      },
+      rank4: {
+        rank: 4,
+        className: 'aoc-layer-shell aoc-astro-focal-hero',
+        extraAttrs: '',
+        opacity: '1',
+        filterUrl: '',
+        dofDiff: 0,
+        signature: rank4Sig,
+        bodyHtml: rank4BodyHtml
+      }
+    }
+  };
+}
+
+function renderLayerShellSvg(key, spec) {
+  const filterAttr = spec.filterUrl ? ' filter="' + spec.filterUrl + '"' : '';
+  return (
+    '<g class="' + spec.className + '" data-aoc-layer="' + key + '" data-aoc-dof-diff="' + (spec.dofDiff || 0) + '"' +
+      spec.extraAttrs + ' opacity="' + spec.opacity + '"' + filterAttr + '>' +
+      '<g data-aoc-layer-body="' + key + '">' +
+        spec.bodyHtml +
+      '</g>' +
+    '</g>'
+  );
+}
+
+function renderDisciplineStageSvg(disciplineId, reaction, slots, options) {
+  const model = buildDisciplineStageModel(disciplineId, reaction, slots, options);
+  const attrs = Object.keys(model.rootAttrs)
+    .map((k) => ' ' + k + '="' + model.rootAttrs[k] + '"')
+    .join('');
+  const keys = ['mist', 'rank0', 'rank1', 'rank2', 'rank3', 'rank4'];
+  const layersHtml = keys.map((k) => renderLayerShellSvg(k, model.layers[k])).join('');
   return (
     '<svg class="aoc-stage-svg aoc-astrolabe-svg" viewBox="0 0 360 360" fill="none" stroke-linecap="round" stroke-linejoin="round"' +
-      ' data-aoc-stage-discipline="' + disc + '" data-aoc-stage-state="' + visualState + '"' +
-      ' data-aoc-solvent="' + (disc === 'alchemy' ? alchemySolvent : 'none') + '"' +
-      ' data-aoc-volatility="' + (Number(reaction && reaction.volatility) || 0) + '"' +
-      ' data-aoc-slot-count="' + entries.length + '" aria-hidden="true">' +
-      defs +
-      tethers +
-      layerMist +
-      layerDial +
-      layer26Stars +
-      layerChords +
-      layerBarycenter +
-      layerWatermark +
+      attrs + ' aria-hidden="true">' +
+      '<defs>' + model.defsInnerHtml + '</defs>' +
+      layersHtml +
     '</svg>'
   );
 }
 
 module.exports = {
   resolveStageVisualState,
+  buildDisciplineStageModel,
   renderStageArtSvg: renderDisciplineStageSvg,
   renderDisciplineStageSvg
 };
