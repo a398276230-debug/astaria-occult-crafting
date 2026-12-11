@@ -217,30 +217,94 @@ function lookupCatalogByName(baseName, index) {
   return null;
 }
 
-function parseWildBlueLampProfile(baseName, descriptionText, categoryText, qualityText) {
-  const desc = String(descriptionText || '').trim();
-  if (!desc) return null;
+const OCCULT_LABEL_RE = /(?:性质与神秘学定性|神秘学定性|定性)[：:]\s*([^\r\n]+)/;
+const BLUE_LAMP_DOT_PAREN_RE = /([\u4e00-\u9fa5]{1,8}\s*[·・•]\s*[^\r\n。；;]*[（(][^）)]*(?:对应|曜|星|月|太阳|星环)[^）)]*[）)])/;
+const BLUE_LAMP_DOT_LINE_RE = /([\u4e00-\u9fa5]{1,8}\s*[·・•]\s*[^\r\n。；;]+)/;
+const GENERAL_RULE_PREFIX_RE = /^(?:总则|规则|注意|提示|说明|注)[：:]/;
 
-  // Check for explicit star or luminary signatures in blue-lamp descriptions
-  const stars = extractStarsFromText(desc);
-  if (stars.length === 0) {
-    return null;
-  }
+function splitCandidateLines(text) {
+  return String(text || '')
+    .split(/\r?\n+/)
+    .map((line) => line.trim())
+    .filter((line) => {
+      if (!line) return false;
+      if (GENERAL_RULE_PREFIX_RE.test(line) && !OCCULT_LABEL_RE.test(line)) {
+        return false;
+      }
+      return true;
+    });
+}
 
-  // Extract occult clause if formatted with "·" or "性质与神秘学定性："
-  let clauseText = desc;
-  const labeled = desc.match(/(?:性质与神秘学定性|神秘学定性|定性)[：:]\s*([^\n。；;]+)/);
-  if (labeled) {
-    clauseText = labeled[1].trim();
-  } else {
-    const dotSentence = desc.match(/([\u4e00-\u9fa5]{1,8}\s*[·・•]\s*[^\n。；;]+)/);
-    if (dotSentence) {
-      clauseText = dotSentence[1].trim();
+function extractPreferredOccultClause(text, options) {
+  const lines = splitCandidateLines(text);
+  if (lines.length === 0) return null;
+  const requireExplicitClause = Boolean(options && options.requireExplicitClause);
+
+  // Priority 1: Explicit labeled occult clause on a single line (cut at semicolon to avoid trailing narrative effects)
+  for (let i = 0; i < lines.length; i++) {
+    const labeled = lines[i].match(OCCULT_LABEL_RE);
+    if (labeled) {
+      const candidate = labeled[1].split(/[；;]/)[0].trim();
+      if (candidate && extractStarsFromText(candidate).length > 0) {
+        return candidate;
+      }
     }
   }
 
+  // Priority 2: Standard blue-lamp "主词 · 权能（对应...）" clause on a single line
+  for (let i = 0; i < lines.length; i++) {
+    const dotParen = lines[i].match(BLUE_LAMP_DOT_PAREN_RE);
+    if (dotParen) {
+      const candidate = dotParen[1].trim();
+      if (extractStarsFromText(candidate).length > 0) {
+        return candidate;
+      }
+    }
+  }
+
+  // Priority 3: Standard blue-lamp "主词 · ..." clause containing stars
+  for (let i = 0; i < lines.length; i++) {
+    const dotLine = lines[i].match(BLUE_LAMP_DOT_LINE_RE);
+    if (dotLine) {
+      const candidate = dotLine[1].trim();
+      if (extractStarsFromText(candidate).length > 0) {
+        return candidate;
+      }
+    }
+  }
+
+  if (requireExplicitClause) {
+    return null;
+  }
+
+  // Priority 4: Per-line / per-clause isolated star scan (never concatenates multiple lines or semicolon clauses)
+  for (let i = 0; i < lines.length; i++) {
+    const clauses = lines[i].split(/[；;]+/).map((s) => s.trim()).filter(Boolean);
+    for (let j = 0; j < clauses.length; j++) {
+      if (extractStarsFromText(clauses[j]).length > 0) {
+        return clauses[j];
+      }
+    }
+  }
+
+  return null;
+}
+
+function parseWildBlueLampProfile(baseName, descriptionText, categoryText, qualityText, options) {
+  const desc = String(descriptionText || '').trim();
+  if (!desc) return null;
+
+  const clauseText = extractPreferredOccultClause(desc, options);
+  if (!clauseText) {
+    return null;
+  }
+
   const parsed = parseOccultClause(clauseText);
-  const finalStars = parsed.stars.length > 0 ? parsed.stars : stars;
+  const finalStars = parsed.stars;
+  if (!finalStars || finalStars.length === 0) {
+    return null;
+  }
+
   const cat = String(categoryText || '野生神秘学素材').trim();
   const prep = inferPreprocessMeta('wild', baseName, cat);
 
@@ -266,6 +330,37 @@ function parseWildBlueLampProfile(baseName, descriptionText, categoryText, quali
   };
 }
 
+function applyExplicitOccultOverride(catalogProfile, explicitOccultText) {
+  const rawText = String(explicitOccultText || '').trim();
+  if (!rawText) return { profile: catalogProfile, overridden: false };
+
+  const clauseText = extractPreferredOccultClause(rawText, { requireExplicitClause: false });
+  if (!clauseText) return { profile: catalogProfile, overridden: false };
+
+  const parsed = parseOccultClause(clauseText);
+  if (!parsed.stars || parsed.stars.length === 0) {
+    return { profile: catalogProfile, overridden: false };
+  }
+
+  const sameClause = normalizeMatchKey(clauseText) === normalizeMatchKey(catalogProfile.occultRaw || '');
+  if (sameClause) {
+    return { profile: catalogProfile, overridden: false };
+  }
+
+  return {
+    profile: {
+      ...catalogProfile,
+      occultRaw: clauseText,
+      essenceHead: parsed.essenceHead || catalogProfile.essenceHead,
+      aspectKeywords: parsed.aspectKeywords.length > 0 ? parsed.aspectKeywords : catalogProfile.aspectKeywords,
+      stars: parsed.stars,
+      triPrima: parsed.triPrima,
+      polarity: parsed.polarity
+    },
+    overridden: true
+  };
+}
+
 function matchInventoryItem(rawItem, matcherIndex, options) {
   if (!rawItem || !rawItem.rawName) return null;
   const cleaned = cleanItemName(rawItem.rawName);
@@ -280,12 +375,13 @@ function matchInventoryItem(rawItem, matcherIndex, options) {
   const catalogHit = lookupCatalogByName(cleaned.baseName, index);
 
   if (catalogHit) {
-    const profile = catalogHit.profile;
+    const { profile, overridden } = applyExplicitOccultOverride(catalogHit.profile, rawItem.occult);
     const quality = rawItem.quality || cleaned.detectedQuality || (profile.gradeTiers && profile.gradeTiers[0]) || '普通';
     return {
       profile,
       matchSource: 'catalog',
       matchKind: catalogHit.matchKind,
+      occultOverridden: overridden,
       baseName: cleaned.baseName,
       quality,
       alreadyPreprocessed: catalogHit.matchKind === 'derived-form'
@@ -293,28 +389,52 @@ function matchInventoryItem(rawItem, matcherIndex, options) {
   }
 
   // Filter non-material gear/currency/rotten names before wild or plain parsing
-  const explicitMaterialType = /材料|素材|原料|原材|半成品/.test(String(rawItem.type || rawItem.category || ''));
+  const explicitMaterialType = /材料|素材|原料|原材|半成品|植物|草药|矿石|矿物|魔晶|食材/.test(String(rawItem.type || rawItem.category || ''));
   if (!explicitMaterialType && isDisqualifiedByName(cleaned.baseName)) {
     return null;
   }
 
-  // Track 2: Blue-lamp description self-parser
-  const descriptionBundle = [
-    rawItem.occult,
-    rawItem.description,
-    rawItem.effect,
-    rawItem.note
-  ].filter(Boolean).join(' ');
+  const categoryText = rawItem.category || rawItem.type;
+  const qualityText = rawItem.quality || cleaned.detectedQuality;
 
-  const wildProfile = parseWildBlueLampProfile(
-    cleaned.baseName,
-    descriptionBundle,
-    rawItem.category || rawItem.type,
-    rawItem.quality || cleaned.detectedQuality
-  );
+  // Track 2a (Highest Priority): Parse explicit rawItem.occult strictly in isolation
+  // so rhetorical words ("太阳", "月光", etc.) inside description/other effect keys can NEVER pollute stars
+  let wildProfile = null;
+  if (rawItem.occult) {
+    wildProfile = parseWildBlueLampProfile(
+      cleaned.baseName,
+      rawItem.occult,
+      categoryText,
+      qualityText,
+      { requireExplicitClause: false }
+    );
+  }
+
+  // Track 2b: Scan narrative fields one by one (explicit occult clauses first, then isolated single-line fallback)
+  if (!wildProfile) {
+    const secondaryFields = [rawItem.effect, rawItem.description, rawItem.note].filter(Boolean);
+    for (let i = 0; i < secondaryFields.length && !wildProfile; i++) {
+      wildProfile = parseWildBlueLampProfile(
+        cleaned.baseName,
+        secondaryFields[i],
+        categoryText,
+        qualityText,
+        { requireExplicitClause: true }
+      );
+    }
+    for (let i = 0; i < secondaryFields.length && !wildProfile; i++) {
+      wildProfile = parseWildBlueLampProfile(
+        cleaned.baseName,
+        secondaryFields[i],
+        categoryText,
+        qualityText,
+        { requireExplicitClause: false }
+      );
+    }
+  }
 
   if (wildProfile) {
-    const quality = rawItem.quality || cleaned.detectedQuality || '优良';
+    const quality = qualityText || '优良';
     return {
       profile: wildProfile,
       matchSource: 'blue-lamp',
@@ -327,7 +447,7 @@ function matchInventoryItem(rawItem, matcherIndex, options) {
 
   // Track 3: Plain craftable materials (opt-in via options.includePlainMaterials === true)
   if (options && options.includePlainMaterials === true && isPlainCraftableMaterial(cleaned.baseName, rawItem)) {
-    const quality = rawItem.quality || cleaned.detectedQuality || '普通';
+    const quality = qualityText || '普通';
     return {
       profile: buildPlainMaterialProfile(cleaned.baseName, rawItem, quality),
       matchSource: 'plain-material',
@@ -351,6 +471,7 @@ module.exports = {
   buildPlainMaterialProfile,
   buildMatcherIndex,
   lookupCatalogByName,
+  extractPreferredOccultClause,
   parseWildBlueLampProfile,
   matchInventoryItem
 };

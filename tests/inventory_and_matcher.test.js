@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 
 const { BUILTIN_OCCULT_CATALOG } = require('../src/core/occultLexicon.js');
 const { cleanItemName, buildMatcherIndex, matchInventoryItem } = require('../src/core/itemMatcher.js');
-const { scanInventoryForCrafting } = require('../src/bridge/inventoryScanner.js');
+const { flattenEffectField, extractRawInventoryItems, scanInventoryForCrafting } = require('../src/bridge/inventoryScanner.js');
 
 test('Name cleaning strips quantities, bracketed quality, and quality prefixes accurately', () => {
   const a = cleanItemName('熔岩火岩（稀有）x2');
@@ -150,4 +150,226 @@ test('Track 3 opt-in includePlainMaterials recognizes ordinary craftables while 
   assert.equal(iron.matchSource, 'plain-material');
   assert.equal(iron.profile.domain, 'plain');
   assert.deepEqual(iron.profile.triPrima, { sulfur: 0, mercury: 0, salt: 0 });
+});
+
+test('MVU effect object parsing: 虹冠羽 sample extracts 效果["性质与神秘学定性"] cleanly without [object Object]', () => {
+  const statData = {
+    主角: {
+      背包: {
+        '虹冠羽': {
+          品质: '传说',
+          类型: '生物材料',
+          数量: 1,
+          标签: ['生物材料', '传说', '虹冠圣鸟'],
+          效果: {
+            性质与神秘学定性: '温润 · 圣火与复苏（对应日曜·太阳与木曜·苍冕星）',
+            圣虹辉光: '随光线流转七彩的传说级尾羽，传说能引导圣火净化与生命复苏之兆',
+            _隐藏: false,
+            $meta: 'ignore-me'
+          },
+          描述: '虹冠圣鸟掠过虹桥时飘落的七色尾羽，触之温润如初阳，永不褪色',
+          _隐藏: false
+        }
+      }
+    }
+  };
+  const snapBefore = JSON.stringify(statData);
+
+  // Verify raw extraction flattens non-occult keys cleanly without [object Object]
+  const rawExtracted = extractRawInventoryItems(statData.主角.背包);
+  assert.equal(rawExtracted.items.length, 1);
+  assert.equal(rawExtracted.items[0].occult, '温润 · 圣火与复苏（对应日曜·太阳与木曜·苍冕星）');
+  assert.equal(rawExtracted.items[0].effect, '圣虹辉光：随光线流转七彩的传说级尾羽，传说能引导圣火净化与生命复苏之兆');
+  assert.doesNotMatch(rawExtracted.items[0].effect, /\[object Object\]|_隐藏|\$meta/);
+
+  // Verify full scan hits Track 2 blue-lamp with exact stars [太阳, 苍冕星], essenceHead 温润, and TriPrima
+  const scanned = scanInventoryForCrafting(statData, BUILTIN_OCCULT_CATALOG);
+  assert.equal(scanned.items.length, 1);
+  const feather = scanned.items[0];
+  assert.equal(feather.displayName, '虹冠羽');
+  assert.equal(feather.quality, '传说');
+  assert.equal(feather.matchSource, 'blue-lamp');
+  assert.equal(feather.profile.domain, 'wild');
+  assert.equal(feather.profile.essenceHead, '温润');
+  assert.deepEqual(
+    feather.profile.stars.map((s) => s.starName),
+    ['太阳', '苍冕星']
+  );
+  // 太阳 (sun, w=1.0: S=1.0, M=0.0, L=0.2) + 苍冕星 (jupiter secondary, w=0.7: S=0.07, M=0.42, L=0.42)
+  assert.deepEqual(feather.profile.triPrima, {
+    sulfur: 1.07,
+    mercury: 0.42,
+    salt: 0.62
+  });
+  assert.equal(JSON.stringify(statData), snapBefore);
+});
+
+test('Explicit occult priority prevents rhetorical star words in narrative effect/description from polluting stars', () => {
+  const statData = {
+    主角: {
+      背包: {
+        '虹冠羽': {
+          品质: '传说',
+          类型: '生物材料',
+          数量: 1,
+          效果: {
+            性质与神秘学定性: '温润 · 圣火与复苏（对应日曜·太阳与木曜·苍冕星）',
+            月影辞藻: '在银月与赤月交辉下亦不失光泽，仿佛白极星般恒久'
+          },
+          描述: '传说曾沐浴三轮明月与渊瞳星余晖的尾羽'
+        },
+        '静湖苔': {
+          品质: '优良',
+          类型: '植物材料',
+          数量: 2,
+          效果: {
+            神秘学定性: '清冷 · 静谧与凝露（对应月曜·双子星）',
+            日照异象: '晒到太阳时会散发微光，宛如青月流霞'
+          },
+          描述: '采自无太阳直射的幽谷水潭边'
+        }
+      }
+    }
+  };
+  const res = scanInventoryForCrafting(statData, BUILTIN_OCCULT_CATALOG);
+  assert.equal(res.items.length, 2);
+
+  const feather = res.items.find((x) => x.displayName === '虹冠羽');
+  assert.deepEqual(feather.profile.stars.map((s) => s.starName), ['太阳', '苍冕星']);
+
+  const moss = res.items.find((x) => x.displayName === '静湖苔');
+  assert.deepEqual(moss.profile.stars.map((s) => s.starName), ['双子星']);
+  assert.equal(moss.profile.essenceHead, '清冷');
+});
+
+test('Supports short occult keys, top-level occult override, MVU tuple effect wrappers, array shape, and composite types', () => {
+  // 1. Short key 效果["定性"] + MVU tuple wrapping whole 效果 and child values + composite type "消耗品/材料"
+  const statDict = {
+    主角: {
+      背包: {
+        '幽泉花露': {
+          品质: '稀有',
+          类型: '消耗品/材料',
+          数量: [2, '瓶'],
+          效果: [
+            {
+              定性: ['沉静 · 沁心与涤荡（对应水曜·时钟星）', '神秘学定性'],
+              甘露效用: ['滴入沸汤可去焦燥', '叙事效果'],
+              __hidden: true
+            },
+            '物品效果字典'
+          ]
+        },
+        '霜羽草': {
+          品质: '优良',
+          类型: '植物材料',
+          数量: 1,
+          // Top-level explicit occult MUST override effect.性质与神秘学定性
+          定性: '炽烈 · 阳炎与燃烬（对应火曜·炽炬星）',
+          效果: {
+            性质与神秘学定性: '冰寒 · 封冻（对应土曜·白极星）',
+            余韵: '微温'
+          }
+        }
+      }
+    }
+  };
+
+  const dictRes = scanInventoryForCrafting(statDict, BUILTIN_OCCULT_CATALOG);
+  assert.equal(dictRes.items.length, 2);
+
+  const dew = dictRes.items.find((x) => x.displayName === '幽泉花露');
+  assert.ok(dew);
+  assert.equal(dew.quantity, 2);
+  assert.deepEqual(dew.profile.stars.map((s) => s.starName), ['时钟星']);
+
+  const grass = dictRes.items.find((x) => x.displayName === '霜羽草');
+  assert.ok(grass);
+  assert.deepEqual(grass.profile.stars.map((s) => s.starName), ['炽炬星']);
+  assert.equal(grass.profile.essenceHead, '炽烈');
+
+  // 2. Object array shape with nested 效果 object
+  const statArr = {
+    主角: {
+      物品: [
+        {
+          名称: '虹冠羽',
+          数量: 1,
+          品质: '传说',
+          类型: '生物材料',
+          效果: {
+            神秘学定性: '温润 · 圣火与复苏（对应日曜·太阳与木曜·苍冕星）',
+            辉光: '流转七彩'
+          }
+        }
+      ]
+    }
+  };
+  const arrRes = scanInventoryForCrafting(statArr, BUILTIN_OCCULT_CATALOG);
+  assert.equal(arrRes.items.length, 1);
+  assert.deepEqual(arrRes.items[0].profile.stars.map((s) => s.starName), ['太阳', '苍冕星']);
+
+  // 3. flattenEffectField never emits [object Object] on deeply nested or hidden keys
+  const flat = flattenEffectField({
+    性质与神秘学定性: '孤寂 · 寒霜（对应土曜·白极星）',
+    嵌套明细: { 强度: '高', _内部: 'skip', 过深: { a: { b: 1 } } },
+    _隐藏: false
+  });
+  assert.equal(flat.occult, '孤寂 · 寒霜（对应土曜·白极星）');
+  assert.doesNotMatch(flat.text, /\[object Object\]|_隐藏|_内部/);
+  assert.match(flat.text, /嵌套明细：强度：高/);
+});
+
+test('Track 1 catalog item preserves catalog metadata while honoring explicit different backpack occult without mutating catalog', () => {
+  const idx = buildMatcherIndex(BUILTIN_OCCULT_CATALOG);
+  const originalCatalogProfile = BUILTIN_OCCULT_CATALOG.find((x) => x.name === '六角霜花');
+  const origStarNames = originalCatalogProfile.stars.map((s) => s.starName);
+
+  const overridden = matchInventoryItem({
+    rawName: '六角霜花',
+    quality: '史诗',
+    type: '元素材料',
+    occult: '异变 · 炽阳逆凝（对应日曜·太阳）'
+  }, idx);
+
+  assert.ok(overridden);
+  assert.equal(overridden.matchSource, 'catalog');
+  assert.equal(overridden.occultOverridden, true);
+  assert.equal(overridden.profile.id, originalCatalogProfile.id);
+  assert.equal(overridden.profile.domain, originalCatalogProfile.domain);
+  assert.deepEqual(overridden.profile.stars.map((s) => s.starName), ['太阳']);
+  // Original catalog entry MUST remain unmutated
+  assert.deepEqual(originalCatalogProfile.stars.map((s) => s.starName), origStarNames);
+});
+
+test('虹冠羽 without any occult star definition returns null in non-plain mode (no false positive) and general rule lines do not leak', () => {
+  const statNoOccult = {
+    主角: {
+      背包: {
+        '虹冠羽': {
+          品质: '传说',
+          类型: '生物材料',
+          数量: 1,
+          标签: ['生物材料', '传说', '虹冠圣鸟'],
+          效果: {
+            圣虹辉光: '随光线流转七彩的传说级尾羽，传说能引导圣火净化与生命复苏之兆'
+          },
+          描述: '虹冠圣鸟掠过虹桥时飘落的七色尾羽，触之温润如初阳，永不褪色',
+          _隐藏: false
+        }
+      }
+    }
+  };
+  const occultOnly = scanInventoryForCrafting(statNoOccult, BUILTIN_OCCULT_CATALOG);
+  assert.equal(occultOnly.items.length, 0);
+  assert.equal(occultOnly.filteredCount, 1);
+
+  // Multiline general rule prefix mentioning a star must not leak into an unrelated item
+  const idx = buildMatcherIndex(BUILTIN_OCCULT_CATALOG);
+  const ruleLineOnly = matchInventoryItem({
+    rawName: '普通鹅羽',
+    type: '生物材料',
+    description: '总则：若材料关联太阳或银月，须另行标注。\n质地轻软的白色鹅羽。'
+  }, idx);
+  assert.equal(ruleLineOnly, null);
 });

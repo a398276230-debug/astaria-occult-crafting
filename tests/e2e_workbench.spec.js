@@ -71,6 +71,18 @@ async function runScenario(browser, config) {
             类型: '材料',
             描述: '孤寂 · 封冻与骨鸣（对应土曜·白极星与土曜次级·银月）'
           },
+          '虹冠羽': {
+            品质: '传说',
+            类型: '生物材料',
+            数量: 1,
+            标签: ['生物材料', '传说', '虹冠圣鸟'],
+            效果: {
+              性质与神秘学定性: '温润 · 圣火与复苏（对应日曜·太阳与木曜·苍冕星）',
+              圣虹辉光: '随光线流转七彩的传说级尾羽，传说能引导圣火净化与生命复苏之兆'
+            },
+            描述: '虹冠圣鸟掠过虹桥时飘落的七色尾羽，触之温润如初阳，永不褪色',
+            _隐藏: false
+          },
           '精铁锭': { 数量: 3, 品质: '普通', 类型: '矿石材料' },
           '制式铁剑': { 数量: 1, 类型: '武器', 描述: '普通长剑' },
           '银币': { 数量: 120, 类型: '货币' }
@@ -215,15 +227,36 @@ async function runScenario(browser, config) {
     await page.locator('[data-aoc-section="inventory"].aoc-drawer-open').waitFor({ state: 'visible' });
   }
 
-  // Verify inventory scope switch: default 'all' shows 6 (5 occult + 1 plain 精铁锭); 'occult' shows 5
-  assert.equal(await page.locator('.aoc-inv-card').count(), 6, name + ': expected 6 craft items in default all scope');
+  // Verify inventory scope switch: default 'all' shows 7 (6 occult incl. 虹冠羽 + 1 plain 精铁锭); 'occult' shows 6
+  assert.equal(await page.locator('.aoc-inv-card').count(), 7, name + ': expected 7 craft items in default all scope');
   await page.locator('[data-aoc-action="set-inv-scope"][data-aoc-value="occult"]').click();
-  assert.equal(await page.locator('.aoc-inv-card').count(), 5, name + ': expected 5 occult items in occult scope');
+  assert.equal(await page.locator('.aoc-inv-card').count(), 6, name + ': expected 6 occult items in occult scope');
+  const rainbowCardInOccult = page.locator('.aoc-inv-card[data-aoc-item="虹冠羽"]');
+  assert.equal(await rainbowCardInOccult.count(), 1, name + ': 虹冠羽 must appear in occult scope');
+  assert.match(await rainbowCardInOccult.textContent(), /蓝灯自解/);
+  assert.doesNotMatch(await rainbowCardInOccult.getAttribute('title'), /\[object Object\]/);
   await page.locator('[data-aoc-action="set-inv-scope"][data-aoc-value="all"]').click();
-  assert.equal(await page.locator('.aoc-inv-card').count(), 6, name + ': expected 6 craft items restored');
+  assert.equal(await page.locator('.aoc-inv-card').count(), 7, name + ': expected 7 craft items restored');
 
   const hasWildBadge = await page.locator('.aoc-inv-card[data-aoc-item="霜语兽骨"]').textContent();
   assert.match(hasWildBadge, /蓝灯自解/);
+
+  // Verify 虹冠羽 (from MVU 效果 object dict) can actually enter a slot and drive occult reaction calculation
+  await page.locator('.aoc-inv-card[data-aoc-item="虹冠羽"] [data-aoc-action="assign-slot"][data-aoc-slot="catalyst"]').click();
+  const featherDiag = await page.evaluate(() => window.__AOC_API__.getDiagnostics().state);
+  const featherEntry = featherDiag.reaction.entries.find((e) => e.item.displayName === '虹冠羽');
+  assert.ok(featherEntry, name + ': 虹冠羽 must enter reaction entries');
+  assert.equal(featherEntry.item.profile.essenceHead, '温润', name + ': 虹冠羽 essenceHead mismatch');
+  assert.deepEqual(
+    featherEntry.item.profile.stars.map((s) => s.starName),
+    ['太阳', '苍冕星'],
+    name + ': 虹冠羽 parsed stars mismatch'
+  );
+  assert.ok(featherDiag.reaction.triPrima.sulfur > 0, name + ': 虹冠羽 must contribute sulfur triPrima');
+  await page.locator('.aoc-slot[data-aoc-slot="catalyst"] [data-aoc-action="clear-slot"]').click();
+  if (isMobile) {
+    await page.locator('[data-aoc-action="open-drawer"]').click();
+  }
 
   // Step 0: Real-time slot allocation test on count=1 item (秘银)
   // Put 秘银(count=1) into primary -> remaining drops to 0, exhausted/disabled/draggable=false
