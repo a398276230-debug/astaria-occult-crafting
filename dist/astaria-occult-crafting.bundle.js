@@ -4463,16 +4463,18 @@ const CACHED_DIAL_TICKS = buildDialTicks();
 
 function buildDisciplineWatermark(disciplineId, alchemySolvent) {
   if (disciplineId === 'forging') {
-    // Architectural hairline European dual-horn anvil + poised smithing hammer
+    // Classic horn anvil (smooth tapered horn, waist, flared base) + cross-peen hammer
+    // with its handle thrown outward to the right, face poised just above the anvil face
     return (
       '<g class="aoc-astro-watermark" opacity="0.62">' +
-        '<path d="M98 131h57l-13 7H111l-13-7Z" stroke="currentColor" stroke-width="1.15" fill="none"/>' +
-        '<path d="M118 138h24l-4 15h-16l-4-15Z" stroke="currentColor" stroke-width="1.05" fill="none"/>' +
-        '<path d="M115 153h22l9 7h5v7H109v-7h5l1-7Z" stroke="currentColor" stroke-width="1.05" fill="none"/>' +
-        '<path d="M119 143h22" stroke="currentColor" stroke-width="0.65" opacity="0.42" fill="none"/>' +
-        '<path d="M131 104l17-5 6 8-16 5-7-8Z" stroke="currentColor" stroke-width="1.15" fill="none"/>' +
-        '<path d="M140 106l-24 25" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" fill="none"/>' +
-        '<path d="M112 127l7 7" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" fill="none"/>' +
+        '<path d="M92 135Q100 131 110 131H158V137H146Q140 139 139 146V150Q141 157 150 160L152 166H108L110 160Q119 157 121 150V146Q120 141 116 139Q102 139 92 135Z" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round" fill="none"/>' +
+        '<path d="M122 146H138" stroke="currentColor" stroke-width="0.65" opacity="0.4"/>' +
+        '<g transform="translate(118 121) rotate(-6)">' +
+          '<path d="M-6 -9L-2.5 -13H2.5L6 -9V6L7.5 9H-7.5L-6 6Z" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round" fill="none"/>' +
+          '<path d="M-6 -9H6" stroke="currentColor" stroke-width="0.7" opacity="0.5"/>' +
+          '<path d="M6 0H52" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/>' +
+          '<path d="M34 0H52" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity="0.9"/>' +
+        '</g>' +
       '</g>'
     );
   }
