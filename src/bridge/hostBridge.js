@@ -1,6 +1,6 @@
 'use strict';
 
-const { AOC_STORAGE_KEY } = require('../versioning.js');
+const { AOC_STORAGE_KEY, AOC_DEFAULT_UPDATE_REPO } = require('../versioning.js');
 
 const DEFAULT_AOC_PREFS = Object.freeze({
   revealMode: 'blackbox',
@@ -8,6 +8,9 @@ const DEFAULT_AOC_PREFS = Object.freeze({
   discipline: 'alchemy',
   invScope: 'all',
   fontScale: 1,
+  updateChannel: 'stable',
+  updateRepo: AOC_DEFAULT_UPDATE_REPO,
+  updateManifestUrl: '',
   launcherPos: null,
   manualSkyPreset: 'none',
   alchemySolvent: 'water',
@@ -161,6 +164,9 @@ function loadAocPrefs(fallbackWin) {
       fontScale: Number.isFinite(parsed.fontScale)
         ? Math.min(1.3, Math.max(0.9, parsed.fontScale))
         : 1,
+      updateChannel: ['stable', 'dev', 'custom'].includes(parsed.updateChannel) ? parsed.updateChannel : 'stable',
+      updateRepo: typeof parsed.updateRepo === 'string' ? parsed.updateRepo.slice(0, 200) : '',
+      updateManifestUrl: typeof parsed.updateManifestUrl === 'string' ? parsed.updateManifestUrl.slice(0, 1000) : '',
       launcherPos: parsed.launcherPos &&
         Number.isFinite(parsed.launcherPos.x) &&
         Number.isFinite(parsed.launcherPos.y)

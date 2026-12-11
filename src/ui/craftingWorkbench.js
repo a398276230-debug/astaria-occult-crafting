@@ -1,6 +1,6 @@
 'use strict';
 
-const { aocEscapeHtml } = require('../versioning.js');
+const { aocEscapeHtml, AOC_VERSION, AOC_BUILD_META } = require('../versioning.js');
 const {
   LUMINARIES,
   QUALITY_TIERS,
@@ -35,6 +35,11 @@ const {
 } = require('../bridge/hostBridge.js');
 const { scanInventoryForCrafting } = require('../bridge/inventoryScanner.js');
 const { writeTextToChatInput } = require('../bridge/chatInputWriter.js');
+const {
+  checkAocUpdates,
+  downloadAocUpdate,
+  hotUpdateAocInSession
+} = require('../bridge/updateService.js');
 const { renderAocIcon } = require('./icons.js');
 const { resolveStageVisualState, renderDisciplineStageSvg } = require('./stageArt.js');
 
@@ -69,6 +74,7 @@ function createCraftingWorkbench(options) {
   const win = resolveTopWindow(options && options.win);
   const doc = win && win.document;
   const provider = options && options.provider;
+  const scriptWin = options && options.scriptWin ? options.scriptWin : win;
   const onThemeChange = (options && options.onThemeChange) || function () {};
 
   if (!win || !doc || !doc.body) {
@@ -94,10 +100,18 @@ function createCraftingWorkbench(options) {
 
   const state = {
     open: false,
+    disposed: false,
     theme: prefs.theme === 'parchment' ? 'parchment' : 'obsidian',
     revealMode: prefs.revealMode === 'open' ? 'open' : 'blackbox',
     discipline: prefs.discipline || 'alchemy',
     invScope: prefs.invScope === 'occult' ? 'occult' : 'all',
+    fontScale: Number.isFinite(prefs.fontScale) ? Math.min(1.3, Math.max(0.9, prefs.fontScale)) : 1,
+    updateChannel: ['stable', 'dev', 'custom'].includes(prefs.updateChannel) ? prefs.updateChannel : 'stable',
+    updateRepo: typeof prefs.updateRepo === 'string' ? prefs.updateRepo : '',
+    updateManifestUrl: typeof prefs.updateManifestUrl === 'string' ? prefs.updateManifestUrl : '',
+    updateStatus: null,
+    updateBusy: false,
+    updateError: '',
     alchemySolvent: prefs.alchemySolvent === 'oil' ? 'oil' : 'water',
     customPromptEnabled: Boolean(prefs.customPromptEnabled),
     customPromptMode: prefs.customPromptMode === 'append' ? 'append' : 'replace',
@@ -163,9 +177,19 @@ function createCraftingWorkbench(options) {
       '<div class="aoc-popover aoc-sky-popover" data-aoc-section="sky-popover"></div>' +
       '<div class="aoc-popover aoc-settings-popover" data-aoc-section="settings-popover">' +
         '<div class="aoc-inv-title-row">' +
-          '<span class="aoc-section-label">' + renderAocIcon('settings', 14) + ' 自定义叙事提示词（仅存本机）</span>' +
+          '<span class="aoc-section-label">' + renderAocIcon('settings', 14) + ' 叙事与显示设置</span>' +
           '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="close-popovers">' + renderAocIcon('close', 12) + '</button>' +
         '</div>' +
+        '<div class="aoc-settings-row aoc-display-row">' +
+          '<span class="aoc-settings-label">界面字号</span>' +
+          '<div class="aoc-scale-stepper" role="group" aria-label="界面字号缩放">' +
+            '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-icon" data-aoc-action="adjust-font-scale" data-aoc-value="-1" aria-label="缩小界面字号">−</button>' +
+            '<output class="aoc-scale-value aoc-tabular" data-aoc-role="font-scale-value">100%</output>' +
+            '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-icon" data-aoc-action="adjust-font-scale" data-aoc-value="1" aria-label="放大界面字号">+</button>' +
+            '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="reset-font-scale">重置</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="aoc-settings-divider"></div>' +
         '<div class="aoc-settings-row">' +
           '<button type="button" role="switch" aria-checked="false" aria-label="启用自定义叙事提示词" class="aoc-switch" data-aoc-action="toggle-custom-prompt" data-aoc-input="custom-prompt-enabled">' +
             '<span class="aoc-switch-track"><span class="aoc-switch-thumb"></span></span>' +
@@ -191,6 +215,30 @@ function createCraftingWorkbench(options) {
             '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-custom-prompt">清空</button>' +
           '</div>' +
         '</div>' +
+        '<div class="aoc-settings-divider"></div>' +
+        '<section class="aoc-version-card" aria-label="版本与热更新">' +
+          '<div class="aoc-version-head">' +
+            '<div>' +
+              '<span class="aoc-version-kicker">ASTARIA OCCULT ATELIER</span>' +
+              '<div class="aoc-version-number"><span>v</span>' + aocEscapeHtml(AOC_VERSION) + '</div>' +
+              '<span class="aoc-version-meta">本地脚本 · 规范 ' + aocEscapeHtml(AOC_BUILD_META.specVersion) + '</span>' +
+            '</div>' +
+            '<span class="aoc-version-badge" data-aoc-role="update-badge">当前版本</span>' +
+          '</div>' +
+          '<div class="aoc-tier-pill aoc-channel-pill" role="group" aria-label="热更新渠道">' +
+            '<button type="button" data-aoc-action="set-update-channel" data-aoc-value="stable">正式版</button>' +
+            '<button type="button" data-aoc-action="set-update-channel" data-aoc-value="dev">开发版</button>' +
+            '<button type="button" data-aoc-action="set-update-channel" data-aoc-value="custom">自定义</button>' +
+          '</div>' +
+          '<input class="aoc-update-input" data-aoc-input="update-repo" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="GitHub 仓库：owner/repo" aria-label="热更新 GitHub 仓库" />' +
+          '<input class="aoc-update-input" data-aoc-input="update-manifest" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="自定义清单 URL（JSON：version / url / notes）" aria-label="自定义更新清单地址" hidden />' +
+          '<div class="aoc-update-status" data-aoc-role="update-status" role="status" aria-live="polite">填写发布仓库后即可检查更新；未配置时不会发起网络请求。</div>' +
+          '<div class="aoc-settings-row aoc-update-actions">' +
+            '<button type="button" class="aoc-btn aoc-btn-sm" data-aoc-action="check-updates">检查更新</button>' +
+            '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-primary" data-aoc-action="apply-update" disabled>本次会话热更新</button>' +
+          '</div>' +
+          '<p class="aoc-update-note">热更新前会校验版本与入口并保留回滚；离线内嵌包刷新后恢复，如需永久固定请重新导入新版 JSON。</p>' +
+        '</section>' +
       '</div>' +
       '<div class="aoc-body" data-aoc-role="body-grid">' +
         '<aside class="aoc-col aoc-col-inventory" data-aoc-section="inventory">' +
@@ -268,6 +316,12 @@ function createCraftingWorkbench(options) {
   const $settingsPopover = overlay.querySelector('[data-aoc-section="settings-popover"]');
   const $customPromptSwitch = overlay.querySelector('[data-aoc-input="custom-prompt-enabled"]');
   const $customPromptTextarea = overlay.querySelector('[data-aoc-input="custom-prompt"]');
+  const $fontScaleValue = overlay.querySelector('[data-aoc-role="font-scale-value"]');
+  const $updateRepoInput = overlay.querySelector('[data-aoc-input="update-repo"]');
+  const $updateManifestInput = overlay.querySelector('[data-aoc-input="update-manifest"]');
+  const $updateBadge = overlay.querySelector('[data-aoc-role="update-badge"]');
+  const $updateStatus = overlay.querySelector('[data-aoc-role="update-status"]');
+  const $applyUpdateButton = overlay.querySelector('[data-aoc-action="apply-update"]');
   const $bodyGrid = overlay.querySelector('[data-aoc-role="body-grid"]');
   const $invPanel = overlay.querySelector('[data-aoc-section="inventory"]');
   const $invCount = overlay.querySelector('[data-aoc-role="inv-count"]');
@@ -692,7 +746,7 @@ function createCraftingWorkbench(options) {
             renderAocIcon('eyeOpen', 12) + ' 明牌' +
           '</button>' +
         '</div>' +
-        '<button type="button" class="aoc-btn aoc-btn-icon' + (state.customPromptEnabled && state.customPromptText.trim() ? ' aoc-btn-active' : '') + '" data-aoc-action="toggle-settings-popover" aria-label="自定义提示词设置" title="自定义叙事提示词设置">' +
+        '<button type="button" class="aoc-btn aoc-btn-icon' + (state.customPromptEnabled && state.customPromptText.trim() ? ' aoc-btn-active' : '') + (state.updateStatus && state.updateStatus.ok && state.updateStatus.hasUpdate && state.updateStatus.sameLineSafe ? ' aoc-has-update-dot' : '') + '" data-aoc-action="toggle-settings-popover" aria-label="自定义提示词设置" title="自定义叙事提示词设置">' +
           renderAocIcon('settings', 14) +
         '</button>' +
         '<button type="button" class="aoc-btn aoc-btn-icon" data-aoc-action="refresh-inv" title="只读刷新背包">' +
@@ -758,7 +812,107 @@ function createCraftingWorkbench(options) {
     if ($customPromptTextarea && doc.activeElement !== $customPromptTextarea) {
       $customPromptTextarea.value = state.customPromptText || '';
     }
+    if ($fontScaleValue) $fontScaleValue.textContent = Math.round(state.fontScale * 100) + '%';
+    const channelBtns = $settingsPopover.querySelectorAll('[data-aoc-action="set-update-channel"]');
+    for (let i = 0; i < channelBtns.length; i++) {
+      channelBtns[i].classList.toggle('aoc-active', channelBtns[i].getAttribute('data-aoc-value') === state.updateChannel);
+    }
+    if ($updateRepoInput && doc.activeElement !== $updateRepoInput) $updateRepoInput.value = state.updateRepo;
+    if ($updateManifestInput && doc.activeElement !== $updateManifestInput) $updateManifestInput.value = state.updateManifestUrl;
+    if ($updateRepoInput) $updateRepoInput.hidden = state.updateChannel === 'custom';
+    if ($updateManifestInput) $updateManifestInput.hidden = state.updateChannel !== 'custom';
+
+    const status = state.updateStatus;
+    if ($updateBadge) {
+      $updateBadge.classList.toggle('aoc-update-available', Boolean(status && status.ok && status.hasUpdate && status.sameLineSafe));
+      $updateBadge.classList.toggle('aoc-update-crossline', Boolean(status && status.ok && status.hasUpdate && !status.sameLineSafe));
+      $updateBadge.textContent = state.updateBusy
+        ? '检测中'
+        : (status && status.ok && status.hasUpdate
+          ? ('可更新 v' + status.remoteVersion.replace(/^v/, ''))
+          : (status && status.ok ? '已是最新' : '当前版本'));
+    }
+    if ($updateStatus) {
+      $updateStatus.classList.toggle('aoc-update-error', Boolean(state.updateError || (status && !status.ok)));
+      $updateStatus.classList.toggle('aoc-update-success', Boolean(status && status.ok && status.hasUpdate));
+      $updateStatus.textContent = state.updateBusy
+        ? '正在连接更新渠道…'
+        : (state.updateError || (status && status.message) || (status && status.ok
+          ? (status.hasUpdate
+            ? ('发现 v' + status.remoteVersion.replace(/^v/, '') + (status.sameLine ? ' · 同线安全更新' : ' · 跨小版本，请核对兼容性'))
+            : '当前渠道未发现更新。')
+          : '填写发布仓库后即可检查更新；未配置时不会发起网络请求。'));
+    }
+    if ($applyUpdateButton) {
+      $applyUpdateButton.disabled = state.updateBusy || !status || !status.ok || !status.hasUpdate;
+      $applyUpdateButton.textContent = state.updateBusy ? '处理中…' : '本次会话热更新';
+    }
   }
+
+  function applyFontScale(next) {
+    state.fontScale = Math.round(Math.min(1.3, Math.max(0.9, next)) * 100) / 100;
+    overlay.style.setProperty('--aoc-font-scale', String(state.fontScale));
+    saveAocPrefs({ fontScale: state.fontScale }, win);
+    renderSettingsPopover();
+  }
+
+  function setUpdateChannel(channel) {
+    state.updateChannel = ['stable', 'dev', 'custom'].includes(channel) ? channel : 'stable';
+    state.updateStatus = null;
+    state.updateError = '';
+    saveAocPrefs({ updateChannel: state.updateChannel }, win);
+    renderSettingsPopover();
+  }
+
+  async function runUpdateCheck(force) {
+    if (state.updateBusy) return;
+    state.updateBusy = true;
+    state.updateError = '';
+    renderSettingsPopover();
+    let storage = null;
+    try { storage = win.localStorage; } catch (_) {}
+    const result = await checkAocUpdates({
+      currentVersion: AOC_VERSION,
+      channel: state.updateChannel,
+      repo: state.updateRepo,
+      manifestUrl: state.updateManifestUrl,
+      storage,
+      force: Boolean(force)
+    });
+    state.updateBusy = false;
+    state.updateStatus = result;
+    if (!result.ok && result.message) state.updateError = result.message;
+    renderSettingsPopover();
+  }
+
+  async function applyDownloadedUpdate() {
+    const status = state.updateStatus;
+    if (!status || !status.ok || !status.hasUpdate || state.updateBusy) return;
+    state.updateBusy = true;
+    state.updateError = '';
+    renderSettingsPopover();
+    const downloaded = await downloadAocUpdate(status);
+    if (!downloaded.ok) {
+      state.updateBusy = false;
+      state.updateError = downloaded.message || '新版下载或校验失败。';
+      renderSettingsPopover();
+      return;
+    }
+    const result = await hotUpdateAocInSession({
+      host: scriptWin,
+      topWin: win,
+      code: downloaded.code,
+      evalCode: (code) => (0, eval)(code),
+      closePanel: () => close(),
+      isDestroyed: () => state.disposed
+    });
+    if (!result.ok) {
+      state.updateBusy = false;
+      state.updateError = result.message || '热更新失败：' + result.reason;
+      renderSettingsPopover();
+    }
+  }
+
 
   function renderInventory() {
     $bodyGrid.classList.toggle('aoc-inv-collapsed', Boolean(state.invCollapsed));
@@ -1283,6 +1437,7 @@ function createCraftingWorkbench(options) {
 
   function renderAll() {
     overlay.classList.toggle('aoc-open', Boolean(state.open));
+    overlay.style.setProperty('--aoc-font-scale', String(state.fontScale));
     overlay.classList.remove('aoc-theme-parchment', 'aoc-theme-obsidian');
     overlay.classList.add('aoc-theme-' + state.theme);
     const { skyContext, reaction, composed, actionText } = computeCurrentReaction();
@@ -1429,6 +1584,17 @@ function createCraftingWorkbench(options) {
           state.preprocessItem = null;
         }
         renderAll();
+        if (state.settingsPopoverOpen) runUpdateCheck(false);
+      } else if (action === 'adjust-font-scale') {
+        applyFontScale(state.fontScale + (val === '-1' ? -0.05 : 0.05));
+      } else if (action === 'reset-font-scale') {
+        applyFontScale(1);
+      } else if (action === 'set-update-channel') {
+        setUpdateChannel(val);
+      } else if (action === 'check-updates') {
+        runUpdateCheck(true);
+      } else if (action === 'apply-update') {
+        applyDownloadedUpdate();
       } else if (action === 'toggle-custom-prompt') {
         state.customPromptEnabled = !state.customPromptEnabled;
         saveAocPrefs({ customPromptEnabled: state.customPromptEnabled }, win);
@@ -1859,6 +2025,25 @@ function createCraftingWorkbench(options) {
     });
   }
 
+  if ($updateRepoInput) {
+    $updateRepoInput.addEventListener('input', () => {
+      state.updateRepo = $updateRepoInput.value;
+      state.updateStatus = null;
+      state.updateError = '';
+      saveAocPrefs({ updateRepo: state.updateRepo }, win);
+      renderSettingsPopover();
+    });
+  }
+  if ($updateManifestInput) {
+    $updateManifestInput.addEventListener('input', () => {
+      state.updateManifestUrl = $updateManifestInput.value;
+      state.updateStatus = null;
+      state.updateError = '';
+      saveAocPrefs({ updateManifestUrl: state.updateManifestUrl }, win);
+      renderSettingsPopover();
+    });
+  }
+
   overlay.addEventListener('change', (ev) => {
     const t = ev.target;
     if (!t || !t.getAttribute) return;
@@ -1972,6 +2157,8 @@ function createCraftingWorkbench(options) {
       };
     },
     destroy() {
+      if (state.disposed) return;
+      state.disposed = true;
       if (state.dropPulseTimer) clearTimeout(state.dropPulseTimer);
       if (state.sealCloseTimer) clearTimeout(state.sealCloseTimer);
       clearFlyoutTimers();

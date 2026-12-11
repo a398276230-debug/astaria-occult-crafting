@@ -31,6 +31,7 @@ function bootstrapAstariaOccultCrafting(customWin) {
 
   const workbench = createCraftingWorkbench({
     win: topWin,
+    scriptWin: customWin || topWin,
     provider,
     onThemeChange(themeName) {
       if (launcher) launcher.updateTheme(themeName);

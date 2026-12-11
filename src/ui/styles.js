@@ -479,9 +479,23 @@ const AOC_WORKBENCH_CSS = `
 }
 
 .aoc-btn-icon {
+  position: relative;
   width: 30px;
   height: 30px;
   padding: 0;
+}
+
+.aoc-btn-icon.aoc-has-update-dot::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #e2564f;
+  box-shadow: 0 0 0 2px var(--aoc-shell-fallback-bg), 0 0 8px rgba(226, 86, 79, 0.7);
+  pointer-events: none;
 }
 
 .aoc-btn-active {
@@ -1894,7 +1908,10 @@ select.aoc-input {
 .aoc-settings-popover {
   top: 54px;
   right: 14px;
-  width: min(376px, calc(100% - 24px));
+  width: min(408px, calc(100% - 24px));
+  max-height: calc(100vh - 76px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   z-index: 32;
 }
 
@@ -1904,6 +1921,154 @@ select.aoc-input {
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.aoc-settings-label {
+  color: var(--aoc-ink-secondary);
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  font-weight: 600;
+}
+
+.aoc-scale-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.aoc-scale-value {
+  min-width: 48px;
+  text-align: center;
+  color: var(--aoc-accent);
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  font-weight: 700;
+}
+
+.aoc-settings-divider {
+  height: 1px;
+  background: var(--aoc-border);
+  margin: 2px 0;
+}
+
+.aoc-version-card {
+  border: 1px solid var(--aoc-border);
+  border-radius: 10px;
+  padding: 10px;
+  background: linear-gradient(135deg, var(--aoc-card-bg), transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aoc-version-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.aoc-version-kicker {
+  display: block;
+  color: var(--aoc-ink-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: calc(10px * var(--aoc-font-scale, 1));
+  line-height: 1.2;
+  letter-spacing: 0.16em;
+}
+
+.aoc-version-number {
+  margin-top: 3px;
+  color: var(--aoc-ink);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: calc(26px * var(--aoc-font-scale, 1));
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.aoc-version-number > span {
+  margin-right: 3px;
+  color: var(--aoc-accent);
+  font-size: 0.48em;
+  vertical-align: 0.28em;
+}
+
+.aoc-version-meta {
+  display: block;
+  margin-top: 4px;
+  color: var(--aoc-ink-muted);
+  font-size: calc(10px * var(--aoc-font-scale, 1));
+}
+
+.aoc-version-badge {
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  border: 1px solid var(--aoc-border);
+  border-radius: 999px;
+  color: var(--aoc-ink-secondary);
+  font-size: calc(10px * var(--aoc-font-scale, 1));
+  line-height: 1.2;
+}
+
+.aoc-version-badge.aoc-update-available {
+  border-color: rgba(226, 160, 87, 0.55);
+  color: var(--aoc-accent);
+  background: var(--aoc-accent-soft);
+}
+
+.aoc-version-badge.aoc-update-crossline {
+  border-color: rgba(226, 160, 87, 0.4);
+  color: var(--aoc-warn);
+}
+
+.aoc-channel-pill {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.aoc-update-input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--aoc-border);
+  border-radius: 7px;
+  background: var(--aoc-tube-bg);
+  color: var(--aoc-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: calc(10.5px * var(--aoc-font-scale, 1));
+  outline: none;
+}
+
+.aoc-update-input:focus {
+  border-color: var(--aoc-accent);
+}
+
+.aoc-update-input[hidden] {
+  display: none;
+}
+
+.aoc-update-status {
+  min-width: 0;
+  color: var(--aoc-ink-secondary);
+  font-size: calc(10.5px * var(--aoc-font-scale, 1));
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.aoc-update-status.aoc-update-error { color: var(--aoc-warn); }
+.aoc-update-status.aoc-update-success { color: var(--aoc-accent); }
+
+.aoc-update-actions {
+  flex-wrap: nowrap;
+}
+
+.aoc-update-note {
+  margin: 0;
+  color: var(--aoc-ink-muted);
+  font-size: calc(10px * var(--aoc-font-scale, 1));
+  line-height: 1.4;
 }
 
 .aoc-prompt-textarea {
@@ -2557,6 +2722,7 @@ select.aoc-input {
     right: 8px;
     width: auto;
     top: 86px;
+    max-height: calc(100vh - 100px);
   }
 
   .aoc-prep-popover {

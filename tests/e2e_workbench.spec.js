@@ -226,6 +226,18 @@ async function runScenario(browser, config) {
 
   // Inject real built bundle twice to verify single-instance clean teardown
   const bundleCode = fs.readFileSync(BUNDLE_PATH, 'utf8');
+  await page.evaluate((source) => {
+    window.__AOC_E2E_BUNDLE_SOURCE__ = source;
+    window.getScriptId = () => 'aoc-e2e-script';
+    window.getScriptTrees = () => [{ id: 'aoc-e2e-script', type: 'script', content: window.__AOC_E2E_BUNDLE_SOURCE__ }];
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes('api.github.com/repos/') && url.includes('/tags')) return new Response('[]', { status: 200 });
+      if (url.includes('data.jsdelivr.com/v1/packages/gh/')) return new Response(JSON.stringify({ versions: [] }), { status: 200 });
+      return originalFetch(input, init);
+    };
+  }, bundleCode);
   await page.addScriptTag({ content: bundleCode });
   await page.addScriptTag({ content: bundleCode });
 
@@ -636,6 +648,24 @@ async function runScenario(browser, config) {
   // Verify custom prompt settings popover (modern role="switch" + localStorage persistence)
   await page.locator('[data-aoc-action="toggle-settings-popover"]').click();
   await page.locator('[data-aoc-section="settings-popover"].aoc-visible').waitFor({ state: 'visible' });
+  assert.match(await page.locator('.aoc-version-number').textContent(), /v0\.3\.1/, name + ': version card must show current build version');
+  assert.match(await page.locator('.aoc-version-meta').textContent(), /规范 v0\.3/, name + ': version card must show spec baseline');
+  await page.locator('[data-aoc-action="adjust-font-scale"][data-aoc-value="1"]').click();
+  assert.equal(await page.locator('[data-aoc-role="font-scale-value"]').textContent(), '105%');
+  assert.equal(await page.locator('[data-aoc-role="workbench-overlay"]').evaluate((el) => el.style.getPropertyValue('--aoc-font-scale')), '1.05');
+  for (let i = 0; i < 5; i++) await page.locator('[data-aoc-action="adjust-font-scale"][data-aoc-value="1"]').click();
+  assert.equal(await page.locator('[data-aoc-role="font-scale-value"]').textContent(), '130%');
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, name + ': 130% scale must not cause horizontal overflow');
+  await page.locator('[data-aoc-action="reset-font-scale"]').click();
+  assert.equal(await page.locator('[data-aoc-role="font-scale-value"]').textContent(), '100%');
+  await page.locator('[data-aoc-action="set-update-channel"][data-aoc-value="custom"]').click();
+  assert.equal(await page.locator('[data-aoc-input="update-manifest"]').isVisible(), true);
+  assert.equal(await page.locator('[data-aoc-input="update-repo"]').isVisible(), false);
+  await page.locator('[data-aoc-action="set-update-channel"][data-aoc-value="stable"]').click();
+  assert.equal(await page.locator('[data-aoc-input="update-repo"]').inputValue(), 'a398276230-debug/astaria-occult-crafting');
+  await page.locator('[data-aoc-input="update-repo"]').fill('');
+  await page.locator('[data-aoc-action="check-updates"]').click();
+  await page.locator('[data-aoc-role="update-status"]').filter({ hasText: '尚未配置发布仓库' }).waitFor({ state: 'visible' });
   assert.match(
     await page.locator('[data-aoc-input="custom-prompt"]').inputValue(),
     /\{\{征兆\}\}/,
@@ -690,6 +720,36 @@ async function runScenario(browser, config) {
     { type: 'input', bubbles: true },
     { type: 'change', bubbles: true }
   ], name + ': input/change bubbling events mismatch');
+
+  // Real production hot-update wiring: custom manifest -> download -> validate -> destroy -> eval -> new API
+  const updatedBundle = bundleCode
+    .replace('// @version v0.3.1', '// @version v0.3.2')
+    .replace("const AOC_VERSION = '0.3.1';", "const AOC_VERSION = '0.3.2';");
+  assert.notEqual(updatedBundle, bundleCode, name + ': failed to create hot-update fixture');
+  await page.waitForTimeout(420);
+  if (!await page.locator('#aoc-workbench-overlay.aoc-open').count()) {
+    await page.locator('#aoc-floating-launcher').click();
+  }
+  await page.evaluate((source) => {
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const url = String(input);
+      if (url === 'https://updates.example/aoc.json') {
+        return new Response(JSON.stringify({ version: 'v0.3.2', url: 'https://updates.example/aoc.js', notes: 'E2E hot update' }), { status: 200 });
+      }
+      if (url === 'https://updates.example/aoc.js') return new Response(source, { status: 200 });
+      return originalFetch(input, init);
+    };
+  }, updatedBundle);
+  await page.locator('[data-aoc-action="toggle-settings-popover"]').click();
+  await page.locator('[data-aoc-action="set-update-channel"][data-aoc-value="custom"]').click();
+  await page.locator('[data-aoc-input="update-manifest"]').fill('https://updates.example/aoc.json');
+  await page.locator('[data-aoc-action="check-updates"]').click();
+  await page.locator('[data-aoc-role="update-badge"]').filter({ hasText: '可更新 v0.3.2' }).waitFor({ state: 'visible' });
+  await page.locator('[data-aoc-action="apply-update"]').click();
+  await page.waitForFunction(() => window.__AOC_API__ && window.__AOC_API__.version === '0.3.2');
+  assert.equal(await page.locator('#aoc-floating-launcher').count(), 1, name + ': hot update must leave exactly one launcher');
+  assert.equal(await page.locator('#aoc-workbench-overlay').count(), 1, name + ': hot update must leave exactly one workbench overlay');
 
   // Verify host stat_data is 100% Deep-Equal untouched
   const finalStatData = await page.evaluate(() => JSON.parse(JSON.stringify(window.__INITIAL_STAT_DATA_REF__)));

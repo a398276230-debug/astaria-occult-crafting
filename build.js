@@ -8,6 +8,7 @@ const DIST_DIR = path.join(ROOT, 'dist');
 
 const MODULE_ORDER = [
   'src/versioning.js',
+  'src/core/versionCompare.js',
   'src/core/occultLexicon.js',
   'src/core/itemMatcher.js',
   'src/core/preprocessEngine.js',
@@ -16,6 +17,7 @@ const MODULE_ORDER = [
   'src/core/riddleComposer.js',
   'src/core/actionTextBuilder.js',
   'src/bridge/hostBridge.js',
+  'src/bridge/updateService.js',
   'src/bridge/inventoryScanner.js',
   'src/bridge/astariaProvider.js',
   'src/bridge/chatInputWriter.js',

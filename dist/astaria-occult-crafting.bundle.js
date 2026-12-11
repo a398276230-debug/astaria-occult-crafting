@@ -1,13 +1,14 @@
 // @name 阿斯塔利亚 · 神秘学生产调剂台
-// @version v0.3.0
+// @version v0.3.1
 // @description 独立跨 Mod 可插拔纯前端神秘学生产调剂台（100% 只读 stat_data，点生产直填酒馆输入框）
 (() => {
   'use strict';
 // ---- src/versioning.js ----
-const AOC_VERSION = '0.3.0';
+const AOC_VERSION = '0.3.1';
 const AOC_MOD_ID = 'astaria-occult-crafting';
 const AOC_SCRIPT_NAME = '阿斯塔利亚 · 神秘学生产调剂台';
 const AOC_STORAGE_KEY = 'aoc_prefs_v1';
+const AOC_DEFAULT_UPDATE_REPO = 'a398276230-debug/astaria-occult-crafting';
 const AOC_SCRIPT_UUID = 'c9d4e7a1-5b82-4f39-9c10-6a2b8e4d7f31';
 
 const AOC_BUILD_META = Object.freeze({
@@ -47,6 +48,75 @@ function aocEscapeHtml(str) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+// ---- src/core/versionCompare.js ----
+// SemVer comparison with the project's documented local +dev convention:
+// v1.2.3+dev > v1.2.3 and v1.2.3+dev < v1.2.4.
+function parseAocSemVer(raw) {
+  const match = String(raw || '').trim().match(/^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/);
+  if (!match) return null;
+  const pre = match[4]
+    ? match[4].split('.').map((part) => (/^\d+$/.test(part) ? Number(part) : part))
+    : [];
+  return {
+    major: Number(match[1]),
+    minor: Number(match[2] || 0),
+    patch: Number(match[3] || 0),
+    pre,
+    build: match[5] || '',
+    dev: (match[5] || '').split('.').includes('dev')
+  };
+}
+
+function compareIdentifiers(a, b) {
+  if (typeof a === 'number' && typeof b === 'number') return a === b ? 0 : (a < b ? -1 : 1);
+  if (typeof a === 'number') return -1;
+  if (typeof b === 'number') return 1;
+  const as = String(a);
+  const bs = String(b);
+  return as === bs ? 0 : (as < bs ? -1 : 1);
+}
+
+function compareAocSemVer(a, b) {
+  const pa = parseAocSemVer(a);
+  const pb = parseAocSemVer(b);
+  if (!pa || !pb) return 0;
+  const core = [pa.major - pb.major, pa.minor - pb.minor, pa.patch - pb.patch];
+  for (let i = 0; i < core.length; i++) if (core[i] !== 0) return core[i] < 0 ? -1 : 1;
+
+  // Local convention: a build snapshot is immediately above its bare release.
+  if (pa.dev !== pb.dev) return pa.dev ? 1 : -1;
+  if (!pa.dev && !pb.dev) {
+    // Different build metadata does not affect precedence.
+    if (pa.pre.length === 0 && pb.pre.length === 0) return 0;
+  }
+  if (pa.pre.length === 0 && pb.pre.length > 0) return 1;
+  if (pb.pre.length === 0 && pa.pre.length > 0) return -1;
+  const len = Math.max(pa.pre.length, pb.pre.length);
+  for (let i = 0; i < len; i++) {
+    if (pa.pre[i] === undefined) return -1;
+    if (pb.pre[i] === undefined) return 1;
+    const cmp = compareIdentifiers(pa.pre[i], pb.pre[i]);
+    if (cmp !== 0) return cmp;
+  }
+  return 0;
+}
+
+function normalizeAocVersionTag(raw) {
+  const parsed = parseAocSemVer(raw);
+  if (!parsed) return null;
+  let tag = 'v' + parsed.major + '.' + parsed.minor + '.' + parsed.patch;
+  if (parsed.pre.length) tag += '-' + parsed.pre.join('.');
+  if (parsed.build) tag += '+' + parsed.build;
+  return tag;
+}
+
+function extractAocBundleVersion(code) {
+  const head = String(code || '').slice(0, 4096);
+  const banner = head.match(/^[ \t]*\/\/[ \t]*@version[ \t]+(\S+)/im);
+  const constant = head.match(/^[ \t]*const[ \t]+AOC_VERSION[ \t]*=[ \t]*['"]([^'"]+)['"]/im);
+  return normalizeAocVersionTag(banner ? banner[1] : (constant ? constant[1] : ''));
 }
 
 // ---- src/core/occultLexicon.js ----
@@ -2684,6 +2754,9 @@ const DEFAULT_AOC_PREFS = Object.freeze({
   discipline: 'alchemy',
   invScope: 'all',
   fontScale: 1,
+  updateChannel: 'stable',
+  updateRepo: AOC_DEFAULT_UPDATE_REPO,
+  updateManifestUrl: '',
   launcherPos: null,
   manualSkyPreset: 'none',
   alchemySolvent: 'water',
@@ -2837,6 +2910,9 @@ function loadAocPrefs(fallbackWin) {
       fontScale: Number.isFinite(parsed.fontScale)
         ? Math.min(1.3, Math.max(0.9, parsed.fontScale))
         : 1,
+      updateChannel: ['stable', 'dev', 'custom'].includes(parsed.updateChannel) ? parsed.updateChannel : 'stable',
+      updateRepo: typeof parsed.updateRepo === 'string' ? parsed.updateRepo.slice(0, 200) : '',
+      updateManifestUrl: typeof parsed.updateManifestUrl === 'string' ? parsed.updateManifestUrl.slice(0, 1000) : '',
       launcherPos: parsed.launcherPos &&
         Number.isFinite(parsed.launcherPos.x) &&
         Number.isFinite(parsed.launcherPos.y)
@@ -2869,6 +2945,375 @@ function saveAocPrefs(patch, fallbackWin) {
     // Ignore storage quota or private mode failures
   }
   return next;
+}
+
+// ---- src/bridge/updateService.js ----
+const AOC_UPDATE_BUNDLE_PATH = 'dist/astaria-occult-crafting.bundle.js';
+const AOC_UPDATE_CACHE_KEY = 'aoc_update_cache_v1';
+const AOC_UPDATE_COOLDOWN_MS = 5 * 60 * 1000;
+const AOC_UPDATE_FAILURE_COOLDOWN_MS = 15 * 1000;
+
+function normalizeAocRepo(raw) {
+  const value = String(raw || '').trim()
+    .replace(/^https?:\/\/github\.com\//i, '')
+    .replace(/^git@github\.com:/i, '')
+    .replace(/\/+$/, '')
+    .replace(/\.git$/i, '');
+  const match = value.match(/^([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)$/);
+  return match ? match[1] + '/' + match[2] : '';
+}
+
+function normalizeAocManifestUrl(raw) {
+  const value = String(raw || '').trim();
+  if (!value) return '';
+  try {
+    const url = new URL(value);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') return '';
+    return url.href;
+  } catch (_) {
+    return '';
+  }
+}
+
+function buildAocBundleUrl(repo, ref, node) {
+  const hosts = node === 'gcore'
+    ? ['gcore.jsdelivr.net']
+    : (node === 'testingcf' ? ['testingcf.jsdelivr.net'] : (node === 'cdn' ? ['cdn.jsdelivr.net'] : ['fastly.jsdelivr.net', 'cdn.jsdelivr.net', 'testingcf.jsdelivr.net']));
+  return hosts.map((host) => 'https://' + host + '/gh/' + repo + '@' + ref + '/' + AOC_UPDATE_BUNDLE_PATH);
+}
+
+async function fetchAocText(url, options) {
+  const opts = options || {};
+  const fetchImpl = opts.fetchImpl || (typeof fetch === 'function' ? fetch : null);
+  if (!fetchImpl) throw new Error('fetch_unavailable');
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  const timer = controller ? setTimeout(() => controller.abort(), opts.timeoutMs || 2500) : null;
+  try {
+    const response = await fetchImpl(url, {
+      method: 'GET',
+      cache: 'no-store',
+      redirect: 'follow',
+      ...(controller ? { signal: controller.signal } : {})
+    });
+    if (!response || response.ok === false) {
+      const error = new Error('http_' + (response && response.status));
+      error.status = response && response.status;
+      error.retryAfter = response && response.headers && response.headers.get ? response.headers.get('retry-after') : null;
+      throw error;
+    }
+    return await response.text();
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function parseAocTagsPayload(text) {
+  let data;
+  try { data = JSON.parse(text); } catch (_) { return []; }
+  if (!Array.isArray(data)) return [];
+  return data.map((entry) => normalizeAocVersionTag(entry && (entry.name || entry.version || entry.tag_name))).filter(Boolean);
+}
+
+function parseAocJsdelivrVersions(text) {
+  let data;
+  try { data = JSON.parse(text); } catch (_) { return []; }
+  if (!data || !Array.isArray(data.versions)) return [];
+  return data.versions.map((entry) => normalizeAocVersionTag(entry && entry.version)).filter(Boolean);
+}
+
+function selectAocRemoteVersion(tags, currentVersion, channel) {
+  const candidates = tags.filter((tag) => {
+    const parsed = parseAocSemVerForUpdate(tag);
+    if (!parsed) return false;
+    if (channel === 'dev') return true;
+    return parsed.pre.length === 0 && !parsed.dev;
+  });
+  candidates.sort((a, b) => compareAocSemVer(b, a));
+  return candidates[0] || null;
+}
+
+function parseAocSemVerForUpdate(raw) {
+  // Kept local to avoid exporting a second parser through the flattened bundle namespace.
+  const match = String(raw || '').match(/^v?(\d+)(?:\.(\d+))?(?:\.(\d+))?(?:-([0-9A-Za-z.-]+))?(?:\+([0-9A-Za-z.-]+))?$/);
+  if (!match) return null;
+  return { pre: match[4] ? match[4].split('.') : [], dev: (match[5] || '').split('.').includes('dev') };
+}
+
+function readAocUpdateCache(storage) {
+  try {
+    const raw = storage && storage.getItem(AOC_UPDATE_CACHE_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch (_) { return null; }
+}
+
+function writeAocUpdateCache(storage, value) {
+  try {
+    if (storage) storage.setItem(AOC_UPDATE_CACHE_KEY, JSON.stringify(value));
+  } catch (_) { /* Storage is optional in sandboxed/Tauri contexts. */ }
+}
+
+async function checkAocUpdates(options) {
+  const opts = options || {};
+  const channel = ['stable', 'dev', 'custom'].includes(opts.channel) ? opts.channel : 'stable';
+  const repo = normalizeAocRepo(opts.repo);
+  const manifestUrl = normalizeAocManifestUrl(opts.manifestUrl);
+  const currentVersion = normalizeAocVersionTag(opts.currentVersion) || 'v0.0.0';
+  const now = Number.isFinite(opts.now) ? opts.now : Date.now();
+  const storage = opts.storage;
+  const cached = readAocUpdateCache(storage);
+  const cacheKey = channel + '|' + (channel === 'custom' ? manifestUrl : repo);
+  if (!opts.force && cached && cached.key === cacheKey && cached.ok && now - cached.at < AOC_UPDATE_COOLDOWN_MS) {
+    return { ...cached.result, cached: true, checkedAt: cached.at };
+  }
+  if (!opts.force && cached && cached.key === cacheKey && !cached.ok && now - cached.at < AOC_UPDATE_FAILURE_COOLDOWN_MS) {
+    return { ok: false, reason: cached.result.reason || 'check_failed', coolingDown: true, cached: true };
+  }
+
+  let result;
+  if (channel === 'custom') {
+    if (!manifestUrl) {
+      result = { ok: false, reason: 'manifest_missing', message: '请先填写自定义更新清单地址。' };
+    } else {
+      try {
+        const text = await fetchAocText(manifestUrl, opts);
+        if (/^\s*</.test(text)) throw new Error('invalid_manifest');
+        const manifest = JSON.parse(text);
+        const version = normalizeAocVersionTag(manifest.version);
+        const url = normalizeAocManifestUrl(manifest.url);
+        if (!version || !url) throw new Error('invalid_manifest');
+        result = {
+          ok: true,
+          channel,
+          currentVersion,
+          remoteVersion: version,
+          hasUpdate: compareAocSemVer(version, currentVersion) > 0,
+          sameLineSafe: compareMajorMinor(version, currentVersion) === 0,
+          url,
+          notes: typeof manifest.notes === 'string' ? manifest.notes.slice(0, 500) : '',
+          source: manifestUrl
+        };
+      } catch (error) {
+        result = { ok: false, reason: 'manifest_failed', message: '更新清单读取失败：' + (error.message || '网络错误') };
+      }
+    }
+  } else {
+    if (!repo) {
+      result = { ok: false, reason: 'repo_missing', message: '尚未配置发布仓库，请填写 GitHub owner/repo。' };
+    } else if (channel === 'dev') {
+      result = await checkAocDevChannel(repo, currentVersion, opts);
+    } else {
+      result = await checkAocStableChannel(repo, currentVersion, opts);
+    }
+  }
+
+  const wrapped = { key: cacheKey, ok: result.ok, at: now, result };
+  writeAocUpdateCache(storage, wrapped);
+  return { ...result, cached: false, checkedAt: now };
+}
+
+function compareMajorMinor(a, b) {
+  const pa = parseAocSemVerForUpdate(a);
+  const pb = parseAocSemVerForUpdate(b);
+  if (!pa || !pb) return 1;
+  const na = String(a).match(/^v?(\d+)\.(\d+)/);
+  const nb = String(b).match(/^v?(\d+)\.(\d+)/);
+  return na && nb && na[1] === nb[1] && na[2] === nb[2] ? 0 : 1;
+}
+
+async function checkAocStableChannel(repo, currentVersion, opts) {
+  const tagsApi = 'https://api.github.com/repos/' + repo + '/tags?per_page=100';
+  const versionsApi = 'https://data.jsdelivr.com/v1/packages/gh/' + repo;
+  let tags = [];
+  let source = tagsApi;
+  try {
+    tags = parseAocTagsPayload(await fetchAocText(tagsApi, opts));
+    if (!tags.length) throw new Error('empty_tags');
+  } catch (_) {
+    source = versionsApi;
+    try {
+      tags = parseAocJsdelivrVersions(await fetchAocText(versionsApi, opts));
+    } catch (error) {
+      return { ok: false, reason: 'remote_failed', message: '正式渠道暂时不可达：' + (error.message || '网络错误') };
+    }
+  }
+  const remoteVersion = selectAocRemoteVersion(tags, currentVersion, 'stable');
+  if (!remoteVersion) return { ok: false, reason: 'no_stable_version', message: '发布仓库中未找到正式版本。' };
+  return {
+    ok: true,
+    channel: 'stable',
+    currentVersion,
+    remoteVersion,
+    hasUpdate: compareAocSemVer(remoteVersion, currentVersion) > 0,
+    sameLineSafe: compareMajorMinor(remoteVersion, currentVersion) === 0,
+    url: buildAocBundleUrl(repo, remoteVersion, 'cdn')[0],
+    notes: '',
+    source
+  };
+}
+
+async function checkAocDevChannel(repo, currentVersion, opts) {
+  const urls = buildAocBundleUrl(repo, 'main', 'fastly');
+  for (let i = 0; i < urls.length; i++) {
+    try {
+      const code = await fetchAocText(urls[i], { ...opts, timeoutMs: opts.timeoutMs || 2500 });
+      const validation = validateAocBundle(code);
+      if (!validation.ok) continue;
+      return {
+        ok: true,
+        channel: 'dev',
+        currentVersion,
+        remoteVersion: validation.version,
+        hasUpdate: compareAocSemVer(validation.version, currentVersion) > 0,
+        sameLineSafe: compareMajorMinor(validation.version, currentVersion) === 0,
+        url: urls[i],
+        notes: '',
+        source: urls[i]
+      };
+    } catch (_) { /* try next non-gcore node */ }
+  }
+  return { ok: false, reason: 'remote_failed', message: '开发渠道节点均不可达。' };
+}
+
+function validateAocBundle(code, expectedVersion) {
+  const text = String(code || '');
+  if (/^\s*</.test(text) || /text\/html/i.test(text.slice(0, 200))) return { ok: false, reason: 'html_response' };
+  if (!text || text.length < 1000) return { ok: false, reason: 'empty_bundle' };
+  const version = extractAocBundleVersion(text);
+  if (!version) return { ok: false, reason: 'version_missing' };
+  if (expectedVersion && version !== normalizeAocVersionTag(expectedVersion)) {
+    return { ok: false, reason: 'version_mismatch', expectedVersion, actualVersion: version };
+  }
+  if (!/__AOC_API__/.test(text.slice(0, 4096)) && !/bootstrapAstariaOccultCrafting/.test(text)) {
+    return { ok: false, reason: 'entry_missing' };
+  }
+  return { ok: true, version, bytes: text.length };
+}
+
+async function downloadAocUpdate(result, options) {
+  const opts = options || {};
+  if (!result || !result.url) return { ok: false, reason: 'update_missing' };
+  try {
+    const code = await fetchAocText(result.url, { ...opts, timeoutMs: opts.timeoutMs || 6000 });
+    const validation = validateAocBundle(code, result.remoteVersion);
+    if (!validation.ok) return validation;
+    return { ok: true, code, version: validation.version, url: result.url };
+  } catch (error) {
+    return { ok: false, reason: 'download_failed', message: '新版下载失败：' + (error.message || '网络错误') };
+  }
+}
+
+function getAocScriptId(host) {
+  let id = '';
+  try { id = typeof host.getScriptId === 'function' ? String(host.getScriptId() || '') : ''; } catch (_) {}
+  if (!id) {
+    try { id = String(host.getIframeName && host.getIframeName() || '').match(/TH-script--[^-]+--(.+)$/)?.[1] || ''; } catch (_) {}
+  }
+  return id;
+}
+
+function walkAocScriptNodes(node, visit, seen) {
+  if (!node || typeof node !== 'object') return;
+  if (seen.has(node)) return;
+  seen.add(node);
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) walkAocScriptNodes(node[i], visit, seen);
+    return;
+  }
+  visit(node);
+  if (Array.isArray(node.scripts)) walkAocScriptNodes(node.scripts, visit, seen);
+  if (Array.isArray(node.folders)) walkAocScriptNodes(node.folders, visit, seen);
+}
+
+function scanAocHostScript(host) {
+  const scriptId = getAocScriptId(host);
+  if (!scriptId) return { scriptId: '', scope: null, node: null, trees: null };
+  for (const scope of ['global', 'character', 'preset']) {
+    try {
+      const trees = host.getScriptTrees({ type: scope });
+      let found = null;
+      walkAocScriptNodes(trees, (node) => {
+        if (found) return;
+        if (String(node.id ?? node.scriptId ?? '') === scriptId) found = node;
+      }, new Set());
+      if (found) return { scriptId, scope, node: found, trees };
+    } catch (_) { /* unopened character scope etc. */ }
+  }
+  return { scriptId, scope: null, node: null, trees: null };
+}
+
+function getAocScriptBody(node) {
+  const field = ['content', 'script', 'code'].find((key) => typeof node[key] === 'string');
+  return { field: field || 'content', body: field ? node[field] : '' };
+}
+
+async function persistAocUpdate(options) {
+  const opts = options || {};
+  const host = opts.host;
+  if (!host || typeof host.updateScriptTreesWith !== 'function') return { ok: false, reason: 'update_api_missing' };
+  const scan = scanAocHostScript(host);
+  if (!scan.node) return { ok: false, reason: 'script_not_found' };
+  const current = getAocScriptBody(scan.node);
+  const importMatch = current.body.match(/import\s*\(\s*['"](https?:\/\/[^'"]*\/dist\/astaria-occult-crafting\.bundle\.js(?:\?[^'"]*)?)['"]\s*\)/i)
+    || current.body.match(/import\s+[^;\n]*?\s+from\s+['"](https?:\/\/[^'"]*\/dist\/astaria-occult-crafting\.bundle\.js(?:\?[^'"]*)?)['"]/i);
+  if (!importMatch) return { ok: false, reason: 'offline_package', message: '当前是离线内嵌包，不能安全改写正文；请下载新版 JSON 重新导入。' };
+  if (!opts.url || !/^https?:\/\//.test(opts.url) || /raw\.githubusercontent\.com/i.test(opts.url)) {
+    return { ok: false, reason: 'invalid_persist_url' };
+  }
+  const cleanUrl = String(opts.url).replace(/[?#].*$/, '');
+  let replaced = false;
+  const replace = (node) => {
+    if (Array.isArray(node)) return node.map(replace);
+    if (!node || typeof node !== 'object') return node;
+    if (String(node.id ?? node.scriptId ?? '') === scan.scriptId) {
+      replaced = true;
+      return { ...node, [current.field]: current.body.replace(importMatch[1], cleanUrl), url: cleanUrl };
+    }
+    return {
+      ...node,
+      ...(Array.isArray(node.scripts) ? { scripts: node.scripts.map(replace) } : {}),
+      ...(Array.isArray(node.folders) ? { folders: node.folders.map(replace) } : {})
+    };
+  };
+  let timer;
+  try {
+    await Promise.race([
+      Promise.resolve(host.updateScriptTreesWith(replace, { type: scan.scope })),
+      new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('timeout')), 3500); })
+    ]);
+    if (!replaced) return { ok: false, reason: 'script_not_found' };
+    return { ok: true, scope: scan.scope, url: cleanUrl };
+  } catch (error) {
+    return { ok: false, reason: error && error.message === 'timeout' ? 'timeout' : 'update_failed', message: error.message || '写库失败' };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function hotUpdateAocInSession(options) {
+  const opts = options || {};
+  const host = opts.host;
+  const topWin = opts.topWin;
+  if (!host || !topWin || typeof opts.evalCode !== 'function') return { ok: false, reason: 'hot_update_unavailable' };
+  const scan = scanAocHostScript(host);
+  if (!scan.node) return { ok: false, reason: 'rollback_unavailable', message: '无法读取当前脚本正文，拒绝执行不可回滚的热更新。' };
+  const previous = getAocScriptBody(scan.node).body;
+  if (!previous || extractAocBundleVersion(previous) == null) return { ok: false, reason: 'rollback_unavailable' };
+  if (opts.isDestroyed && opts.isDestroyed()) return { ok: false, reason: 'destroyed' };
+  if (typeof opts.closePanel === 'function') opts.closePanel();
+  const oldInstance = topWin.__AOC_INSTANCE__;
+  if (oldInstance && typeof oldInstance.destroy === 'function') oldInstance.destroy();
+  try {
+    opts.evalCode(opts.code);
+    const nextInstance = topWin.__AOC_INSTANCE__;
+    const expectedVersion = extractAocBundleVersion(opts.code);
+    if (!nextInstance || nextInstance === oldInstance || normalizeAocVersionTag(nextInstance.version) !== expectedVersion) {
+      throw new Error('new_instance_missing:' + (nextInstance ? String(nextInstance.version) : 'none') + ':' + expectedVersion);
+    }
+    return { ok: true, version: expectedVersion, persisted: false };
+  } catch (error) {
+    try { opts.evalCode(previous); } catch (_) { /* preserve original error */ }
+    return { ok: false, reason: 'execution_failed', message: error.message || '新版执行失败，已尝试恢复旧版。' };
+  }
 }
 
 // ---- src/bridge/inventoryScanner.js ----
@@ -5254,9 +5699,23 @@ const AOC_WORKBENCH_CSS = `
 }
 
 .aoc-btn-icon {
+  position: relative;
   width: 30px;
   height: 30px;
   padding: 0;
+}
+
+.aoc-btn-icon.aoc-has-update-dot::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: #e2564f;
+  box-shadow: 0 0 0 2px var(--aoc-shell-fallback-bg), 0 0 8px rgba(226, 86, 79, 0.7);
+  pointer-events: none;
 }
 
 .aoc-btn-active {
@@ -6669,7 +7128,10 @@ select.aoc-input {
 .aoc-settings-popover {
   top: 54px;
   right: 14px;
-  width: min(376px, calc(100% - 24px));
+  width: min(408px, calc(100% - 24px));
+  max-height: calc(100vh - 76px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   z-index: 32;
 }
 
@@ -6679,6 +7141,154 @@ select.aoc-input {
   justify-content: space-between;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.aoc-settings-label {
+  color: var(--aoc-ink-secondary);
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  font-weight: 600;
+}
+
+.aoc-scale-stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.aoc-scale-value {
+  min-width: 48px;
+  text-align: center;
+  color: var(--aoc-accent);
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  font-weight: 700;
+}
+
+.aoc-settings-divider {
+  height: 1px;
+  background: var(--aoc-border);
+  margin: 2px 0;
+}
+
+.aoc-version-card {
+  border: 1px solid var(--aoc-border);
+  border-radius: 10px;
+  padding: 10px;
+  background: linear-gradient(135deg, var(--aoc-card-bg), transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aoc-version-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.aoc-version-kicker {
+  display: block;
+  color: var(--aoc-ink-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: calc(10px * var(--aoc-font-scale, 1));
+  line-height: 1.2;
+  letter-spacing: 0.16em;
+}
+
+.aoc-version-number {
+  margin-top: 3px;
+  color: var(--aoc-ink);
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: calc(26px * var(--aoc-font-scale, 1));
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  font-variant-numeric: lining-nums tabular-nums;
+}
+
+.aoc-version-number > span {
+  margin-right: 3px;
+  color: var(--aoc-accent);
+  font-size: 0.48em;
+  vertical-align: 0.28em;
+}
+
+.aoc-version-meta {
+  display: block;
+  margin-top: 4px;
+  color: var(--aoc-ink-muted);
+  font-size: calc(10px * var(--aoc-font-scale, 1));
+}
+
+.aoc-version-badge {
+  flex: 0 0 auto;
+  padding: 3px 7px;
+  border: 1px solid var(--aoc-border);
+  border-radius: 999px;
+  color: var(--aoc-ink-secondary);
+  font-size: calc(10px * var(--aoc-font-scale, 1));
+  line-height: 1.2;
+}
+
+.aoc-version-badge.aoc-update-available {
+  border-color: rgba(226, 160, 87, 0.55);
+  color: var(--aoc-accent);
+  background: var(--aoc-accent-soft);
+}
+
+.aoc-version-badge.aoc-update-crossline {
+  border-color: rgba(226, 160, 87, 0.4);
+  color: var(--aoc-warn);
+}
+
+.aoc-channel-pill {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+}
+
+.aoc-update-input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 6px 8px;
+  border: 1px solid var(--aoc-border);
+  border-radius: 7px;
+  background: var(--aoc-tube-bg);
+  color: var(--aoc-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: calc(10.5px * var(--aoc-font-scale, 1));
+  outline: none;
+}
+
+.aoc-update-input:focus {
+  border-color: var(--aoc-accent);
+}
+
+.aoc-update-input[hidden] {
+  display: none;
+}
+
+.aoc-update-status {
+  min-width: 0;
+  color: var(--aoc-ink-secondary);
+  font-size: calc(10.5px * var(--aoc-font-scale, 1));
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.aoc-update-status.aoc-update-error { color: var(--aoc-warn); }
+.aoc-update-status.aoc-update-success { color: var(--aoc-accent); }
+
+.aoc-update-actions {
+  flex-wrap: nowrap;
+}
+
+.aoc-update-note {
+  margin: 0;
+  color: var(--aoc-ink-muted);
+  font-size: calc(10px * var(--aoc-font-scale, 1));
+  line-height: 1.4;
 }
 
 .aoc-prompt-textarea {
@@ -7332,6 +7942,7 @@ select.aoc-input {
     right: 8px;
     width: auto;
     top: 86px;
+    max-height: calc(100vh - 100px);
   }
 
   .aoc-prep-popover {
@@ -7644,6 +8255,7 @@ function createCraftingWorkbench(options) {
   const win = resolveTopWindow(options && options.win);
   const doc = win && win.document;
   const provider = options && options.provider;
+  const scriptWin = options && options.scriptWin ? options.scriptWin : win;
   const onThemeChange = (options && options.onThemeChange) || function () {};
 
   if (!win || !doc || !doc.body) {
@@ -7669,10 +8281,18 @@ function createCraftingWorkbench(options) {
 
   const state = {
     open: false,
+    disposed: false,
     theme: prefs.theme === 'parchment' ? 'parchment' : 'obsidian',
     revealMode: prefs.revealMode === 'open' ? 'open' : 'blackbox',
     discipline: prefs.discipline || 'alchemy',
     invScope: prefs.invScope === 'occult' ? 'occult' : 'all',
+    fontScale: Number.isFinite(prefs.fontScale) ? Math.min(1.3, Math.max(0.9, prefs.fontScale)) : 1,
+    updateChannel: ['stable', 'dev', 'custom'].includes(prefs.updateChannel) ? prefs.updateChannel : 'stable',
+    updateRepo: typeof prefs.updateRepo === 'string' ? prefs.updateRepo : '',
+    updateManifestUrl: typeof prefs.updateManifestUrl === 'string' ? prefs.updateManifestUrl : '',
+    updateStatus: null,
+    updateBusy: false,
+    updateError: '',
     alchemySolvent: prefs.alchemySolvent === 'oil' ? 'oil' : 'water',
     customPromptEnabled: Boolean(prefs.customPromptEnabled),
     customPromptMode: prefs.customPromptMode === 'append' ? 'append' : 'replace',
@@ -7738,9 +8358,19 @@ function createCraftingWorkbench(options) {
       '<div class="aoc-popover aoc-sky-popover" data-aoc-section="sky-popover"></div>' +
       '<div class="aoc-popover aoc-settings-popover" data-aoc-section="settings-popover">' +
         '<div class="aoc-inv-title-row">' +
-          '<span class="aoc-section-label">' + renderAocIcon('settings', 14) + ' 自定义叙事提示词（仅存本机）</span>' +
+          '<span class="aoc-section-label">' + renderAocIcon('settings', 14) + ' 叙事与显示设置</span>' +
           '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="close-popovers">' + renderAocIcon('close', 12) + '</button>' +
         '</div>' +
+        '<div class="aoc-settings-row aoc-display-row">' +
+          '<span class="aoc-settings-label">界面字号</span>' +
+          '<div class="aoc-scale-stepper" role="group" aria-label="界面字号缩放">' +
+            '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-icon" data-aoc-action="adjust-font-scale" data-aoc-value="-1" aria-label="缩小界面字号">−</button>' +
+            '<output class="aoc-scale-value aoc-tabular" data-aoc-role="font-scale-value">100%</output>' +
+            '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-icon" data-aoc-action="adjust-font-scale" data-aoc-value="1" aria-label="放大界面字号">+</button>' +
+            '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="reset-font-scale">重置</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="aoc-settings-divider"></div>' +
         '<div class="aoc-settings-row">' +
           '<button type="button" role="switch" aria-checked="false" aria-label="启用自定义叙事提示词" class="aoc-switch" data-aoc-action="toggle-custom-prompt" data-aoc-input="custom-prompt-enabled">' +
             '<span class="aoc-switch-track"><span class="aoc-switch-thumb"></span></span>' +
@@ -7766,6 +8396,30 @@ function createCraftingWorkbench(options) {
             '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-custom-prompt">清空</button>' +
           '</div>' +
         '</div>' +
+        '<div class="aoc-settings-divider"></div>' +
+        '<section class="aoc-version-card" aria-label="版本与热更新">' +
+          '<div class="aoc-version-head">' +
+            '<div>' +
+              '<span class="aoc-version-kicker">ASTARIA OCCULT ATELIER</span>' +
+              '<div class="aoc-version-number"><span>v</span>' + aocEscapeHtml(AOC_VERSION) + '</div>' +
+              '<span class="aoc-version-meta">本地脚本 · 规范 ' + aocEscapeHtml(AOC_BUILD_META.specVersion) + '</span>' +
+            '</div>' +
+            '<span class="aoc-version-badge" data-aoc-role="update-badge">当前版本</span>' +
+          '</div>' +
+          '<div class="aoc-tier-pill aoc-channel-pill" role="group" aria-label="热更新渠道">' +
+            '<button type="button" data-aoc-action="set-update-channel" data-aoc-value="stable">正式版</button>' +
+            '<button type="button" data-aoc-action="set-update-channel" data-aoc-value="dev">开发版</button>' +
+            '<button type="button" data-aoc-action="set-update-channel" data-aoc-value="custom">自定义</button>' +
+          '</div>' +
+          '<input class="aoc-update-input" data-aoc-input="update-repo" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="GitHub 仓库：owner/repo" aria-label="热更新 GitHub 仓库" />' +
+          '<input class="aoc-update-input" data-aoc-input="update-manifest" type="url" inputmode="url" autocomplete="off" spellcheck="false" placeholder="自定义清单 URL（JSON：version / url / notes）" aria-label="自定义更新清单地址" hidden />' +
+          '<div class="aoc-update-status" data-aoc-role="update-status" role="status" aria-live="polite">填写发布仓库后即可检查更新；未配置时不会发起网络请求。</div>' +
+          '<div class="aoc-settings-row aoc-update-actions">' +
+            '<button type="button" class="aoc-btn aoc-btn-sm" data-aoc-action="check-updates">检查更新</button>' +
+            '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-primary" data-aoc-action="apply-update" disabled>本次会话热更新</button>' +
+          '</div>' +
+          '<p class="aoc-update-note">热更新前会校验版本与入口并保留回滚；离线内嵌包刷新后恢复，如需永久固定请重新导入新版 JSON。</p>' +
+        '</section>' +
       '</div>' +
       '<div class="aoc-body" data-aoc-role="body-grid">' +
         '<aside class="aoc-col aoc-col-inventory" data-aoc-section="inventory">' +
@@ -7843,6 +8497,12 @@ function createCraftingWorkbench(options) {
   const $settingsPopover = overlay.querySelector('[data-aoc-section="settings-popover"]');
   const $customPromptSwitch = overlay.querySelector('[data-aoc-input="custom-prompt-enabled"]');
   const $customPromptTextarea = overlay.querySelector('[data-aoc-input="custom-prompt"]');
+  const $fontScaleValue = overlay.querySelector('[data-aoc-role="font-scale-value"]');
+  const $updateRepoInput = overlay.querySelector('[data-aoc-input="update-repo"]');
+  const $updateManifestInput = overlay.querySelector('[data-aoc-input="update-manifest"]');
+  const $updateBadge = overlay.querySelector('[data-aoc-role="update-badge"]');
+  const $updateStatus = overlay.querySelector('[data-aoc-role="update-status"]');
+  const $applyUpdateButton = overlay.querySelector('[data-aoc-action="apply-update"]');
   const $bodyGrid = overlay.querySelector('[data-aoc-role="body-grid"]');
   const $invPanel = overlay.querySelector('[data-aoc-section="inventory"]');
   const $invCount = overlay.querySelector('[data-aoc-role="inv-count"]');
@@ -8267,7 +8927,7 @@ function createCraftingWorkbench(options) {
             renderAocIcon('eyeOpen', 12) + ' 明牌' +
           '</button>' +
         '</div>' +
-        '<button type="button" class="aoc-btn aoc-btn-icon' + (state.customPromptEnabled && state.customPromptText.trim() ? ' aoc-btn-active' : '') + '" data-aoc-action="toggle-settings-popover" aria-label="自定义提示词设置" title="自定义叙事提示词设置">' +
+        '<button type="button" class="aoc-btn aoc-btn-icon' + (state.customPromptEnabled && state.customPromptText.trim() ? ' aoc-btn-active' : '') + (state.updateStatus && state.updateStatus.ok && state.updateStatus.hasUpdate && state.updateStatus.sameLineSafe ? ' aoc-has-update-dot' : '') + '" data-aoc-action="toggle-settings-popover" aria-label="自定义提示词设置" title="自定义叙事提示词设置">' +
           renderAocIcon('settings', 14) +
         '</button>' +
         '<button type="button" class="aoc-btn aoc-btn-icon" data-aoc-action="refresh-inv" title="只读刷新背包">' +
@@ -8333,7 +8993,107 @@ function createCraftingWorkbench(options) {
     if ($customPromptTextarea && doc.activeElement !== $customPromptTextarea) {
       $customPromptTextarea.value = state.customPromptText || '';
     }
+    if ($fontScaleValue) $fontScaleValue.textContent = Math.round(state.fontScale * 100) + '%';
+    const channelBtns = $settingsPopover.querySelectorAll('[data-aoc-action="set-update-channel"]');
+    for (let i = 0; i < channelBtns.length; i++) {
+      channelBtns[i].classList.toggle('aoc-active', channelBtns[i].getAttribute('data-aoc-value') === state.updateChannel);
+    }
+    if ($updateRepoInput && doc.activeElement !== $updateRepoInput) $updateRepoInput.value = state.updateRepo;
+    if ($updateManifestInput && doc.activeElement !== $updateManifestInput) $updateManifestInput.value = state.updateManifestUrl;
+    if ($updateRepoInput) $updateRepoInput.hidden = state.updateChannel === 'custom';
+    if ($updateManifestInput) $updateManifestInput.hidden = state.updateChannel !== 'custom';
+
+    const status = state.updateStatus;
+    if ($updateBadge) {
+      $updateBadge.classList.toggle('aoc-update-available', Boolean(status && status.ok && status.hasUpdate && status.sameLineSafe));
+      $updateBadge.classList.toggle('aoc-update-crossline', Boolean(status && status.ok && status.hasUpdate && !status.sameLineSafe));
+      $updateBadge.textContent = state.updateBusy
+        ? '检测中'
+        : (status && status.ok && status.hasUpdate
+          ? ('可更新 v' + status.remoteVersion.replace(/^v/, ''))
+          : (status && status.ok ? '已是最新' : '当前版本'));
+    }
+    if ($updateStatus) {
+      $updateStatus.classList.toggle('aoc-update-error', Boolean(state.updateError || (status && !status.ok)));
+      $updateStatus.classList.toggle('aoc-update-success', Boolean(status && status.ok && status.hasUpdate));
+      $updateStatus.textContent = state.updateBusy
+        ? '正在连接更新渠道…'
+        : (state.updateError || (status && status.message) || (status && status.ok
+          ? (status.hasUpdate
+            ? ('发现 v' + status.remoteVersion.replace(/^v/, '') + (status.sameLine ? ' · 同线安全更新' : ' · 跨小版本，请核对兼容性'))
+            : '当前渠道未发现更新。')
+          : '填写发布仓库后即可检查更新；未配置时不会发起网络请求。'));
+    }
+    if ($applyUpdateButton) {
+      $applyUpdateButton.disabled = state.updateBusy || !status || !status.ok || !status.hasUpdate;
+      $applyUpdateButton.textContent = state.updateBusy ? '处理中…' : '本次会话热更新';
+    }
   }
+
+  function applyFontScale(next) {
+    state.fontScale = Math.round(Math.min(1.3, Math.max(0.9, next)) * 100) / 100;
+    overlay.style.setProperty('--aoc-font-scale', String(state.fontScale));
+    saveAocPrefs({ fontScale: state.fontScale }, win);
+    renderSettingsPopover();
+  }
+
+  function setUpdateChannel(channel) {
+    state.updateChannel = ['stable', 'dev', 'custom'].includes(channel) ? channel : 'stable';
+    state.updateStatus = null;
+    state.updateError = '';
+    saveAocPrefs({ updateChannel: state.updateChannel }, win);
+    renderSettingsPopover();
+  }
+
+  async function runUpdateCheck(force) {
+    if (state.updateBusy) return;
+    state.updateBusy = true;
+    state.updateError = '';
+    renderSettingsPopover();
+    let storage = null;
+    try { storage = win.localStorage; } catch (_) {}
+    const result = await checkAocUpdates({
+      currentVersion: AOC_VERSION,
+      channel: state.updateChannel,
+      repo: state.updateRepo,
+      manifestUrl: state.updateManifestUrl,
+      storage,
+      force: Boolean(force)
+    });
+    state.updateBusy = false;
+    state.updateStatus = result;
+    if (!result.ok && result.message) state.updateError = result.message;
+    renderSettingsPopover();
+  }
+
+  async function applyDownloadedUpdate() {
+    const status = state.updateStatus;
+    if (!status || !status.ok || !status.hasUpdate || state.updateBusy) return;
+    state.updateBusy = true;
+    state.updateError = '';
+    renderSettingsPopover();
+    const downloaded = await downloadAocUpdate(status);
+    if (!downloaded.ok) {
+      state.updateBusy = false;
+      state.updateError = downloaded.message || '新版下载或校验失败。';
+      renderSettingsPopover();
+      return;
+    }
+    const result = await hotUpdateAocInSession({
+      host: scriptWin,
+      topWin: win,
+      code: downloaded.code,
+      evalCode: (code) => (0, eval)(code),
+      closePanel: () => close(),
+      isDestroyed: () => state.disposed
+    });
+    if (!result.ok) {
+      state.updateBusy = false;
+      state.updateError = result.message || '热更新失败：' + result.reason;
+      renderSettingsPopover();
+    }
+  }
+
 
   function renderInventory() {
     $bodyGrid.classList.toggle('aoc-inv-collapsed', Boolean(state.invCollapsed));
@@ -8858,6 +9618,7 @@ function createCraftingWorkbench(options) {
 
   function renderAll() {
     overlay.classList.toggle('aoc-open', Boolean(state.open));
+    overlay.style.setProperty('--aoc-font-scale', String(state.fontScale));
     overlay.classList.remove('aoc-theme-parchment', 'aoc-theme-obsidian');
     overlay.classList.add('aoc-theme-' + state.theme);
     const { skyContext, reaction, composed, actionText } = computeCurrentReaction();
@@ -9004,6 +9765,17 @@ function createCraftingWorkbench(options) {
           state.preprocessItem = null;
         }
         renderAll();
+        if (state.settingsPopoverOpen) runUpdateCheck(false);
+      } else if (action === 'adjust-font-scale') {
+        applyFontScale(state.fontScale + (val === '-1' ? -0.05 : 0.05));
+      } else if (action === 'reset-font-scale') {
+        applyFontScale(1);
+      } else if (action === 'set-update-channel') {
+        setUpdateChannel(val);
+      } else if (action === 'check-updates') {
+        runUpdateCheck(true);
+      } else if (action === 'apply-update') {
+        applyDownloadedUpdate();
       } else if (action === 'toggle-custom-prompt') {
         state.customPromptEnabled = !state.customPromptEnabled;
         saveAocPrefs({ customPromptEnabled: state.customPromptEnabled }, win);
@@ -9434,6 +10206,25 @@ function createCraftingWorkbench(options) {
     });
   }
 
+  if ($updateRepoInput) {
+    $updateRepoInput.addEventListener('input', () => {
+      state.updateRepo = $updateRepoInput.value;
+      state.updateStatus = null;
+      state.updateError = '';
+      saveAocPrefs({ updateRepo: state.updateRepo }, win);
+      renderSettingsPopover();
+    });
+  }
+  if ($updateManifestInput) {
+    $updateManifestInput.addEventListener('input', () => {
+      state.updateManifestUrl = $updateManifestInput.value;
+      state.updateStatus = null;
+      state.updateError = '';
+      saveAocPrefs({ updateManifestUrl: state.updateManifestUrl }, win);
+      renderSettingsPopover();
+    });
+  }
+
   overlay.addEventListener('change', (ev) => {
     const t = ev.target;
     if (!t || !t.getAttribute) return;
@@ -9547,6 +10338,8 @@ function createCraftingWorkbench(options) {
       };
     },
     destroy() {
+      if (state.disposed) return;
+      state.disposed = true;
       if (state.dropPulseTimer) clearTimeout(state.dropPulseTimer);
       if (state.sealCloseTimer) clearTimeout(state.sealCloseTimer);
       clearFlyoutTimers();
@@ -9589,6 +10382,7 @@ function bootstrapAstariaOccultCrafting(customWin) {
 
   const workbench = createCraftingWorkbench({
     win: topWin,
+    scriptWin: customWin || topWin,
     provider,
     onThemeChange(themeName) {
       if (launcher) launcher.updateTheme(themeName);
