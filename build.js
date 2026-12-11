@@ -15,6 +15,7 @@ const MODULE_ORDER = [
   'src/core/slotAllocation.js',
   'src/core/grimoireEngine.js',
   'src/core/reactionOperators.js',
+  'src/core/skyEphemeris.js',
   'src/core/riddleComposer.js',
   'src/core/actionTextBuilder.js',
   'src/bridge/hostBridge.js',

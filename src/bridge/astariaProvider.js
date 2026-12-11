@@ -11,6 +11,7 @@ const {
   buildMatcherIndex,
   matchInventoryItem
 } = require('../core/itemMatcher.js');
+const { detectEphemerisEntry } = require('../core/skyEphemeris.js');
 const { resolveTopWindow, readHostStatData } = require('./hostBridge.js');
 
 const WEEKDAY_CN_MAP = Object.freeze({
@@ -28,6 +29,15 @@ function inferBasicWeatherType(label, envAxes) {
   return 'clear';
 }
 
+function parseYearFromText(text) {
+  const s = String(text || '');
+  const cn = s.match(/(\d{1,4})\s*年/);
+  if (cn) return parseInt(cn[1], 10);
+  const iso = s.match(/(\d{3,4})[-/.]\d{1,2}[-/.]\d{1,2}/);
+  if (iso) return parseInt(iso[1], 10);
+  return null;
+}
+
 function parseWorldTimeSignals(statData) {
   if (!statData || typeof statData !== 'object') return null;
   const world = statData.世界 || statData.环境 || statData;
@@ -40,6 +50,7 @@ function parseWorldTimeSignals(statData) {
   let weekday = null;
   let hour = null;
   let minute = null;
+  const year = parseYearFromText(text);
 
   const md = text.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
   if (md) {
@@ -73,7 +84,7 @@ function parseWorldTimeSignals(statData) {
   else if (/夜|子夜|晚/.test(text)) period = 'night';
 
   if (month == null && weekday == null && hour == null && !period) return null;
-  return { month, day, weekday, hour, minute, period };
+  return { year, month, day, weekday, hour, minute, period };
 }
 
 const MANUAL_SKY_PRESETS = aocDeepFreeze({
@@ -586,8 +597,10 @@ function buildLiveSkyContext(astariaApi, fallbackWin) {
     }
 
     const worldSignals = parseWorldTimeSignals(readHostStatData(fallbackWin));
+    const benchmarkYear = parseYearFromText(rawEphemeris && rawEphemeris.benchmark && rawEphemeris.benchmark.timeText);
     const resolvedTime = timeObj
       ? {
+          year: Number(timeObj.year) || benchmarkYear || (worldSignals && worldSignals.year) || 1,
           month: Number(timeObj.month) || (worldSignals && worldSignals.month) || 1,
           day: Number(timeObj.day) || (worldSignals && worldSignals.day) || 1,
           weekday: Number.isFinite(Number(timeObj.weekday)) ? Number(timeObj.weekday) : (worldSignals ? worldSignals.weekday : null),
@@ -612,6 +625,24 @@ function buildLiveSkyContext(astariaApi, fallbackWin) {
       activeSkyOccult,
       ephemeris: {
         active: Boolean((rawEphemeris && rawEphemeris.active) || Object.keys(threeMoons).length > 0),
+        // 真实星象激活门槛：宿主世界书「阿斯塔利亚实时星历」条目存在且渲染成功
+        entryDetected: detectEphemerisEntry(rawEphemeris),
+        benchmark: (rawEphemeris && rawEphemeris.benchmark) ? {
+          timeText: String(rawEphemeris.benchmark.timeText || ''),
+          siteText: String(rawEphemeris.benchmark.siteText || ''),
+          skyText: String(rawEphemeris.benchmark.skyText || '')
+        } : null,
+        note: String((rawEphemeris && rawEphemeris.note) || ''),
+        nightGlow: String((rawEphemeris && rawEphemeris.nightGlow) || ''),
+        meteorForecast: String((rawEphemeris && rawEphemeris.meteorForecast) || ''),
+        items: (rawEphemeris && Array.isArray(rawEphemeris.items))
+          ? rawEphemeris.items.map((it) => ({
+              name: String((it && it.name) || ''),
+              color: String((it && it.color) || ''),
+              detail: String((it && it.detail) || ''),
+              subLines: Array.isArray(it && it.subLines) ? it.subLines.map((s) => String(s)) : []
+            }))
+          : [],
         threeMoons,
         highlightedStars
       }

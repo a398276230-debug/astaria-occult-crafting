@@ -710,6 +710,13 @@ const AOC_WORKBENCH_CSS = `
   background: var(--aoc-good-soft);
 }
 
+/* Real-sky badge: shown only when the host ephemeris entry is detected */
+.aoc-real-sky-badge {
+  flex: 0 0 auto;
+  white-space: nowrap;
+  letter-spacing: 0.04em;
+}
+
 .aoc-badge-warn {
   border-color: rgba(226, 160, 87, 0.45);
   color: var(--aoc-warn);

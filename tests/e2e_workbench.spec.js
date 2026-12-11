@@ -305,6 +305,15 @@ async function runScenario(browser, config) {
 
   // Verify The Veiled Astrolabe SVG, modern Alchemy Water/Oil Switch, and Target-Bar Horizontal Alignment (despite hostile host select margin)
   assert.equal(await page.locator('.aoc-astrolabe-svg').count(), 1, name + ': Veiled Astrolabe SVG must render');
+
+  // Real-sky must stay OFF unless the host ephemeris entry is fully rendered (>= 2 items)
+  assert.equal(
+    await page.locator('.aoc-astrolabe-svg').getAttribute('data-aoc-real-sky'),
+    'false',
+    name + ': real sky must not activate without a fully rendered ephemeris entry'
+  );
+  assert.equal(await page.locator('[data-aoc-role="real-sky-badge"]').count(), 0, name + ': real-sky badge must be absent');
+  assert.equal(await page.locator('.aoc-star-extra').count(), 0, name + ': decorative mode must not render extra satellites');
   const solventSwitch = page.locator('[data-aoc-input="alchemy-solvent"]');
   assert.equal(await solventSwitch.getAttribute('role'), 'switch', name + ': solvent control must use role="switch"');
   assert.equal(await solventSwitch.getAttribute('aria-checked'), 'false', name + ': default solvent must be water (false)');
@@ -1114,6 +1123,156 @@ async function runIframeTeardownScenario(browser) {
   console.log('[E2E] PASS: ' + name + ' (1280x800, iframe removal teardown + no false kill)');
 }
 
+async function runRealSkyScenario(browser) {
+  const name = 'Real Sky Ephemeris';
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+
+  const pageErrors = [];
+  const consoleErrors = [];
+  page.on('pageerror', (err) => pageErrors.push(String(err)));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+
+  await page.setContent(buildHarnessHtml(), { waitUntil: 'domcontentloaded' });
+
+  const initialStatData = await page.evaluate(() => {
+    window.__REGISTERED_HUD_APPLETS__ = [];
+    const statData = {
+      主角: {
+        姓名: '赛琳娜',
+        属性: { 力量: 12, 智力: 16, 精神: 14, 敏捷: 13 },
+        背包: {
+          赤月硫晶粉: {
+            数量: 4,
+            品质: '优良',
+            类型: '材料',
+            标签: ['矿物'],
+            效果: { 性质与神秘学定性: '暴烈 · 燥热、炉火与炽运（对应火曜·炽炬星）' },
+            描述: '由赤月满月之夜开采的浅层火脉硫矿研磨而成。'
+          }
+        }
+      }
+    };
+    window.__INITIAL_STAT_DATA_REF__ = statData;
+    window.TavernHelper = { getVariables() { return { stat_data: statData }; } };
+
+    window.AstariaWeather = {
+      isReady: true,
+      apiVersion: '1.1.0',
+      api: {
+        store: {
+          getSnapshot() {
+            return {
+              environment: {
+                time: { year: 12, month: 11, day: 15, periodId: 'night' },
+                location: { raw: '霜语要塞', isOutdoor: true },
+                weather: { label: '微雪清夜' },
+                axes: { celsius: -4 },
+                ecology: { gateMode: 'wild' },
+                celestial: {}
+              },
+              globalPhenomena: []
+            };
+          },
+          subscribe() { return () => {}; }
+        },
+        environment: {
+          getCurrentView() { return null; },
+          getCurrentEphemeris() {
+            return {
+              active: true,
+              variant: 'vernacular',
+              title: '[俗名][阿斯塔利亚实时星历]',
+              benchmark: { timeText: '阿斯塔利亚历 12 年 11 月 15 日 23:00', siteText: '霜语要塞', skyText: '微雪清夜' },
+              note: '',
+              nightGlow: '月色：银月满辉',
+              meteorForecast: '',
+              items: [
+                { name: '银月', color: '雪白', detail: '满月', subLines: [] },
+                { name: '炽炬星', color: '橙红', detail: '冲日附近', subLines: [] },
+                { name: '苍帝星', color: '青蓝', detail: '方照', subLines: [] }
+              ]
+            };
+          }
+        },
+        domains: { getCatalog() { return null; } }
+      },
+      ui: {
+        registerHudApplet(def) { window.__REGISTERED_HUD_APPLETS__.push(def.id); return true; },
+        unregisterHudApplet(id) { window.__REGISTERED_HUD_APPLETS__ = window.__REGISTERED_HUD_APPLETS__.filter((x) => x !== id); return true; }
+      }
+    };
+    return JSON.parse(JSON.stringify(statData));
+  });
+
+  const bundleCode = fs.readFileSync(BUNDLE_PATH, 'utf8');
+  await page.evaluate((source) => {
+    window.__AOC_E2E_BUNDLE_SOURCE__ = source;
+    window.getScriptId = () => 'aoc-e2e-script';
+    window.getScriptTrees = () => [{ id: 'aoc-e2e-script', type: 'script', content: window.__AOC_E2E_BUNDLE_SOURCE__ }];
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes('api.github.com/repos/')) return new Response('[]', { status: 200 });
+      if (url.includes('data.jsdelivr.com')) return new Response(JSON.stringify({ versions: [] }), { status: 200 });
+      return originalFetch(input, init);
+    };
+  }, bundleCode);
+  await page.addScriptTag({ content: bundleCode });
+
+  await page.locator('#aoc-floating-launcher').click();
+  await page.locator('#aoc-workbench-overlay.aoc-open').waitFor({ state: 'visible' });
+
+  // 1. Real sky activated by the detected ephemeris entry
+  const svg = page.locator('.aoc-astrolabe-svg');
+  assert.equal(await svg.getAttribute('data-aoc-real-sky'), 'true', name + ': real sky must activate when the entry renders');
+  // year 12, 11/15, 23:00 -> (12-1)*360 + 10*30 + 14 + 23/24 = 4274.958...
+  const dayAttr = Number(await svg.getAttribute('data-aoc-real-sky-day'));
+  assert.ok(Math.abs(dayAttr - 4274.96) < 0.05, name + ': real-sky day index mismatch (' + dayAttr + ')');
+
+  assert.equal(await page.locator('[data-aoc-role="real-sky-badge"]').count(), 1, name + ': real-sky badge must render');
+
+  // 2. The four satellites missing from STAR_LEXICON appear only in real-sky mode
+  const extras = await page.locator('.aoc-star-extra').evaluateAll((els) => els.map((e) => e.getAttribute('data-aoc-star-extra')));
+  assert.deepEqual(extras.sort(), ['前丝星', '后丝星', '晓侍星', '暮侍星'].sort(), name + ': extra satellites mismatch (' + JSON.stringify(extras) + ')');
+
+  // 3. Star points sit on the r=122 ring and are NOT at the decorative orbitAngle positions
+  await page.locator('.aoc-inv-card[data-aoc-item="赤月硫晶粉"] [data-aoc-action="assign-slot"][data-aoc-slot="primary"]').click();
+  const starPoint = await page.locator('[data-aoc-star="炽炬星"]').evaluate((el) => {
+    const c = el.querySelector('circle');
+    return { cx: Number(c.getAttribute('cx')), cy: Number(c.getAttribute('cy')) };
+  });
+  const radius = Math.sqrt(Math.pow(starPoint.cx - 180, 2) + Math.pow(starPoint.cy - 180, 2));
+  assert.ok(Math.abs(radius - 122) < 0.6, name + ': star point must sit on the r=122 ring (' + radius + ')');
+  const decoRad = ((92 - 90) * Math.PI) / 180; // 炽炬星 decorative orbitAngle = 92
+  const decoX = 180 + 122 * Math.cos(decoRad);
+  const decoY = 180 + 122 * Math.sin(decoRad);
+  assert.ok(
+    Math.abs(starPoint.cx - decoX) > 1 || Math.abs(starPoint.cy - decoY) > 1,
+    name + ': real-sky position must differ from the decorative layout (' + JSON.stringify(starPoint) + ')'
+  );
+
+  // 4. Sky popover exposes the real-sky summary
+  await page.locator('[data-aoc-role="sky-status"]').click();
+  const summary = page.locator('[data-aoc-role="real-sky-summary"]');
+  await summary.waitFor({ state: 'visible' });
+  const summaryText = await summary.textContent();
+  assert.match(summaryText, /真实星象/);
+  assert.match(summaryText, /12年11月15日/);
+  assert.match(summaryText, /太阳黄经/);
+  await page.locator('[data-aoc-action="close-popovers"]').first().click();
+
+  const finalStatData = await page.evaluate(() => JSON.parse(JSON.stringify(window.__INITIAL_STAT_DATA_REF__)));
+  assert.deepEqual(finalStatData, initialStatData, name + ': host stat_data was mutated!');
+  assert.deepEqual(pageErrors, [], name + ': unexpected page errors');
+  assert.deepEqual(consoleErrors, [], name + ': unexpected console errors');
+
+  await context.close();
+  console.log('[E2E] PASS: ' + name + ' (1280x800, ephemeris entry detected -> real sky)');
+}
+
 async function main() {
   if (!fs.existsSync(BUNDLE_PATH)) {
     throw new Error('Bundle missing at ' + BUNDLE_PATH + '. Run npm run build first.');
@@ -1142,10 +1301,11 @@ async function main() {
       withAstariaLive: false
     });
     await runIframeTeardownScenario(browser);
+    await runRealSkyScenario(browser);
   } finally {
     await browser.close();
   }
-  console.log('[E2E] ALL 5 SCENARIOS PASSED (0 page errors, 0 console errors, 0 horizontal overflow, stat_data deep-equal).');
+  console.log('[E2E] ALL 6 SCENARIOS PASSED (0 page errors, 0 console errors, 0 horizontal overflow, stat_data deep-equal).');
 }
 
 main().catch((err) => {

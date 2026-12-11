@@ -30,6 +30,7 @@ const {
   deleteSelfRecipe
 } = require('../core/grimoireEngine.js');
 const { evaluateCraftingReaction } = require('../core/reactionOperators.js');
+const { computeRealSky } = require('../core/skyEphemeris.js');
 const { composeBlackboxAndRiddle, LUMINARY_COLOR_PALETTE } = require('../core/riddleComposer.js');
 const {
   DEFAULT_CUSTOM_PROMPT_TEMPLATE,
@@ -661,6 +662,11 @@ function createCraftingWorkbench(options) {
 
   function computeCurrentReaction() {
     const skyContext = provider ? provider.getSkyContext() : null;
+    // 真实星象：仅当宿主存在并渲染了「阿斯塔利亚实时星历」条目时才激活，否则 null（装饰布局）
+    const skyModel = computeRealSky({
+      ephemeris: skyContext && skyContext.ephemeris,
+      time: skyContext && skyContext.time
+    });
     const verifiedRecipe = findVerifiedSelfRecipe(state.actorGrimoire, {
       discipline: state.discipline,
       targetName: state.targetName,
@@ -699,7 +705,7 @@ function createCraftingWorkbench(options) {
           customPromptText: state.customPromptText
         })
       : '';
-    return { skyContext, reaction, composed, actionText, verifiedRecipe };
+    return { skyContext, skyModel, reaction, composed, actionText, verifiedRecipe };
   }
 
   function triggerDropPulse(slotKey, itemEntry) {
@@ -766,7 +772,7 @@ function createCraftingWorkbench(options) {
     return chips.join('');
   }
 
-  function renderHeader(skyContext, reaction) {
+  function renderHeader(skyContext, reaction, skyModel) {
     const discKeys = ['alchemy', 'forging', 'cooking', 'tailoring'];
     const headerShell = getDisciplineShell(state.discipline);
     const discButtonsHtml = discKeys.map((id) => {
@@ -843,6 +849,9 @@ function createCraftingWorkbench(options) {
         '</button>' +
         skyWinBtnHtml +
         manualPresetHtml +
+        (skyModel
+          ? '<span class="aoc-badge aoc-badge-good aoc-real-sky-badge" data-aoc-role="real-sky-badge" title="已接入「阿斯塔利亚实时星历」条目：星盘按真实天穹方位排布">真实星象</span>'
+          : '') +
       '</div>' +
       '<div class="aoc-header-right">' +
         credPillHtml +
@@ -870,7 +879,7 @@ function createCraftingWorkbench(options) {
       '</div>';
   }
 
-  function renderSkyPopover(skyContext) {
+  function renderSkyPopover(skyContext, skyModel) {
     $skyPopover.classList.toggle('aoc-visible', Boolean(state.skyPopoverOpen));
     if (!state.skyPopoverOpen) return;
 
@@ -894,6 +903,35 @@ function createCraftingWorkbench(options) {
       ? skyContext.ephemeris.highlightedStars.map((s) => '<span class="aoc-badge aoc-badge-accent">' + aocEscapeHtml(s.starName) + '</span>').join('')
       : '<span class="aoc-muted">无高亮星体</span>';
 
+    let realSkyHtml = '';
+    if (skyModel) {
+      const periodCn = { morning: '晨', noon: '午', dusk: '暮', night: '夜' }[skyModel.period] || skyModel.period;
+      const visibleBodies = skyModel.bodies
+        .filter((b) => b.visible && b.kind !== 'ring' && b.kind !== 'aggregate')
+        .sort((a, b) => a.magnitudeRank - b.magnitudeRank)
+        .slice(0, 8);
+      const bodyBadges = visibleBodies.map((b) =>
+        '<span class="aoc-badge aoc-badge-accent" title="' + aocEscapeHtml(b.visibilityNote + (b.note ? ' · ' + b.note : '')) + '">' +
+          aocEscapeHtml(b.starName) + ' ' + Math.round(b.lonDeg) + '°' +
+        '</span>'
+      ).join('');
+      const phenRows = skyModel.phenomena.length > 0
+        ? skyModel.phenomena.map((p) =>
+            '<div class="aoc-op-item"><div class="aoc-op-top"><span>' + aocEscapeHtml(p.name) + '</span></div>' +
+            '<div class="aoc-muted">' + aocEscapeHtml(p.detail) + '</div></div>'
+          ).join('')
+        : '<div class="aoc-muted">暂无特殊天象</div>';
+      realSkyHtml =
+        '<div class="aoc-op-item" data-aoc-role="real-sky-summary">' +
+          '<div class="aoc-op-top"><span>真实星象（星历条目已接入）</span>' +
+            '<span class="aoc-badge aoc-badge-good">' + aocEscapeHtml(skyModel.year + '年' + skyModel.month + '月' + skyModel.day + '日 · ' + periodCn) + '</span></div>' +
+          '<div class="aoc-muted">太阳黄经 ' + skyModel.sun.lonDeg + '° · 星环' +
+            (skyModel.ring.brightness === 'bright' ? '较亮' : (skyModel.ring.brightness === 'dim' ? '较暗' : '隐没')) + '</div>' +
+        '</div>' +
+        '<div class="aoc-filter-row">' + bodyBadges + '</div>' +
+        phenRows;
+    }
+
     $skyPopover.innerHTML =
       '<div class="aoc-inv-title-row">' +
         '<span class="aoc-section-label">' + renderAocIcon('moon', 14) + ' 天幕星历明细 · ' + (isLive ? '星联实时' : '离线推演') + '</span>' +
@@ -904,7 +942,8 @@ function createCraftingWorkbench(options) {
         '<div class="aoc-muted">' + aocEscapeHtml(locText + ' · ' + weatherText) + '</div>' +
       '</div>' +
       '<div class="aoc-filter-row">' + (moonBadges.join('') || '<span class="aoc-muted">三月潮汐平稳</span>') + '</div>' +
-      '<div class="aoc-filter-row">' + starTags + '</div>';
+      '<div class="aoc-filter-row">' + starTags + '</div>' +
+      realSkyHtml;
   }
 
   function renderSettingsPopover() {
@@ -1640,14 +1679,15 @@ function createCraftingWorkbench(options) {
     }
   }
 
-  function renderArenaAndTargetBar(reaction, composed) {
+  function renderArenaAndTargetBar(reaction, composed, skyModel) {
     const shell = getDisciplineShell(state.discipline);
     const stageState = resolveStageVisualState(reaction);
     const bb = composed.blackbox;
     const stageModel = buildDisciplineStageModel(state.discipline, reaction, state.slots, {
       alchemySolvent: getCurrentTechnique().id,
       craftTechnique: getCurrentTechnique(),
-      craftTechniques: state.craftTechniques
+      craftTechniques: state.craftTechniques,
+      skyModel
     });
 
     $shell.style.setProperty('--aoc-vessel-hue', bb.vesselHex || '#6eb5c0');
@@ -1674,7 +1714,8 @@ function createCraftingWorkbench(options) {
             renderDisciplineStageSvg(state.discipline, reaction, state.slots, {
               alchemySolvent: getCurrentTechnique().id,
               craftTechnique: getCurrentTechnique(),
-              craftTechniques: state.craftTechniques
+              craftTechniques: state.craftTechniques,
+              skyModel
             }) +
           '</div>' +
         '</div>' +
@@ -2000,14 +2041,14 @@ function createCraftingWorkbench(options) {
     applyWindowRect();
     overlay.classList.remove('aoc-theme-parchment', 'aoc-theme-obsidian');
     overlay.classList.add('aoc-theme-' + state.theme);
-    const { skyContext, reaction, composed, actionText } = computeCurrentReaction();
-    renderHeader(skyContext, reaction);
-    renderSkyPopover(skyContext);
+    const { skyContext, skyModel, reaction, composed, actionText } = computeCurrentReaction();
+    renderHeader(skyContext, reaction, skyModel);
+    renderSkyPopover(skyContext, skyModel);
     renderSettingsPopover();
     renderInventory();
     renderStepper(reaction);
     renderPreprocessPopover();
-    renderArenaAndTargetBar(reaction, composed);
+    renderArenaAndTargetBar(reaction, composed, skyModel);
     renderBlueprintPopover();
     renderPreviewRail(reaction, composed);
     renderInspectorDrawer(reaction, composed, actionText);

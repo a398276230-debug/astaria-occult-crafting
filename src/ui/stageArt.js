@@ -120,12 +120,25 @@ function buildDialTicks() {
 
 const CACHED_DIAL_TICKS = buildDialTicks();
 
-function getSlotLeadAngle(items, fallbackDeg) {
+function resolveRealSkyAzimuth(skyModel, starName) {
+  if (!skyModel || !Array.isArray(skyModel.bodies)) return null;
+  for (let i = 0; i < skyModel.bodies.length; i++) {
+    const b = skyModel.bodies[i];
+    if (b && b.starName === starName && Number.isFinite(b.dialAzimuthDeg)) {
+      return b.dialAzimuthDeg;
+    }
+  }
+  return null;
+}
+
+function getSlotLeadAngle(items, fallbackDeg, skyModel) {
   for (let i = 0; i < items.length; i++) {
     const stars = items[i] && items[i].profile && Array.isArray(items[i].profile.stars)
       ? items[i].profile.stars
       : [];
     if (stars[0]) {
+      const real = resolveRealSkyAzimuth(skyModel, stars[0].starName);
+      if (Number.isFinite(real)) return real;
       const st = STAR_LEXICON.find((s) => s.starName === stars[0].starName);
       if (st && Number.isFinite(st.orbitAngle)) return st.orbitAngle;
       const lum = LUMINARY_ORDER.find((l) => l.id === stars[0].luminary);
@@ -136,7 +149,9 @@ function getSlotLeadAngle(items, fallbackDeg) {
 }
 
 // Rank 1 Body: 26-Star Celestial Ring + First-Slot Anchor Ray
-function buildStarFieldBody(activeStarSet, pPt, chordStroke, allPlain) {
+// When a real sky model is present (ephemeris entry detected), star points use computed dial azimuths
+// instead of the decorative hand-authored orbitAngle layout.
+function buildStarFieldBody(activeStarSet, pPt, chordStroke, allPlain, skyModel) {
   if (allPlain) {
     return '<circle class="aoc-star-orbit-ring" cx="180" cy="180" r="122" stroke="currentColor" stroke-width="0.7" stroke-dasharray="1.5 6" fill="none"/>';
   }
@@ -145,7 +160,10 @@ function buildStarFieldBody(activeStarSet, pPt, chordStroke, allPlain) {
   ];
   for (let i = 0; i < STAR_LEXICON.length; i++) {
     const st = STAR_LEXICON[i];
-    const angle = Number.isFinite(st.orbitAngle) ? st.orbitAngle : (i * (360 / STAR_LEXICON.length));
+    const realAngle = resolveRealSkyAzimuth(skyModel, st.starName);
+    const angle = Number.isFinite(realAngle)
+      ? realAngle
+      : (Number.isFinite(st.orbitAngle) ? st.orbitAngle : (i * (360 / STAR_LEXICON.length)));
     const pt = polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 122, angle);
     const active = activeStarSet.has(st.starName);
     const lumPal = LUMINARY_COLOR_PALETTE[st.luminary];
@@ -174,6 +192,17 @@ function buildStarFieldBody(activeStarSet, pPt, chordStroke, allPlain) {
       '<circle cx="' + pPt.x + '" cy="' + pPt.y + '" r="6.8" stroke="' + chordStroke + '" stroke-width="1.0" opacity="0.65" fill="none"/>' +
       '<circle cx="' + pPt.x + '" cy="' + pPt.y + '" r="3.2" fill="' + chordStroke + '" stroke="none" opacity="0.96"/>'
     );
+  }
+  // Real-sky extras: the four satellites absent from STAR_LEXICON (晓侍星 / 暮侍星 / 前丝星 / 后丝星)
+  if (skyModel && Array.isArray(skyModel.extraBodies)) {
+    for (let i = 0; i < skyModel.extraBodies.length; i++) {
+      const eb = skyModel.extraBodies[i];
+      if (!eb || !Number.isFinite(eb.dialAzimuthDeg)) continue;
+      const ept = polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 128, eb.dialAzimuthDeg);
+      parts.push(
+        '<circle class="aoc-star-point aoc-star-extra" data-aoc-star-extra="' + eb.name + '" cx="' + ept.x + '" cy="' + ept.y + '" r="0.75" fill="currentColor" opacity="0.22" stroke="none"/>'
+      );
+    }
   }
   return parts.join('');
 }
@@ -447,6 +476,7 @@ function buildDisciplineStageModel(disciplineId, reaction, slots, options) {
     options && options.alchemySolvent
   );
   const alchemySolvent = disc === 'alchemy' ? tech.id : 'none';
+  const skyModel = (options && options.skyModel && options.skyModel.mode === 'real') ? options.skyModel : null;
   const allPlain = entries.length > 0 && entries.every((e) => e.item && e.item.profile && e.item.profile.domain === 'plain');
 
   const pItems = normalizeSlotItems(slots && slots.primary);
@@ -511,10 +541,10 @@ function buildDisciplineStageModel(disciplineId, reaction, slots, options) {
   const mistOpacity = entries.length === 0 ? '0.12' : (allPlain ? '0.14' : (activeDepth >= 3 ? '0.32' : '0.24'));
 
   const pts = {
-    p: hasSlots.p ? polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 98, getSlotLeadAngle(pItems, 315)) : null,
-    s: hasSlots.s ? polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 98, getSlotLeadAngle(sItems, 45)) : null,
-    m: hasSlots.m ? polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 98, getSlotLeadAngle(mItems, 225)) : null,
-    c: hasSlots.c ? polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 98, getSlotLeadAngle(cItems, 135)) : null
+    p: hasSlots.p ? polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 98, getSlotLeadAngle(pItems, 315, skyModel)) : null,
+    s: hasSlots.s ? polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 98, getSlotLeadAngle(sItems, 45, skyModel)) : null,
+    m: hasSlots.m ? polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 98, getSlotLeadAngle(mItems, 225, skyModel)) : null,
+    c: hasSlots.c ? polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 98, getSlotLeadAngle(cItems, 135, skyModel)) : null
   };
 
   // Compute TriPrima Barycenter coordinates (smoothly transitioned via CSS transform on .aoc-bary-carrier)
@@ -602,8 +632,11 @@ function buildDisciplineStageModel(disciplineId, reaction, slots, options) {
       lumGlyphs +
     '</g>';
 
-  const rank1BodyHtml = buildStarFieldBody(activeStarSet, pts.p, chordStroke, allPlain);
-  const rank1Sig = (allPlain ? 'plain' : Array.from(activeStarSet).sort().join(',')) + '|' + (pts.p ? (pts.p.x + ',' + pts.p.y) : 'none') + '|' + chordStroke;
+  const rank1BodyHtml = buildStarFieldBody(activeStarSet, pts.p, chordStroke, allPlain, skyModel);
+  const skySig = skyModel
+    ? ('real:' + skyModel.dayIndex + ':' + (skyModel.sun ? skyModel.sun.lonDeg : ''))
+    : 'deco';
+  const rank1Sig = (allPlain ? 'plain' : Array.from(activeStarSet).sort().join(',')) + '|' + (pts.p ? (pts.p.x + ',' + pts.p.y) : 'none') + '|' + chordStroke + '|' + skySig;
   const rank1Opacity = allPlain ? Math.min(0.26, optStarField.opacity) : optStarField.opacity;
 
   const rank2BodyHtml = buildChordMatrixBody(pts, flags, visualState, chordStroke, allPlain, hasSlots);
@@ -665,7 +698,9 @@ function buildDisciplineStageModel(disciplineId, reaction, slots, options) {
       'data-aoc-technique': tech.id,
       'data-aoc-solvent': disc === 'alchemy' ? alchemySolvent : 'none',
       'data-aoc-volatility': String(Number(reaction && reaction.volatility) || 0),
-      'data-aoc-slot-count': String(entries.length)
+      'data-aoc-slot-count': String(entries.length),
+      'data-aoc-real-sky': skyModel ? 'true' : 'false',
+      'data-aoc-real-sky-day': skyModel ? String(skyModel.dayIndex) : ''
     },
     defsInnerHtml,
     defsSig,
