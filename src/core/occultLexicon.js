@@ -599,12 +599,42 @@ function buildCatalogProfile(raw) {
   };
 }
 
-// Four-Discipline "One Engine, Four Craft Shells" authoritative presentation dictionary (v0.3)
+// Four-Discipline "One Engine, Four Craft Shells" authoritative presentation dictionary (v0.4)
 const DISCIPLINE_WORKSHOP_SHELLS = aocDeepFreeze({
   alchemy: {
     id: 'alchemy',
     vesselStatusTitle: '釜象',
+    vesselNoun: '反应釜',
+    vesselPlace: '釜中',
+    tensionLabel: '炉压',
+    riskClauseTitle: '炉压风险契约',
+    prepMicroLabel: '研',
     preprocessTitle: '黑化研炼台（基础加工）',
+    grimoirePillLabel: '秘方/图纸',
+    selfRecipeLabel: '自研秘方',
+    blackboxWindowTitle: '炉内黑箱感官视窗',
+    inspectorBlackboxTitle: '炉内感官细察（黑箱态）',
+    thermoHintTitle: '釜温气机感应',
+    volHintTitle: '炉压波动感官',
+    goldenBandTitle: '黄金汞桥',
+    triPrimaSub: { sulfur: '烈性', mercury: '灵媒', salt: '结晶' },
+    techniqueSwitch: {
+      inputAttr: 'alchemy-solvent',
+      actionLineTitle: '炼金溶媒',
+      ariaLabel: '炼金溶媒基底：水相或油相',
+      left: { id: 'water', short: '水相', icon: 'solventWater', actionText: '水相（澄露 / 精馏溶媒）' },
+      right: { id: 'oil', short: '油相', icon: 'solventOil', actionText: '油相（秘油 / 脂膏溶媒）' }
+    },
+    idleBlackbox: {
+      vesselColorName: '素白静置',
+      thermalState: '静冷未燃',
+      volatilityLabel: '稳态明炉',
+      lossSensory: '器壁洁净待料。',
+      sensoryVisual: '反应釜洁净待料，尚未引燃炉火。请择取主材与副材入槽。',
+      balanceHint: '釜中空明，三原素尚未入席。',
+      skyWhisper: '天幕静候开炉。',
+      fragments: ['待料', '静炉']
+    },
     steps: [
       { index: 0, roman: 'I', label: '黑化', sub: '前道研炼', slotTarget: 'preprocess' },
       { index: 1, roman: 'II', label: '白化', sub: '主材基液', slotTarget: 'primary' },
@@ -612,10 +642,10 @@ const DISCIPLINE_WORKSHOP_SHELLS = aocDeepFreeze({
       { index: 3, roman: 'IV', label: '黄化', sub: '引星结晶', slotTarget: 'catalyst' }
     ],
     slots: {
-      primary: { key: 'primary', title: '主材基液', hint: '定药体与基准品阶', required: true, actionPrefix: '主材' },
-      secondary: { key: 'secondary', title: '辅材药魂', hint: '合炼配伍保品阶', required: true, actionPrefix: '副材' },
-      medium: { key: 'medium', title: '中和灵媒', hint: '柔汞桥接化冲突', required: false, actionPrefix: '辅料中和' },
-      catalyst: { key: 'catalyst', title: '引星药引', hint: '借星潮或镜像翻转', required: false, actionPrefix: '引星催化' }
+      primary: { key: 'primary', orbLabel: '主材', title: '主材基液', hint: '定药体与基准品阶', required: true, actionPrefix: '主材' },
+      secondary: { key: 'secondary', orbLabel: '副材', title: '辅材药魂', hint: '合炼配伍保品阶', required: true, actionPrefix: '副材' },
+      medium: { key: 'medium', orbLabel: '中和媒', title: '中和灵媒', hint: '柔汞桥接化冲突', required: false, actionPrefix: '辅料中和' },
+      catalyst: { key: 'catalyst', orbLabel: '引星', title: '引星药引', hint: '借星潮或镜像翻转', required: false, actionPrefix: '引星催化' }
     },
     targetPlaceholder: '例：镜霜隐息露 / 赤月爆燃瓶',
     produceLabel: '炼制成器',
@@ -625,18 +655,48 @@ const DISCIPLINE_WORKSHOP_SHELLS = aocDeepFreeze({
   forging: {
     id: 'forging',
     vesselStatusTitle: '砧火',
+    vesselNoun: '熔炉与铁砧',
+    vesselPlace: '砧火间',
+    tensionLabel: '砧压',
+    riskClauseTitle: '砧火风险契约',
+    prepMicroLabel: '熔',
     preprocessTitle: '熔坯除杂炉（基础加工）',
+    grimoirePillLabel: '锻谱/图纸',
+    selfRecipeLabel: '自研锻谱',
+    blackboxWindowTitle: '砧火黑箱感官视窗',
+    inspectorBlackboxTitle: '砧火感官细察（黑箱态）',
+    thermoHintTitle: '炉膛火色感应',
+    volHintTitle: '砧火震颤感官',
+    goldenBandTitle: '刚柔韧桥',
+    triPrimaSub: { sulfur: '炉火', mercury: '韧脉', salt: '钢骨' },
+    techniqueSwitch: {
+      inputAttr: 'forging-technique',
+      actionLineTitle: '锻造淬艺',
+      ariaLabel: '锻造淬火介质：寒水急淬或冷油慢淬',
+      left: { id: 'quench_water', short: '寒水淬', icon: 'quenchWater', actionText: '寒水急淬（清泉激冷敛锋 · 偏重刚锐刃口与穿刺破甲质感）' },
+      right: { id: 'quench_oil', short: '冷油淬', icon: 'quenchOil', actionText: '冷油慢淬（矿物油浴柔韧回火 · 偏重厚重韧骨与抗震甲盾质感）' }
+    },
+    idleBlackbox: {
+      vesselColorName: '冷铁静置',
+      thermalState: '炭息待鼓',
+      volatilityLabel: '沉砧稳火',
+      lossSensory: '铁砧拭净待胚。',
+      sensoryVisual: '铁砧冷峻净拭，风箱尚未鼓动。请择取器胚主材与骨架副材上砧。',
+      balanceHint: '炉膛空寂，炉火、韧脉与钢骨尚未交击。',
+      skyWhisper: '天幕静候开砧。',
+      fragments: ['待胚', '冷砧']
+    },
     steps: [
       { index: 0, roman: 'I', label: '熔坯', sub: '熔锭碎矿', slotTarget: 'preprocess' },
       { index: 1, roman: 'II', label: '锻打', sub: '定骨咬合', slotTarget: 'primary' },
-      { index: 2, roman: 'III', label: '淬火', sub: '冷却敛锋', slotTarget: 'medium' },
-      { index: 3, roman: 'IV', label: '铭纹', sub: '嵌晶点化', slotTarget: 'catalyst' }
+      { index: 2, roman: 'III', label: '淬火', sub: '冷却敛锋', slotTarget: 'secondary' },
+      { index: 3, roman: 'IV', label: '铭纹', sub: '嵌晶火印', slotTarget: 'catalyst' }
     ],
     slots: {
-      primary: { key: 'primary', title: '器胚 / 刃身', hint: '主材定骨与品阶', required: true, actionPrefix: '器胚主材' },
-      secondary: { key: 'secondary', title: '护手 / 柄材骨架', hint: '辅件咬合保品阶', required: true, actionPrefix: '骨架副材' },
-      medium: { key: 'medium', title: '淬火油 / 冷却液', hint: '中和炉温防脆裂', required: false, actionPrefix: '淬火中和' },
-      catalyst: { key: 'catalyst', title: '铭文 / 嵌晶', hint: '引星点化赋器魂', required: false, actionPrefix: '铭文催化' }
+      primary: { key: 'primary', orbLabel: '器胚', title: '器胚 / 刃身', hint: '主材定骨与品阶', required: true, actionPrefix: '器胚主材' },
+      secondary: { key: 'secondary', orbLabel: '骨架', title: '护手 / 柄材骨架', hint: '辅件咬合保品阶', required: true, actionPrefix: '骨架副材' },
+      medium: { key: 'medium', orbLabel: '淬火媒', title: '淬火油 / 冷却液', hint: '中和温差防脆裂', required: false, actionPrefix: '淬火中和' },
+      catalyst: { key: 'catalyst', orbLabel: '铭晶', title: '铭文 / 嵌晶', hint: '引星点化赋器魂', required: false, actionPrefix: '铭文催化' }
     },
     targetPlaceholder: '例：白极寒铁短刃 / 守望重盾',
     produceLabel: '锻打造成器',
@@ -646,18 +706,48 @@ const DISCIPLINE_WORKSHOP_SHELLS = aocDeepFreeze({
   cooking: {
     id: 'cooking',
     vesselStatusTitle: '锅气',
+    vesselNoun: '秘香灶锅',
+    vesselPlace: '锅中',
+    tensionLabel: '火候张力',
+    riskClauseTitle: '火候风险契约',
+    prepMicroLabel: '切',
     preprocessTitle: '切配腌渍案（基础加工）',
+    grimoirePillLabel: '食单/图纸',
+    selfRecipeLabel: '私房食单',
+    blackboxWindowTitle: '锅气黑箱感官视窗',
+    inspectorBlackboxTitle: '灶锅感官细察（黑箱态）',
+    thermoHintTitle: '灶火温候感应',
+    volHintTitle: '锅气翻涌感官',
+    goldenBandTitle: '五味融汤带',
+    triPrimaSub: { sulfur: '镬气', mercury: '鲜泽', salt: '醇底' },
+    techniqueSwitch: {
+      inputAttr: 'cooking-technique',
+      actionLineTitle: '烹饪火候',
+      ariaLabel: '烹饪火候技法：文火慢煨或猛火炙烤',
+      left: { id: 'simmer', short: '文火煨', icon: 'cookSimmer', actionText: '文火慢煨（封盖笃煲收汤 · 偏重绵长滋养、缓释恢复与安神汤羹质感）' },
+      right: { id: 'sear', short: '猛火炙', icon: 'cookSear', actionText: '猛火炙烤（烈灶急烹锁汁 · 偏重焦香脆壳、即时振奋与爆发战肴质感）' }
+    },
+    idleBlackbox: {
+      vesselColorName: '素锅待炊',
+      thermalState: '温灶未炽',
+      volatilityLabel: '文火恬静',
+      lossSensory: '锅底澄净待炊。',
+      sensoryVisual: '铜锅擦拭锃亮，灶膛微温待燃。请择取主食材与配膳辅材下锅。',
+      balanceHint: '灶案清净，辛香、鲜泽与醇底尚未落锅。',
+      skyWhisper: '天幕静候开灶。',
+      fragments: ['待炊', '净锅']
+    },
     steps: [
       { index: 0, roman: 'I', label: '备料', sub: '切配腌渍', slotTarget: 'preprocess' },
-      { index: 1, roman: 'II', label: '文火', sub: '主材入锅', slotTarget: 'primary' },
-      { index: 2, roman: 'III', label: '融味', sub: '高汤调和', slotTarget: 'secondary' },
+      { index: 1, roman: 'II', label: '落锅', sub: '主材定味', slotTarget: 'primary' },
+      { index: 2, roman: 'III', label: '融味', sub: '配膳高汤', slotTarget: 'secondary' },
       { index: 3, roman: 'IV', label: '收汁', sub: '秘辛点睛', slotTarget: 'catalyst' }
     ],
     slots: {
-      primary: { key: 'primary', title: '主食材', hint: '菜肴主体与品阶', required: true, actionPrefix: '主食材(主材)' },
-      secondary: { key: 'secondary', title: '配膳辅材', hint: '风味衬底保品阶', required: true, actionPrefix: '配膳副材' },
-      medium: { key: 'medium', title: '提鲜高汤 / 佐料', hint: '味觉调和融寒热', required: false, actionPrefix: '高汤调和' },
-      catalyst: { key: 'catalyst', title: '星露秘辛', hint: '引星调味点睛', required: false, actionPrefix: '秘辛点睛' }
+      primary: { key: 'primary', orbLabel: '主料', title: '主食材', hint: '菜肴主体与品阶', required: true, actionPrefix: '主食材(主材)' },
+      secondary: { key: 'secondary', orbLabel: '配膳', title: '配膳辅材', hint: '风味衬底保品阶', required: true, actionPrefix: '配膳副材' },
+      medium: { key: 'medium', orbLabel: '高汤佐', title: '提鲜高汤 / 佐料', hint: '味觉调和融寒热', required: false, actionPrefix: '高汤调和' },
+      catalyst: { key: 'catalyst', orbLabel: '秘辛', title: '星露秘辛', hint: '引星调味点睛', required: false, actionPrefix: '秘辛点睛' }
     },
     targetPlaceholder: '例：青月安神浓汤 / 祝圣金麦饼',
     produceLabel: '烹调成馔',
@@ -667,18 +757,48 @@ const DISCIPLINE_WORKSHOP_SHELLS = aocDeepFreeze({
   tailoring: {
     id: 'tailoring',
     vesselStatusTitle: '梭韵',
+    vesselNoun: '术式织绷',
+    vesselPlace: '绷面上',
+    tensionLabel: '绷线张力',
+    riskClauseTitle: '绷架风险契约',
+    prepMicroLabel: '纺',
     preprocessTitle: '纺线熟制架（基础加工）',
+    grimoirePillLabel: '版样/图纸',
+    selfRecipeLabel: '自创版样',
+    blackboxWindowTitle: '梭影黑箱感官视窗',
+    inspectorBlackboxTitle: '绣绷感官细察（黑箱态）',
+    thermoHintTitle: '丝缕寒暖感应',
+    volHintTitle: '经纬张力感官',
+    goldenBandTitle: '经纬谐振带',
+    triPrimaSub: { sulfur: '流光', mercury: '柔丝', salt: '骨撑' },
+    techniqueSwitch: {
+      inputAttr: 'tailoring-technique',
+      actionLineTitle: '裁缝织法',
+      ariaLabel: '裁缝术式织法：细密暗绣或疏朗轻织',
+      left: { id: 'brocade', short: '细密绣', icon: 'weaveDense', actionText: '细密暗绣（双股密针藏纹 · 偏重防护皮甲、储物内衬与坚韧锁咒质感）' },
+      right: { id: 'gossamer', short: '疏朗织', icon: 'weaveLight', actionText: '疏朗轻织（单丝悬梭流光 · 偏重轻盈礼服、敛息斗篷与幻彩披纱质感）' }
+    },
+    idleBlackbox: {
+      vesselColorName: '素绷静置',
+      thermalState: '丝缕平顺',
+      volatilityLabel: '顺纹安梭',
+      lossSensory: '绣绷平整待裁。',
+      sensoryVisual: '织绷轻张如镜，银梭静卧案侧。请择取主布匹与里衬辅材上绷。',
+      balanceHint: '绷面素净，流光、柔丝与骨撑尚未交织。',
+      skyWhisper: '天幕静候引梭。',
+      fragments: ['待裁', '静梭']
+    },
     steps: [
       { index: 0, roman: 'I', label: '理线', sub: '纺线熟制', slotTarget: 'preprocess' },
       { index: 1, roman: 'II', label: '剪裁', sub: '衣料立型', slotTarget: 'primary' },
-      { index: 2, roman: 'III', label: '缀饰', sub: '丝线染合', slotTarget: 'medium' },
+      { index: 2, roman: 'III', label: '缀饰', sub: '衬骨丝染', slotTarget: 'secondary' },
       { index: 3, roman: 'IV', label: '封边', sub: '绣饰赋纹', slotTarget: 'catalyst' }
     ],
     slots: {
-      primary: { key: 'primary', title: '主布匹 / 魔皮', hint: '衣料主体与品阶', required: true, actionPrefix: '主料(主材)' },
-      secondary: { key: 'secondary', title: '里衬与骨撑', hint: '辅材定型保品阶', required: true, actionPrefix: '里衬副材' },
-      medium: { key: 'medium', title: '秘法丝线 / 染剂', hint: '缝合调和顺气机', required: false, actionPrefix: '丝染调和' },
-      catalyst: { key: 'catalyst', title: '星纹纽扣 / 封印绣饰', hint: '引星点缀锁灵韵', required: false, actionPrefix: '绣饰点缀' }
+      primary: { key: 'primary', orbLabel: '主匹', title: '主布匹 / 魔皮', hint: '衣料主体与品阶', required: true, actionPrefix: '主料(主材)' },
+      secondary: { key: 'secondary', orbLabel: '衬骨', title: '里衬与骨撑', hint: '辅材定型保品阶', required: true, actionPrefix: '里衬副材' },
+      medium: { key: 'medium', orbLabel: '丝染媒', title: '秘法丝线 / 染剂', hint: '缝合调和顺气机', required: false, actionPrefix: '丝染调和' },
+      catalyst: { key: 'catalyst', orbLabel: '绣扣', title: '星纹纽扣 / 封印绣饰', hint: '引星点缀锁灵韵', required: false, actionPrefix: '绣饰点缀' }
     },
     targetPlaceholder: '例：银月敛息斗篷 / 暮光丝绒手套',
     produceLabel: '织就成衣',
@@ -689,6 +809,25 @@ const DISCIPLINE_WORKSHOP_SHELLS = aocDeepFreeze({
 
 function getDisciplineShell(disciplineId) {
   return DISCIPLINE_WORKSHOP_SHELLS[disciplineId] || DISCIPLINE_WORKSHOP_SHELLS.alchemy;
+}
+
+function resolveCraftTechnique(disciplineId, craftTechniqueOrMap, legacySolvent) {
+  const shell = getDisciplineShell(disciplineId);
+  const sw = shell.techniqueSwitch;
+  let chosen = '';
+  if (typeof craftTechniqueOrMap === 'string') {
+    chosen = craftTechniqueOrMap;
+  } else if (craftTechniqueOrMap && typeof craftTechniqueOrMap === 'object') {
+    // Accepts either a resolved technique object ({ id }) or a per-discipline map ({ alchemy: 'oil', ... })
+    chosen = craftTechniqueOrMap.id || craftTechniqueOrMap[shell.id] || '';
+  }
+  if (!chosen && shell.id === 'alchemy' && legacySolvent) {
+    chosen = legacySolvent;
+  }
+  if (chosen === sw.right.id) {
+    return { side: 'right', isRight: true, ...sw.right, switchMeta: sw };
+  }
+  return { side: 'left', isRight: false, ...sw.left, switchMeta: sw };
 }
 
 function resolveMaterialVisualEmblem(profile) {
@@ -859,6 +998,7 @@ module.exports = {
   getStarInfo,
   getQualityInfo,
   getDisciplineShell,
+  resolveCraftTechnique,
   resolveMaterialVisualEmblem,
   parseGradeTiers,
   extractStarsFromText,

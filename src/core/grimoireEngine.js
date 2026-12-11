@@ -194,7 +194,8 @@ function recordCraftAttempt(actorGrimoire, payload) {
       rec.quality = lockedQuality;
       rec.slotsSnapshot = serializeSlotSnapshot(slots);
       rec.signature = sig;
-      rec.alchemySolvent = disciplineId === 'alchemy' ? (payload.alchemySolvent || 'water') : null;
+      rec.craftTechnique = (payload && payload.craftTechnique) || (disciplineId === 'alchemy' ? (payload.alchemySolvent || 'water') : null);
+      rec.alchemySolvent = disciplineId === 'alchemy' ? (rec.craftTechnique || payload.alchemySolvent || 'water') : null;
       rec.updatedAt = Date.now();
       // Promote to verified after 2 successful/repeated attempts if artisan tier has active slot headroom
       if (rec.status !== 'verified' && rec.attempts >= 2) {
@@ -217,7 +218,8 @@ function recordCraftAttempt(actorGrimoire, payload) {
         attempts: 1,
         verifiedBy: null,
         signature: sig,
-        alchemySolvent: disciplineId === 'alchemy' ? (payload.alchemySolvent || 'water') : null,
+        craftTechnique: (payload && payload.craftTechnique) || (disciplineId === 'alchemy' ? (payload.alchemySolvent || 'water') : null),
+        alchemySolvent: disciplineId === 'alchemy' ? ((payload && payload.craftTechnique) || payload.alchemySolvent || 'water') : null,
         slotsSnapshot: serializeSlotSnapshot(slots),
         createdAt: Date.now(),
         updatedAt: Date.now()
@@ -395,7 +397,8 @@ function buildUnifiedGrimoireList(params) {
       materialBaseIds: matIds,
       mentionedMaterials: matNames,
       slotsSnapshot: snap,
-      alchemySolvent: r.alchemySolvent || null,
+      craftTechnique: r.craftTechnique || r.alchemySolvent || null,
+      alchemySolvent: r.alchemySolvent || (r.discipline === 'alchemy' ? (r.craftTechnique || null) : null),
       summary: r.status === 'verified'
         ? (r.archived ? '封存自研旧稿' : '已认证自研秘方（视同持图批量）')
         : '自研试炼草稿（入包同名成品或再试 1 次转正）'
@@ -432,8 +435,9 @@ function buildUnifiedGrimoireList(params) {
   return unified;
 }
 
-function buildProficiencyNarrative(slotEntries, actorGrimoire, effectiveCraftTier) {
+function buildProficiencyNarrative(slotEntries, actorGrimoire, effectiveCraftTier, disciplineId) {
   if (!Array.isArray(slotEntries) || slotEntries.length === 0) return '';
+  const disc = disciplineId || 'alchemy';
   const masteredNames = [];
   const familiarNames = [];
   const noviceNames = [];
@@ -453,12 +457,52 @@ function buildProficiencyNarrative(slotEntries, actorGrimoire, effectiveCraftTie
   }
 
   const knownCount = masteredNames.length + familiarNames.length;
+  const anchorName = masteredNames[0] || familiarNames[0] || '';
+  const wildName = noviceNames[0] || '';
+
+  if (disc === 'forging') {
+    if (noviceNames.length === 0 && masteredNames.length > 0 && familiarNames.length === 0) {
+      return '甚至无需频频察看炭色，仅凭砧面回音与铁胚微颤便在毫厘间落锤定骨。';
+    }
+    if (knownCount > 0 && noviceNames.length > 0) {
+      return '凭多年抡锤的肌肉记忆先以烂熟于胸的「' + anchorName + '」稳住胚骨，腾出全副气力驯服「' + wildName + '」的陌生矿性。';
+    }
+    if (noviceNames.length > 0 && knownCount === 0) {
+      return '铁钳微紧地反复翻检受热火色，小心试探着陌生胚料的延展与脆裂节点。';
+    }
+    return '抡锤起落沉稳利落，按部就班地将诸般熟料依次锻合咬紧。';
+  }
+
+  if (disc === 'cooking') {
+    if (noviceNames.length === 0 && masteredNames.length > 0 && familiarNames.length === 0) {
+      return '甚至无需频频掀盖试味，仅凭锅气翻涌与鼻端香韵转折便在毫厘间收汁起锅。';
+    }
+    if (knownCount > 0 && noviceNames.length > 0) {
+      return '凭掌勺老手的肌肉记忆先下早已熟稔的「' + anchorName + '」托住底味，腾出全副心神细腻提点「' + wildName + '」的陌生生鲜。';
+    }
+    if (noviceNames.length > 0 && knownCount === 0) {
+      return '勺柄微紧地频频抿汤辨香，谨慎拿捏着陌生食材的熟度与味觉转折。';
+    }
+    return '颠勺走火沉稳利落，按部就班地将诸味熟材依次落锅融鲜。';
+  }
+
+  if (disc === 'tailoring') {
+    if (noviceNames.length === 0 && masteredNames.length > 0 && familiarNames.length === 0) {
+      return '甚至无需频频比量尺规，仅凭指腹张力与银梭微振便在毫厘间顺纹走针。';
+    }
+    if (knownCount > 0 && noviceNames.length > 0) {
+      return '凭长年拈针的肌肉记忆先以熟稔的「' + anchorName + '」立住衣骨绷力，腾出全部心神轻柔驯顺「' + wildName + '」的陌生丝性。';
+    }
+    if (noviceNames.length > 0 && knownCount === 0) {
+      return '指尖略紧地反复轻捻布边与丝缕，谨慎试探着陌生面料的垂坠与受针节点。';
+    }
+    return '引线飞梭沉稳利落，按部就班地将诸色熟料依次合缝锁边。';
+  }
+
   if (noviceNames.length === 0 && masteredNames.length > 0 && familiarNames.length === 0) {
     return '甚至无需频频窥视刻度，仅凭耳畔沸声与鼻端药气转折便在毫厘间掐准火候。';
   }
   if (knownCount > 0 && noviceNames.length > 0) {
-    const anchorName = masteredNames[0] || familiarNames[0];
-    const wildName = noviceNames[0];
     return '凭肌肉记忆利落投下早已烂熟于胸的「' + anchorName + '」稳住炉底气机，腾出全部心神细腻包裹并驯服「' + wildName + '」的陌生躁性。';
   }
   if (noviceNames.length > 0 && knownCount === 0) {

@@ -1,6 +1,6 @@
 'use strict';
 
-const { STAR_LEXICON } = require('../core/occultLexicon.js');
+const { STAR_LEXICON, resolveCraftTechnique } = require('../core/occultLexicon.js');
 const { normalizeSlotItems } = require('../core/slotAllocation.js');
 const { LUMINARY_COLOR_PALETTE } = require('../core/riddleComposer.js');
 
@@ -19,7 +19,9 @@ const LUMINARY_ORDER = [
 
 // Progressive Optical Depth-of-Field table:
 // As higher ritual layers awaken (depth 0 -> 4), every lower layer steps back in opacity, subtle depth scale & soft gaussian defocus.
-const DOF_OPACITY_BY_DIFF = [0.98, 0.50, 0.30, 0.19, 0.13];
+// Tuned 2026-12: the previous curve (0.50 / 0.30 / 0.19 / 0.13 + blur up to 2.55) buried the lower layers so deeply that their
+// ambient motion became unreadable. Depth ordering is preserved, but every stepped-back layer stays legible.
+const DOF_OPACITY_BY_DIFF = [0.98, 0.76, 0.60, 0.48, 0.40];
 const DOF_FILTER_BY_DIFF = ['', 'url(#aoc-dof-1)', 'url(#aoc-dof-2)', 'url(#aoc-dof-3)', 'url(#aoc-dof-4)'];
 
 function resolveLayerOptics(activeDepth, layerRank, dormantOpacity) {
@@ -308,7 +310,7 @@ function buildHarmonicClosureBody(pts, reaction, flags, visualState, chordStroke
 }
 
 // Rank 4 Body: Apex Catalyst Octagram Crown + Razor-Sharp Discipline Soul (blur:0, integer scale:1)
-function buildFocalHeroBody(disciplineId, alchemySolvent, pts, chordStroke, visualState, allPlain, activeDepth) {
+function buildFocalHeroBody(disciplineId, techniqueId, pts, chordStroke, visualState, allPlain, activeDepth) {
   const parts = [];
   const goldTone = 'var(--aoc-harmonic-gold, #d8ad6a)';
 
@@ -345,9 +347,20 @@ function buildFocalHeroBody(disciplineId, alchemySolvent, pts, chordStroke, visu
 
   let inner = '';
   if (disciplineId === 'forging') {
+    const forgeMotif = techniqueId === 'quench_oil'
+      ? '<g class="aoc-soul-motif" data-aoc-soul-motif="quench_oil">' +
+          '<path d="M-15 22C-9 18 -3 26 3 22C9 18 14 25 18 22" stroke="' + goldTone + '" stroke-width="1.15" fill="none" opacity="0.92"/>' +
+          '<path d="M-13 26.5C-7 23 -1 29.5 5 26.5C11 23.5 14 28.5 17 26.5" stroke="var(--aoc-vessel-hue)" stroke-width="0.95" fill="none" opacity="0.8"/>' +
+          '<circle cx="0" cy="11.5" r="2.2" fill="' + goldTone + '" fill-opacity="0.28" stroke="' + goldTone + '" stroke-width="0.95"/>' +
+        '</g>'
+      : '<g class="aoc-soul-motif" data-aoc-soul-motif="quench_water">' +
+          '<polygon points="0,7 5,9.8 5,15.5 0,18.3 -5,15.5 -5,9.8" stroke="var(--aoc-vessel-hue)" stroke-width="1.05" fill="var(--aoc-vessel-hue)" fill-opacity="0.18"/>' +
+          '<path d="M0 4.8V20.5M-6.8 8.8L6.8 16.5M-6.8 16.5L6.8 8.8" stroke="var(--aoc-vessel-hue)" stroke-width="0.85" opacity="0.88"/>' +
+        '</g>';
     inner =
       '<path d="M-38 5Q-30 1-20 1H28V7H16Q10 9 9 16V20Q11 27 20 30L22 36H-22L-20 30Q-11 27-9 20V16Q-10 11-14 9Q-28 9-38 5Z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" fill="none"/>' +
-      '<path d="M-8 16H8" stroke="currentColor" stroke-width="0.7" opacity="0.45"/>' +
+      '<path d="M-8 16H8" stroke="currentColor" stroke-width="0.7" opacity="0.38"/>' +
+      forgeMotif +
       '<g transform="translate(-12 -9) rotate(-6)">' +
         '<path d="M-6 -9L-2.5 -13H2.5L6 -9V6L7.5 9H-7.5L-6 6Z" stroke="currentColor" stroke-width="1.25" stroke-linejoin="round" fill="none"/>' +
         '<path d="M-6 -9H6" stroke="currentColor" stroke-width="0.75" opacity="0.5"/>' +
@@ -355,6 +368,18 @@ function buildFocalHeroBody(disciplineId, alchemySolvent, pts, chordStroke, visu
         '<path d="M34 0H52" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" opacity="0.9"/>' +
       '</g>';
   } else if (disciplineId === 'cooking') {
+    const cookMotif = techniqueId === 'sear'
+      ? '<g class="aoc-soul-motif" data-aoc-soul-motif="sear">' +
+          '<path d="M-18 33L-13 23.5L-8 31L0 19.5L8 31L13 23.5L18 33" stroke="var(--aoc-prima-s, #d97a46)" stroke-width="1.2" fill="var(--aoc-prima-s, #d97a46)" fill-opacity="0.22"/>' +
+          '<path d="M-9 -9L-6 -16L-3 -10M2 -11L5 -19L8 -11" stroke="var(--aoc-vessel-hue)" stroke-width="1" opacity="0.86" fill="none"/>' +
+          '<circle cx="-11" cy="-18" r="1.3" fill="var(--aoc-prima-s, #d97a46)" stroke="none"/>' +
+          '<circle cx="0.5" cy="-22.5" r="1.5" fill="' + goldTone + '" stroke="none"/>' +
+          '<circle cx="11" cy="-15.5" r="1.2" fill="var(--aoc-prima-s, #d97a46)" stroke="none"/>' +
+        '</g>'
+      : '<g class="aoc-soul-motif" data-aoc-soul-motif="simmer">' +
+          '<path d="M-12 -10c-3-5 3-9 0-15M0 -11c-3-6 3-11 0-17M12 -9c-2.5-5 2.5-8 0-13" stroke="var(--aoc-vessel-hue)" stroke-width="1.05" opacity="0.86" fill="none"/>' +
+          '<path d="M-16 11C-10 8 -4 14 2 11C8 8 12 13 16 11" stroke="var(--aoc-vessel-hue)" stroke-width="0.95" opacity="0.72" fill="none"/>' +
+        '</g>';
     inner =
       '<path d="M-26 -2h52v11c0 12-10 21-26 21s-26-9-26-21v-11Z" stroke="currentColor" stroke-width="1.25" fill="none"/>' +
       '<ellipse cx="0" cy="-2" rx="26" ry="5" stroke="currentColor" stroke-width="1.15" fill="none"/>' +
@@ -362,21 +387,36 @@ function buildFocalHeroBody(disciplineId, alchemySolvent, pts, chordStroke, visu
       '<circle cx="30.5" cy="5" r="3.6" stroke="currentColor" stroke-width="1" fill="none"/>' +
       '<path d="M12 -2l15-21" stroke="currentColor" stroke-width="1.15" fill="none"/>' +
       '<circle cx="28" cy="-24.5" r="1.6" fill="currentColor" stroke="none"/>' +
-      '<path d="M-12 -10c-3-5 3-9 0-15M0 -11c-3-6 3-11 0-17M12 -9c-2.5-5 2.5-8 0-13" stroke="currentColor" stroke-width="0.95" opacity="0.78" fill="none"/>';
+      cookMotif;
   } else if (disciplineId === 'tailoring') {
+    const tailorMotif = techniqueId === 'gossamer'
+      ? '<g class="aoc-soul-motif" data-aoc-soul-motif="gossamer">' +
+          '<path d="M-27 -10.5C-11 -21 11 -21 27 -10.5" stroke="var(--aoc-vessel-hue)" stroke-width="1.05" opacity="0.88" fill="none"/>' +
+          '<path d="M-27 10.5C-11 21 11 21 27 10.5" stroke="var(--aoc-vessel-hue)" stroke-width="1.05" opacity="0.88" fill="none"/>' +
+          '<path d="M-12 0C-4 -4 4 4 12 0" stroke="var(--aoc-vessel-hue)" stroke-width="0.95" opacity="0.82" fill="none"/>' +
+          '<circle cx="0" cy="0" r="2.1" stroke="var(--aoc-vessel-hue)" stroke-width="0.95" fill="none"/>' +
+        '</g>'
+      : '<g class="aoc-soul-motif" data-aoc-soul-motif="brocade">' +
+          '<polygon points="0,-7.5 11,0 0,7.5 -11,0" stroke="var(--aoc-vessel-hue)" stroke-width="1.05" fill="var(--aoc-vessel-hue)" fill-opacity="0.18"/>' +
+          '<path d="M-8 -4.5L8 4.5M-8 4.5L8 -4.5M0 -7.5V7.5M-11 0H11" stroke="var(--aoc-vessel-hue)" stroke-width="0.85" opacity="0.86"/>' +
+        '</g>';
     inner =
       '<path d="M-33 0c14-14 52-14 66 0-14 14-52 14-66 0Z" stroke="currentColor" stroke-width="1.25" fill="none"/>' +
       '<path d="M-16 0c7-5 25-5 32 0-7 5-25 5-32 0Z" stroke="currentColor" stroke-width="0.9" opacity="0.75" fill="none"/>' +
-      '<path d="M-8 -3.5v7M0 -4.5v9M8 -3.5v7" stroke="currentColor" stroke-width="0.75" opacity="0.6" fill="none"/>' +
+      tailorMotif +
       '<path d="M-18 23l36-46" stroke="currentColor" stroke-width="1.2" fill="none"/>' +
       '<ellipse cx="19.5" cy="-25" rx="1.6" ry="3.2" transform="rotate(38 19.5 -25)" stroke="currentColor" stroke-width="0.9" fill="none"/>' +
       '<path d="M19 -23c11 6 14 20 2 32s-26 14-36 10" stroke="currentColor" stroke-width="0.9" stroke-dasharray="2.5 2.5" opacity="0.68" fill="none"/>';
   } else {
-    const solventInner = alchemySolvent === 'oil'
-      ? '<polygon points="0,0.5 7,12.5 -7,12.5" stroke="var(--aoc-vessel-hue)" stroke-width="1.1" fill="var(--aoc-vessel-hue)" fill-opacity="0.22"/>' +
-        '<circle cx="0" cy="8.8" r="1.6" fill="var(--aoc-vessel-hue)" stroke="none"/>'
-      : '<polygon points="-7,2 7,2 0,14" stroke="var(--aoc-vessel-hue)" stroke-width="1.1" fill="var(--aoc-vessel-hue)" fill-opacity="0.18"/>' +
-        '<line x1="-4" y1="5.5" x2="4" y2="5.5" stroke="var(--aoc-vessel-hue)" stroke-width="0.9" opacity="0.82"/>';
+    const solventInner = techniqueId === 'oil'
+      ? '<g class="aoc-soul-motif" data-aoc-soul-motif="oil">' +
+          '<polygon points="0,0.5 7,12.5 -7,12.5" stroke="var(--aoc-vessel-hue)" stroke-width="1.1" fill="var(--aoc-vessel-hue)" fill-opacity="0.22"/>' +
+          '<circle cx="0" cy="8.8" r="1.6" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
+        '</g>'
+      : '<g class="aoc-soul-motif" data-aoc-soul-motif="water">' +
+          '<polygon points="-7,2 7,2 0,14" stroke="var(--aoc-vessel-hue)" stroke-width="1.1" fill="var(--aoc-vessel-hue)" fill-opacity="0.18"/>' +
+          '<line x1="-4" y1="5.5" x2="4" y2="5.5" stroke="var(--aoc-vessel-hue)" stroke-width="0.9" opacity="0.82"/>' +
+        '</g>';
     inner =
       '<path d="M-6 -27h12M-4 -27v12l-13 18a18.5 18.5 0 1 0 34 0l-13-18v-12" stroke="currentColor" stroke-width="1.25" fill="none"/>' +
       '<path d="M-15.5 6c9-3 22-3 31 0" stroke="currentColor" stroke-width="0.85" opacity="0.52" fill="none"/>' +
@@ -401,7 +441,12 @@ function buildDisciplineStageModel(disciplineId, reaction, slots, options) {
   const visualState = resolveStageVisualState(reaction);
   const entries = (reaction && Array.isArray(reaction.entries)) ? reaction.entries : [];
   const flags = (reaction && reaction.flags) ? reaction.flags : {};
-  const alchemySolvent = (options && options.alchemySolvent === 'oil') ? 'oil' : 'water';
+  const tech = resolveCraftTechnique(
+    disc,
+    options && (options.craftTechnique || options.craftTechniques),
+    options && options.alchemySolvent
+  );
+  const alchemySolvent = disc === 'alchemy' ? tech.id : 'none';
   const allPlain = entries.length > 0 && entries.every((e) => e.item && e.item.profile && e.item.profile.domain === 'plain');
 
   const pItems = normalizeSlotItems(slots && slots.primary);
@@ -431,9 +476,20 @@ function buildDisciplineStageModel(disciplineId, reaction, slots, options) {
 
   let primaryHue = (domLums[0] && LUMINARY_COLOR_PALETTE[domLums[0].id]) ? LUMINARY_COLOR_PALETTE[domLums[0].id].hex : '#8e887f';
   let secondaryHue = (domLums[1] && LUMINARY_COLOR_PALETTE[domLums[1].id]) ? LUMINARY_COLOR_PALETTE[domLums[1].id].hex : '#5f8fa0';
-  if (disc === 'alchemy' && alchemySolvent === 'oil' && !allPlain) {
-    secondaryHue = '#c88c42';
-    if (entries.length === 0) primaryHue = '#b9884a';
+  if (!allPlain) {
+    if (disc === 'alchemy' && tech.id === 'oil') {
+      secondaryHue = '#c88c42';
+      if (entries.length === 0) primaryHue = '#b9884a';
+    } else if (disc === 'forging' && tech.id === 'quench_oil') {
+      secondaryHue = '#c4934b';
+      if (entries.length === 0) primaryHue = '#b58442';
+    } else if (disc === 'cooking' && tech.id === 'sear') {
+      secondaryHue = '#d46a3a';
+      if (entries.length === 0) primaryHue = '#c46236';
+    } else if (disc === 'tailoring' && tech.id === 'gossamer') {
+      secondaryHue = '#93bed1';
+      if (entries.length === 0) primaryHue = '#8fa9bf';
+    }
   }
   if (visualState === 'inverted') {
     primaryHue = '#9fb4c7';
@@ -481,10 +537,10 @@ function buildDisciplineStageModel(disciplineId, reaction, slots, options) {
 
   const defsInnerHtml =
     '<clipPath id="aoc-astrolabe-clip"><circle cx="180" cy="180" r="148"/></clipPath>' +
-    '<filter id="aoc-dof-1" x="-8%" y="-8%" width="116%" height="116%"><feGaussianBlur stdDeviation="0.55"/></filter>' +
-    '<filter id="aoc-dof-2" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="1.15"/></filter>' +
-    '<filter id="aoc-dof-3" x="-12%" y="-12%" width="124%" height="124%"><feGaussianBlur stdDeviation="1.85"/></filter>' +
-    '<filter id="aoc-dof-4" x="-14%" y="-14%" width="128%" height="128%"><feGaussianBlur stdDeviation="2.55"/></filter>' +
+    '<filter id="aoc-dof-1" x="-8%" y="-8%" width="116%" height="116%"><feGaussianBlur stdDeviation="0.3"/></filter>' +
+    '<filter id="aoc-dof-2" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="0.6"/></filter>' +
+    '<filter id="aoc-dof-3" x="-12%" y="-12%" width="124%" height="124%"><feGaussianBlur stdDeviation="0.9"/></filter>' +
+    '<filter id="aoc-dof-4" x="-14%" y="-14%" width="128%" height="128%"><feGaussianBlur stdDeviation="1.2"/></filter>' +
     '<filter id="aoc-focal-glow" x="-18%" y="-18%" width="136%" height="136%">' +
       '<feGaussianBlur stdDeviation="1.8" result="b"/>' +
       '<feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>' +
@@ -586,10 +642,10 @@ function buildDisciplineStageModel(disciplineId, reaction, slots, options) {
     : (activeDepth >= 3 ? optHarmonicClosure.filterUrl : '');
   const rank3DofDiff = activeDepth >= 3 ? optHarmonicClosure.dofDiff : 0;
 
-  const rank4BodyHtml = buildFocalHeroBody(disc, alchemySolvent, pts, chordStroke, visualState, allPlain, activeDepth);
+  const rank4BodyHtml = buildFocalHeroBody(disc, tech.id, pts, chordStroke, visualState, allPlain, activeDepth);
   const rank4Sig = [
     disc,
-    alchemySolvent,
+    tech.id,
     allPlain ? 'P' : 'O',
     visualState,
     activeDepth,
@@ -606,6 +662,7 @@ function buildDisciplineStageModel(disciplineId, reaction, slots, options) {
       'data-aoc-stage-discipline': disc,
       'data-aoc-stage-state': visualState,
       'data-aoc-stage-depth': String(activeDepth),
+      'data-aoc-technique': tech.id,
       'data-aoc-solvent': disc === 'alchemy' ? alchemySolvent : 'none',
       'data-aoc-volatility': String(Number(reaction && reaction.volatility) || 0),
       'data-aoc-slot-count': String(entries.length)

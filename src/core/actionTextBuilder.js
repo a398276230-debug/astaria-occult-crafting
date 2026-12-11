@@ -1,6 +1,6 @@
 'use strict';
 
-const { CRAFT_DISCIPLINES, getDisciplineShell } = require('./occultLexicon.js');
+const { CRAFT_DISCIPLINES, getDisciplineShell, resolveCraftTechnique } = require('./occultLexicon.js');
 const { sanitizeNoStatNumbers } = require('./riddleComposer.js');
 
 const DEFAULT_CUSTOM_PROMPT_TEMPLATE =
@@ -92,7 +92,7 @@ function buildReactionActionText(params) {
   let blueprintNote = '';
   if (reaction.craftTier === 'final') {
     if (reaction.hasVerifiedSelfRecipe) {
-      blueprintNote = '｜依本人已验证自研秘方《' + targetName + '》批量投产';
+      blueprintNote = '｜依本人已验证' + (shell.selfRecipeLabel || '自研秘方') + '《' + targetName + '》批量投产';
     } else if (reaction.hasBlueprint) {
       blueprintNote = '｜持图纸';
     } else {
@@ -122,11 +122,16 @@ function buildReactionActionText(params) {
   const slotMaterialList = reaction.entries.map(formatSlotMaterialItem).join(' + ');
   lines.push('- 投入材料：' + slotMaterialList);
 
-  if (disc.id === 'alchemy' && params && (params.alchemySolvent === 'water' || params.alchemySolvent === 'oil')) {
-    const solventLabel = params.alchemySolvent === 'oil'
-      ? '油相（秘油 / 脂膏溶媒）'
-      : '水相（澄露 / 精馏溶媒）';
-    lines.push('- 炼金溶媒：' + solventLabel);
+  const hasExplicitTechnique = Boolean(
+    params && (
+      params.craftTechnique ||
+      (params.craftTechniques && params.craftTechniques[disc.id]) ||
+      (disc.id === 'alchemy' && (params.alchemySolvent === 'water' || params.alchemySolvent === 'oil'))
+    )
+  );
+  if (hasExplicitTechnique) {
+    const tech = resolveCraftTechnique(disc.id, params.craftTechnique || params.craftTechniques, params.alchemySolvent);
+    lines.push('- ' + tech.switchMeta.actionLineTitle + '：' + tech.actionText);
   }
 
   const summary = buildSkyAndOperatorSummary(reaction, skyContext);
@@ -160,15 +165,18 @@ function buildReactionActionText(params) {
     );
   }
 
-  // Volatility / Explosion Clause (Section 3.3)
+  // Volatility / Discipline-specific Risk Clause (Section 3.3)
   if (reaction.volatilityProfile && reaction.volatilityProfile.clause) {
-    lines.push('- 炉压风险契约：' + reaction.volatilityProfile.clause);
+    lines.push('- ' + (shell.riskClauseTitle || '炉压风险契约') + '：' + reaction.volatilityProfile.clause);
   }
 
   // Silent Loss -> Quality Prefix Anchor (Section 4.2, zero lossScore exposure)
   if (reaction.silentLoss && reaction.silentLoss.actionNote) {
     const prefixLabel = reaction.silentLoss.prefix ? ('冠名前缀建议「' + reaction.silentLoss.prefix + '」｜') : '标准正名｜';
     lines.push('- 成器品相锚定（仅检定成功时生效）：' + prefixLabel + reaction.silentLoss.actionNote);
+    if (reaction.silentLoss.bonusGuidance) {
+      lines.push('- 冠名前缀加成指导（空泛倾向，不写具体数值，适配任何成品类型）：' + reaction.silentLoss.bonusGuidance);
+    }
   }
 
   // Proficiency narrative flavor (Section 5.1)

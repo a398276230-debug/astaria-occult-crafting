@@ -17,6 +17,12 @@ const DEFAULT_AOC_PREFS = Object.freeze({
   manualSkyPreset: 'none',
   openSkyWindow: false,
   alchemySolvent: 'water',
+  craftTechniques: Object.freeze({
+    alchemy: 'water',
+    forging: 'quench_water',
+    cooking: 'simmer',
+    tailoring: 'brocade'
+  }),
   customPromptEnabled: false,
   customPromptMode: 'replace',
   customPromptText: ''
@@ -191,7 +197,13 @@ function loadAocPrefs(fallbackWin) {
         : null,
       manualSkyPreset: typeof parsed.manualSkyPreset === 'string' ? parsed.manualSkyPreset : 'none',
       openSkyWindow: Boolean(parsed.openSkyWindow),
-      alchemySolvent: parsed.alchemySolvent === 'oil' ? 'oil' : 'water',
+      alchemySolvent: (parsed.craftTechniques && parsed.craftTechniques.alchemy === 'oil') || parsed.alchemySolvent === 'oil' ? 'oil' : 'water',
+      craftTechniques: {
+        alchemy: (parsed.craftTechniques && parsed.craftTechniques.alchemy === 'oil') || parsed.alchemySolvent === 'oil' ? 'oil' : 'water',
+        forging: parsed.craftTechniques && parsed.craftTechniques.forging === 'quench_oil' ? 'quench_oil' : 'quench_water',
+        cooking: parsed.craftTechniques && parsed.craftTechniques.cooking === 'sear' ? 'sear' : 'simmer',
+        tailoring: parsed.craftTechniques && parsed.craftTechniques.tailoring === 'gossamer' ? 'gossamer' : 'brocade'
+      },
       customPromptEnabled: Boolean(parsed.customPromptEnabled),
       customPromptMode: parsed.customPromptMode === 'append' ? 'append' : 'replace',
       customPromptText: typeof parsed.customPromptText === 'string' ? parsed.customPromptText : ''

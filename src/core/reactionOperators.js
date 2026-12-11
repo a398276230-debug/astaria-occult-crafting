@@ -29,69 +29,142 @@ const PHASE_MUTATION_META = aocDeepFreeze({
   CONJUNCTION: {
     id: 'CONJUNCTION',
     name: '圣婚合璧',
+    nameByDiscipline: { alchemy: '圣婚合璧', forging: '刚柔咬合', cooking: '五味和融', tailoring: '经纬相契' },
     baseDc: -1,
     baseVol: 0,
-    motif: '阴阳交契、光暗与芳泽无缝圆融'
+    motif: '阴阳交契、光暗与芳泽无缝圆融',
+    motifByDiscipline: {
+      alchemy: '阴阳交契、光暗与芳泽无缝圆融',
+      forging: '铁骨与柔韧完美咬合、器型厚实圆融',
+      cooking: '酸甜鲜辛层层相和、滋味饱满圆融',
+      tailoring: '经纬交织浑然一体、流光与垂坠相契'
+    }
   },
   SUBLIMATION: {
     id: 'SUBLIMATION',
     name: '冰火升华',
+    nameByDiscipline: { alchemy: '冰火升华', forging: '激淬叠纹', cooking: '冰火鲜激', tailoring: '寒炽交绣' },
     baseDc: 3,
     bridgedDc: -2,
     baseVol: 3,
     bridgedVol: 1,
-    motif: '极寒极热对撞化克为生，双色光环静极生威'
+    motif: '极寒极热对撞化克为生，双色光环静极生威',
+    motifByDiscipline: {
+      alchemy: '极寒极热对撞化克为生，双色光环静极生威',
+      forging: '赤铁寒淬化克为生，叠锻纹路刚柔并济',
+      cooking: '冰鲜烈火相激出奇香，冷暖交融回味惊艳',
+      tailoring: '霜丝灼缕互锁成双色暗纹，轻盈却藏锋芒'
+    }
   },
   CALCINATION: {
     id: 'CALCINATION',
     name: '煅烧破壁',
+    nameByDiscipline: { alchemy: '煅烧破壁', forging: '烈焰重锻', cooking: '猛火炙香', tailoring: '灼丝炼纹' },
     baseDc: 1,
     baseVol: 2,
-    motif: '猛火焚杂留纯、破甲焚魔、灰烬复燃'
+    motif: '猛火焚杂留纯、破甲焚魔、灰烬复燃',
+    motifByDiscipline: {
+      alchemy: '猛火焚杂留纯、破甲焚魔、灰烬复燃',
+      forging: '烈焰焚尽矿渣、重锤开锋、破甲撼盾',
+      cooking: '烈火快炙锁汁、焦香四溢、提振战意',
+      tailoring: '炽辉烙入线脚、锋纹暗藏、辟寒拒邪'
+    }
   },
   DISSOLUTION: {
     id: 'DISSOLUTION',
     name: '潮汐解离',
+    nameByDiscipline: { alchemy: '潮汐解离', forging: '柔水退火', cooking: '鲜汤化韵', tailoring: '流丝浸染' },
     baseDc: -1,
     baseVol: 1,
-    motif: '化坚为柔、渗透灵脉、洗刷滞涩'
+    motif: '化坚为柔、渗透灵脉、洗刷滞涩',
+    motifByDiscipline: {
+      alchemy: '化坚为柔、渗透灵脉、洗刷滞涩',
+      forging: '退火消除内应力、金属流纹柔顺致密',
+      cooking: '清汤浸透肌理、去腥解腻、鲜味悠长',
+      tailoring: '秘染顺滑浸润纤维、触感如水垂坠无声'
+    }
   },
   FERMENTATION: {
     id: 'FERMENTATION',
     name: '酵化生发',
+    nameByDiscipline: { alchemy: '酵化生发', forging: '活脉回春', cooking: '醇酿生鲜', tailoring: '灵藤滋织' },
     baseDc: -1,
     baseVol: 0,
-    motif: '草木苏生、生机绵延、醇化回甘'
+    motif: '草木苏生、生机绵延、醇化回甘',
+    motifByDiscipline: {
+      alchemy: '草木苏生、生机绵延、醇化回甘',
+      forging: '灵木与生机矿韵渗入器骨、温养耐久',
+      cooking: '醇酿发鲜、草木甘香绵延、温胃固本',
+      tailoring: '草木灵丝生机流转、透气柔韧、着身回气'
+    }
   },
   DISTILLATION: {
     id: 'DISTILLATION',
     name: '澄澈精馏',
+    nameByDiscipline: { alchemy: '澄澈精馏', forging: '精钢去浊', cooking: '吊清提鲜', tailoring: '素缕澄织' },
     baseDc: -2,
     baseVol: 0,
-    motif: '降噪提纯、精准控时、澄明守神'
+    motif: '降噪提纯、精准控时、澄明守神',
+    motifByDiscipline: {
+      alchemy: '降噪提纯、精准控时、澄明守神',
+      forging: '千锤去浊、重心精准、灵力传导无阻',
+      cooking: '文火吊清汤底、杂质尽除、入口清神醒脑',
+      tailoring: '细针去糙、丝理澄明、术式导流精准无滞'
+    }
   },
   COAGULATION: {
     id: 'COAGULATION',
     name: '凝晶封缄',
+    nameByDiscipline: { alchemy: '凝晶封缄', forging: '寒钢铸壁', cooking: '凝冻封鲜', tailoring: '密针锁咒' },
     baseDc: 1,
     baseVol: 1,
-    motif: '结晶锁咒、重甲壁垒、界限隔绝'
+    motif: '结晶锁咒、重甲壁垒、界限隔绝',
+    motifByDiscipline: {
+      alchemy: '结晶锁咒、重甲壁垒、界限隔绝',
+      forging: '致密硬钢稳固如壁、极耐重击与魔压',
+      cooking: '厚醇凝汁封锁灵味、持久饱腹守元',
+      tailoring: '双股密针锁死术式、防割隔魔稳若软甲'
+    }
   },
   PROJECTION: {
     id: 'PROJECTION',
     name: '幻变折射',
+    nameByDiscipline: { alchemy: '幻变折射', forging: '诡锋折影', cooking: '迷梦奇味', tailoring: '幻彩折光' },
     baseDc: 2,
     baseVol: 2,
-    motif: '迷狂致幻、暗面折射、悖论奇物'
+    motif: '迷狂致幻、暗面折射、悖论奇物',
+    motifByDiscipline: {
+      alchemy: '迷狂致幻、暗面折射、悖论奇物',
+      forging: '刃光诡谲折射、出招难测、暗藏悖论奇效',
+      cooking: '味觉层次如梦似幻、入口颠覆感官',
+      tailoring: '布面随光影折转幻彩、极利敛息匿踪'
+    }
   },
   PLAIN: {
     id: 'PLAIN',
     name: '素朴匠艺',
+    nameByDiscipline: { alchemy: '素朴匠艺', forging: '本功锻艺', cooking: '本味厨艺', tailoring: '本工针艺' },
     baseDc: 0,
     baseVol: 0,
-    motif: '无星曜偏性干涉，全凭本功器艺成型'
+    motif: '无星曜偏性干涉，全凭本功器艺成型',
+    motifByDiscipline: {
+      alchemy: '无星曜偏性干涉，全凭调剂本功成器',
+      forging: '无星曜偏性干涉，全凭抡锤锻打本功成器',
+      cooking: '无星曜偏性干涉，全凭灶火调味本功成肴',
+      tailoring: '无星曜偏性干涉，全凭剪裁针脚本功成衣'
+    }
   }
 });
+
+function resolvePhaseMetaForDiscipline(mutationKind, disciplineId) {
+  const base = PHASE_MUTATION_META[mutationKind] || PHASE_MUTATION_META.CONJUNCTION;
+  const disc = disciplineId || 'alchemy';
+  return {
+    ...base,
+    name: (base.nameByDiscipline && base.nameByDiscipline[disc]) || base.name,
+    motif: (base.motifByDiscipline && base.motifByDiscipline[disc]) || base.motif
+  };
+}
 
 // Complete 28 unordered luminary pairs -> 8 orthogonal mutation kinds
 const LUMINARY_PAIR_PHASE_MAP = aocDeepFreeze({
@@ -134,7 +207,13 @@ const POLARIZATION_ROUTES = aocDeepFreeze({
     volDelta: 1,
     masteryShift: 0,
     rangeAdvice: '52%–60% 上沿',
-    flavor: '祝圣净火、破邪真实、不熄恒温'
+    flavor: '祝圣净火、破邪真实、不熄恒温',
+    flavorByDiscipline: {
+      alchemy: '祝圣净火、破邪灵药、不熄恒温',
+      forging: '圣耀烙刃、破邪锋芒、龙语火印',
+      cooking: '祝圣金宴、涤秽暖胃、恒温战粮',
+      tailoring: '辉煌圣纹、破暗流光、御寒礼服'
+    }
   },
   raging_cataclysm_sulfur: {
     id: 'raging_cataclysm_sulfur',
@@ -144,7 +223,13 @@ const POLARIZATION_ROUTES = aocDeepFreeze({
     volDelta: 3,
     masteryShift: -2,
     rangeAdvice: '55%–60% 顶段',
-    flavor: '爆裂破甲、焚脉亢奋、高危高伤'
+    flavor: '爆裂破甲、焚脉亢奋、高危高伤',
+    flavorByDiscipline: {
+      alchemy: '爆裂魔药、焚脉亢奋、烈性爆弹',
+      forging: '狂战重刃、碎甲冲击、炽热崩斩',
+      cooking: '烈辣狂肴、燃血亢奋、透支爆发',
+      tailoring: '灼焰战袍、荆棘反刺、狂袭披风'
+    }
   },
   flux_phantom_mercury: {
     id: 'flux_phantom_mercury',
@@ -154,7 +239,13 @@ const POLARIZATION_ROUTES = aocDeepFreeze({
     volDelta: 2,
     masteryShift: 0,
     rangeAdvice: '52%–58% 灵动区间',
-    flavor: '双相幻影、瞬发无痕、精神共鸣与迷梦'
+    flavor: '双相幻影、瞬发无痕、精神共鸣与迷梦',
+    flavorByDiscipline: {
+      alchemy: '双相幻药、瞬发迷雾、精神致幻',
+      forging: '活银软剑、诡道轻刃、灵动偏折',
+      cooking: '迷梦琼浆、通灵幻菌、感官共鸣',
+      tailoring: '幻彩流纱、匿踪斗篷、无声步履'
+    }
   },
   law_equilibrium_mercury: {
     id: 'law_equilibrium_mercury',
@@ -164,7 +255,13 @@ const POLARIZATION_ROUTES = aocDeepFreeze({
     volDelta: 1,
     masteryShift: 0,
     rangeAdvice: '50%–56% 精密区间',
-    flavor: '精准控时、冷却缩减、魔力回流与绝对调和'
+    flavor: '精准控时、冷却缩减、魔力回流与绝对调和',
+    flavorByDiscipline: {
+      alchemy: '精准控时、魔力回流、绝对中和',
+      forging: '精密机括、同调法杖、导魔回路',
+      cooking: '清心茗膳、平复魔力、节律回气',
+      tailoring: '恒温自洁、空间折叠、术式导流'
+    }
   },
   abyssal_dead_salt: {
     id: 'abyssal_dead_salt',
@@ -174,7 +271,13 @@ const POLARIZATION_ROUTES = aocDeepFreeze({
     volDelta: 3,
     masteryShift: -2,
     rangeAdvice: '55%–60% 顶段',
-    flavor: '极寒封冻、剧毒沉淀、概念锁死与界限隔绝'
+    flavor: '极寒封冻、剧毒沉淀、概念锁死与界限隔绝',
+    flavorByDiscipline: {
+      alchemy: '极寒封冻、剧毒沉淀、概念锁死',
+      forging: '白极寒铁、重盾壁垒、断魔重甲',
+      cooking: '寒髓冷脍、止痛凝躯（慎防禁忌）',
+      tailoring: '隔魔铅衬、敛息重氅、绝对封缄'
+    }
   },
   vital_living_salt: {
     id: 'vital_living_salt',
@@ -184,7 +287,13 @@ const POLARIZATION_ROUTES = aocDeepFreeze({
     volDelta: 1,
     masteryShift: 0,
     rangeAdvice: '50%–56% 稳固区间',
-    flavor: '厚重护盾、长效固本、生机结晶与坚韧耐久'
+    flavor: '厚重护盾、长效固本、生机结晶与坚韧耐久',
+    flavorByDiscipline: {
+      alchemy: '长效固本、生机结晶、缓冲护盾',
+      forging: '矮人厚甲、坚韧耐久、守望重盾',
+      cooking: '醇厚浓汤、固本培元、长效饱腹',
+      tailoring: '魔皮软甲、韧丝护衬、安眠绒袍'
+    }
   }
 });
 
@@ -193,15 +302,35 @@ const SILENT_LOSS_TIERS = aocDeepFreeze([
     tier: 'S',
     maxScore: 14,
     prefixes: { alchemy: '凝萃·', forging: '满刃·', cooking: '绝味·', tailoring: '无瑕·' },
+    bonusGuidance: '冠此前缀者，当为同品质之至善：形制完满无瑕、效用发挥至该品质上限且更稳、几无附带瑕疵。',
     sensory: '器壁澄明不挂一丝残渣，散逸的微光悉数倒卷敛入器心。',
+    sensoryByDiscipline: {
+      alchemy: '器壁澄明不挂一丝残渣，散逸的微光悉数倒卷敛入器心。',
+      forging: '锤印浑然一体不见半分夹渣，星辉顺着血槽悉数敛入钢芯。',
+      cooking: '汤色清亮见底不留半点浮沫，散逸的奇香尽数锁入食材肌理。',
+      tailoring: '针脚细密无痕不露一丝线头，流转的星芒悉数织入经纬暗纹。'
+    },
     rangeHint: '55%–60% 饱满上沿',
-    actionNote: '零损完满品相：建议在<品质效果限定规则>成功区间取 55%–60% 饱满上沿，外观剔透完满'
+    actionNote: '零损完满品相：建议在<品质效果限定规则>成功区间取 55%–60% 饱满上沿，外观剔透完满',
+    actionNoteByDiscipline: {
+      alchemy: '零损完满品相：建议在<品质效果限定规则>成功区间取 55%–60% 饱满上沿，药液剔透完满',
+      forging: '零损完满品相：建议在<品质效果限定规则>成功区间取 55%–60% 饱满上沿，器身寒光内敛浑然天成',
+      cooking: '零损完满品相：建议在<品质效果限定规则>成功区间取 55%–60% 饱满上沿，色香俱绝入口余韵悠长',
+      tailoring: '零损完满品相：建议在<品质效果限定规则>成功区间取 55%–60% 饱满上沿，剪裁无瑕流光服帖'
+    }
   },
   {
     tier: 'A',
     maxScore: 32,
     prefixes: { alchemy: '澄净·', forging: '精锻·', cooking: '醇厚·', tailoring: '密实·' },
+    bonusGuidance: '冠此前缀者，当为同品质之上乘：形制整洁、效用较同品质常规更稳、附带瑕疵明显更少。',
     sensory: '火候收束利落，仅器沿浮起一圈极薄的白汽清沫。',
+    sensoryByDiscipline: {
+      alchemy: '火候收束利落，仅器沿浮起一圈极薄的白汽清沫。',
+      forging: '回火收锤利落，仅刃脊掠过一缕极淡的青白氧化火云。',
+      cooking: '收汁起锅利落，仅锅沿挂着一圈晶莹的琥珀油花。',
+      tailoring: '收针封边利落，仅衬里边缘留有一缕极轻的浮绒微光。'
+    },
     rangeHint: '50%–55% 中上段',
     actionNote: '低损上品相：建议在<品质效果限定规则>成功区间取 50%–55% 中上段'
   },
@@ -209,7 +338,14 @@ const SILENT_LOSS_TIERS = aocDeepFreeze([
     tier: 'B',
     maxScore: 54,
     prefixes: { alchemy: '', forging: '', cooking: '', tailoring: '' },
+    bonusGuidance: '',
     sensory: '沸声与火色循规蹈矩，成色平正稳妥。',
+    sensoryByDiscipline: {
+      alchemy: '沸声与火色循规蹈矩，成色平正稳妥。',
+      forging: '锤音与火色中规中矩，器型平正扎实。',
+      cooking: '火候与咸淡中规中矩，色香平正稳妥。',
+      tailoring: '走梭与绷力中规中矩，剪裁平正服帖。'
+    },
     rangeHint: '45%–50% 标准中段',
     actionNote: '常态标准品相：按原版取 45%–50% 中段'
   },
@@ -217,17 +353,43 @@ const SILENT_LOSS_TIERS = aocDeepFreeze([
     tier: 'C',
     maxScore: 74,
     prefixes: { alchemy: '粗砺·', forging: '涩锋·', cooking: '焦边·', tailoring: '毛边·' },
+    bonusGuidance: '冠此前缀者，核心效用不减而形制留瑕：外观可见粗糙痕迹、效用发挥略显不稳，或带轻微负面余韵。',
     sensory: '釜底结出一层暗褐焦垢，颇多灵韵随杂烟逸散。',
+    sensoryByDiscipline: {
+      alchemy: '釜底结出一层暗褐焦垢，颇多灵韵随杂烟逸散。',
+      forging: '砧面溅落不少暗黑氧化铁皮，些许星髓在急锻中散逸。',
+      cooking: '锅底粘着一层微苦焦巴，几分鲜灵之气随油烟散失。',
+      tailoring: '布缘起了些许毛糙浮线，部分灵韵在紧绷抽丝间泄溢。'
+    },
     rangeHint: '40%–45% 下沿',
-    actionNote: '高损粗犷品相：建议取 40%–45% 下沿，保留核心效果但外观带烟熏、粗锤痕或微苦尾韵'
+    actionNote: '高损粗犷品相：建议取 40%–45% 下沿，保留核心效果但外观略带瑕疵',
+    actionNoteByDiscipline: {
+      alchemy: '高损粗犷品相：建议取 40%–45% 下沿，保留核心药效但略带浊气或苦涩尾韵',
+      forging: '高损粗犷品相：建议取 40%–45% 下沿，保留核心威能但器身略带粗锤痕或烟熏氧化斑',
+      cooking: '高损粗犷品相：建议取 40%–45% 下沿，保留核心滋养但边缘微焦略带苦香',
+      tailoring: '高损粗犷品相：建议取 40%–45% 下沿，保留核心护效但针脚略显粗放带少许毛边'
+    }
   },
   {
     tier: 'D',
     maxScore: 100,
     prefixes: { alchemy: '残响·', forging: '裂纹·', cooking: '走味·', tailoring: '绽线·' },
+    bonusGuidance: '冠此前缀者，仅余险峻残效：效用明显折损、外观带明显缺陷，附带负面余韵的风险更高。',
     sensory: '器皿嘶鸣震颤，精华十去其六，唯余一缕险峻残响勉力凝形。',
+    sensoryByDiscipline: {
+      alchemy: '器皿嘶鸣震颤，精华十去其六，唯余一缕险峻残响勉力凝形。',
+      forging: '铁砧悲鸣震颤，胚体暗藏细微惊裂，唯余一缕凶险锋气勉力维持。',
+      cooking: '汤锅嘶响干涸，本味折损大半，唯余一抹险峻奇味勉强成菜。',
+      tailoring: '绣绷铮鸣欲断，经纬暗留绽线瑕疵，唯余一缕孤险灵纹勉力锁合。'
+    },
     rangeHint: '40% 保底线',
-    actionNote: '极限越阶残响品相：取 40% 保底线，成品冠以残响前缀并附带一件有故事感的瑕疵外观细节'
+    actionNote: '极限越阶瑕疵品相：取 40% 保底线，并附带一件有故事感的瑕疵外观细节',
+    actionNoteByDiscipline: {
+      alchemy: '极限越阶残响品相：取 40% 保底线，冠以「残响·」前缀并附带细微沉淀或裂纹瓶壁等故事感瑕疵',
+      forging: '极限越阶惊裂品相：取 40% 保底线，冠以「裂纹·」前缀并附带细微锻裂火痕等故事感瑕疵',
+      cooking: '极限越阶走味品相：取 40% 保底线，冠以「走味·」前缀并附带奇特焦辛偏味等故事感瑕疵',
+      tailoring: '极限越阶绽线品相：取 40% 保底线，冠以「绽线·」前缀并附带急针补缀或暗裂线脚等故事感瑕疵'
+    }
   }
 ]);
 
@@ -314,30 +476,91 @@ function computeDicePoolAdvice(actorStats, qualityTier) {
   };
 }
 
-function resolveVolatilityProfile(volatility) {
+const VOLATILITY_PROFILES_BY_DISCIPLINE = aocDeepFreeze({
+  alchemy: {
+    steady: '稳态明炉',
+    rippling: '活水微澜',
+    tense: {
+      label: '紧绷险炉',
+      clause: '紧绷炉压条款：若检定失败且原始 d20 <= 2，本次失败升级为【炸炉反噬】（按大失败 100% 损毁投入物，并描写浓烟呛人或反应釜炸裂）'
+    },
+    critical: {
+      label: '狂躁险炉',
+      clause: '极危炸炉赌约：成器则词条直取同品质 55%–60% 极性巅峰（精益求精需求额外 -2）；一旦检定失败且原始 d20 <= 4，直接触发【炸炉重度反噬】（投入物 100% 销毁 + 资源消耗额外多扣 20% 精力/法力并描写气浪掀翻炼金台面的戏剧场面）'
+    }
+  },
+  forging: {
+    steady: '沉砧稳火',
+    rippling: '炽炭微鸣',
+    tense: {
+      label: '紧绷惊砧',
+      clause: '紧绷砧裂条款：若检定失败且原始 d20 <= 2，本次失败升级为【崩刃惊裂】（按大失败 100% 损毁投入胚料，并描写火星迸溅、胚体脆断或震麻虎口）'
+    },
+    critical: {
+      label: '狂躁劫炉',
+      clause: '极危锻裂赌约：成器则词条直取同品质 55%–60% 极性巅峰（精益求精需求额外 -2）；一旦检定失败且原始 d20 <= 4，直接触发【熔芯炸砧重度反噬】（投入物 100% 销毁 + 资源消耗额外多扣 20% 体力/法力并描写赤铁迸裂掀翻铁砧的戏剧场面）'
+    }
+  },
+  cooking: {
+    steady: '文火恬静',
+    rippling: '清沸微澜',
+    tense: {
+      label: '急火抢锅',
+      clause: '急火焦锅条款：若检定失败且原始 d20 <= 2，本次失败升级为【焦糊毁锅】（按大失败 100% 损毁投入食材，并描写黑烟窜灶、汤汁苦焦碳化）'
+    },
+    critical: {
+      label: '狂沸溢锅',
+      clause: '极危猛灶赌约：成肴则词条直取同品质 55%–60% 极性巅峰（精益求精需求额外 -2）；一旦检定失败且原始 d20 <= 4，直接触发【爆锅窜焰重度反噬】（投入物 100% 销毁 + 资源消耗额外多扣 20% 精力/法力并描写滚油烈焰掀翻灶案的戏剧场面）'
+    }
+  },
+  tailoring: {
+    steady: '顺纹安梭',
+    rippling: '轻弦微颤',
+    tense: {
+      label: '紧绷乱梭',
+      clause: '紧绷乱线条款：若检定失败且原始 d20 <= 2，本次失败升级为【崩线裂帛】（按大失败 100% 损毁投入面料，并描写附魔丝线铮然崩断、锦帛撕裂）'
+    },
+    critical: {
+      label: '狂乱惊梭',
+      clause: '极危逆纹赌约：成衣则词条直取同品质 55%–60% 极性巅峰（精益求精需求额外 -2）；一旦检定失败且原始 d20 <= 4，直接触发【术式反噬焚帛】（投入物 100% 销毁 + 资源消耗额外多扣 20% 体力/法力并描写失控魔纹撕碎绣绷的戏剧场面）'
+    }
+  }
+});
+
+function resolveVolatilityProfile(volatility, disciplineId) {
   const v = aocClamp(Math.round(volatility || 0), 0, 6);
+  const dict = VOLATILITY_PROFILES_BY_DISCIPLINE[disciplineId] || VOLATILITY_PROFILES_BY_DISCIPLINE.alchemy;
   if (v >= 4) {
     return {
       level: v,
       grade: 'critical',
-      label: '极危躁动',
+      label: dict.critical.label,
       mishapD20Max: 4,
-      clause: '极危炸炉赌约：成器则词条直取同品质 55%–60% 极性巅峰（精益求精需求额外 -2）；一旦检定失败且原始 d20 <= 4，直接触发【炸炉重度反噬】（投入物 100% 销毁 + 资源消耗额外多扣 20% 精力/法力并描写气浪掀翻台面的戏剧场面）'
+      clause: dict.critical.clause
     };
   }
   if (v >= 2) {
     return {
       level: v,
       grade: 'tense',
-      label: '紧绷险炉',
+      label: dict.tense.label,
       mishapD20Max: 2,
-      clause: '紧绷炉压条款：若检定失败且原始 d20 <= 2，本次失败升级为【炸炉反噬】（按大失败 100% 损毁投入物，并描写浓烟呛人或器皿炸裂）'
+      clause: dict.tense.clause
+    };
+  }
+  if (v === 1) {
+    return {
+      level: v,
+      grade: 'rippling',
+      label: dict.rippling,
+      mishapD20Max: 1,
+      clause: null
     };
   }
   return {
     level: v,
     grade: 'calm',
-    label: '平缓可控',
+    label: dict.steady,
     mishapD20Max: 1,
     clause: null
   };
@@ -378,14 +601,18 @@ function computeSilentLossProfile(params) {
   const score = aocClamp(Math.round(32 + deltaTier - deltaProf + skyLossDelta + craftLossDelta), 0, 100);
   const tierSpec = SILENT_LOSS_TIERS.find((t) => score <= t.maxScore) || SILENT_LOSS_TIERS[SILENT_LOSS_TIERS.length - 1];
   const prefix = (tierSpec.prefixes && tierSpec.prefixes[disciplineId]) || '';
+  const sensory = (tierSpec.sensoryByDiscipline && tierSpec.sensoryByDiscipline[disciplineId]) || tierSpec.sensory;
+  const actionNote = (tierSpec.actionNoteByDiscipline && tierSpec.actionNoteByDiscipline[disciplineId]) || tierSpec.actionNote;
+  const bonusGuidance = tierSpec.bonusGuidance || '';
 
   return {
     lossScore: score,
     tier: tierSpec.tier,
     prefix,
-    sensory: tierSpec.sensory,
+    sensory,
     rangeHint: tierSpec.rangeHint,
-    actionNote: tierSpec.actionNote,
+    actionNote,
+    bonusGuidance,
     breakdown: {
       base: 32,
       deltaTier,
@@ -449,6 +676,11 @@ function evaluateSkyMatrix(params) {
     }
   }
 
+  const discShell = getDisciplineShell(disciplineId || 'alchemy');
+  const openVerb = disciplineId === 'forging' ? '开砧' : (disciplineId === 'cooking' ? '开灶' : (disciplineId === 'tailoring' ? '引梭' : '开炉'));
+  const vesselShort = disciplineId === 'forging' ? '砧' : (disciplineId === 'cooking' ? '锅' : (disciplineId === 'tailoring' ? '绷' : '炉'));
+  const tensionWord = discShell.tensionLabel || '炉压';
+
   // 2) Clock Star Noon / Midnight Blink Window (11:30-12:30 or 23:30-00:30)
   const hour = skyContext.time && Number.isFinite(skyContext.time.hour) ? skyContext.time.hour : null;
   const minute = skyContext.time && Number.isFinite(skyContext.time.minute) ? skyContext.time.minute : 0;
@@ -463,7 +695,7 @@ function evaluateSkyMatrix(params) {
         name: '时钟星眨眼窗',
         delta: -1,
         category: 'sky',
-        detail: '正午/零点时钟星摆动窗开炉，水曜等价调和额外消解温差冲突'
+        detail: '正午/零点时钟星摆动窗' + openVerb + '，水曜等价调和额外消解温差冲突'
       });
     }
   }
@@ -502,7 +734,7 @@ function evaluateSkyMatrix(params) {
     } else {
       matrixLabel = '星河倒影';
       if (luminarySet.has('moon') || starNameSet.has('老银色星环')) {
-        mods.push({ id: 'sky-matrix-night-clear', name: '星河倒影映炉', delta: -1, category: 'sky', detail: '澄明夜空放大月曜与星环灵性共鸣' });
+        mods.push({ id: 'sky-matrix-night-clear', name: '星河倒影映' + vesselShort, delta: -1, category: 'sky', detail: '澄明夜空放大月曜与星环灵性共鸣' });
       }
     }
   } else if (weather === 'rain') {
@@ -575,7 +807,7 @@ function evaluateSkyMatrix(params) {
         skyLossDelta -= 10;
       }
     } else if (period === 'dusk') {
-      matrixLabel = '暮雪封炉';
+      matrixLabel = '暮雪封' + vesselShort;
       if (starNameSet.has('守望星')) {
         mods.push({ id: 'sky-matrix-dusk-snow', name: '暮雪守望封存', delta: -1, category: 'sky', detail: '暮雪助益守望星封存定型' });
       }
@@ -599,7 +831,7 @@ function evaluateSkyMatrix(params) {
     } else if (period === 'noon') {
       matrixLabel = '旱天惊雷';
       if (starNameSet.has('炽炬星') || luminarySet.has('mars')) {
-        mods.push({ id: 'sky-matrix-noon-thunder', name: '旱雷助炽', delta: -1, category: 'sky', detail: '旱天惊雷激发炽炬熔炼但炉压激增' });
+        mods.push({ id: 'sky-matrix-noon-thunder', name: '旱雷助炽', delta: -1, category: 'sky', detail: '旱天惊雷激发炽炬辉芒但' + tensionWord + '激增' });
         skyVolDelta += 2;
       }
     } else if (period === 'dusk') {
@@ -608,7 +840,7 @@ function evaluateSkyMatrix(params) {
     } else {
       matrixLabel = '紫魄惊电';
       if (starNameSet.has('紫魄星') || starNameSet.has('离调星')) {
-        mods.push({ id: 'sky-matrix-night-thunder', name: '紫魄织电催化', delta: -1, category: 'sky', detail: '雷夜激发紫魄磁暴催化，炉压飙升' });
+        mods.push({ id: 'sky-matrix-night-thunder', name: '紫魄织电催化', delta: -1, category: 'sky', detail: '雷夜激发紫魄磁暴催化，' + tensionWord + '飙升' });
         skyVolDelta += 2;
       }
     }
@@ -674,7 +906,7 @@ function evaluateSkyMatrix(params) {
       name: '引星入器',
       delta: -1,
       category: 'sky',
-      detail: '槽位 D 引星药引强行牵引【' + catalystSkyHook.starName + '】当夜星辉入炉'
+      detail: '槽位 D ' + discShell.slots.catalyst.title + '强行牵引【' + catalystSkyHook.starName + '】当夜星辉入' + vesselShort
     });
   }
 
@@ -728,7 +960,7 @@ function evaluateSkyMatrix(params) {
           name: '青月潮汐滋养',
           delta: -1,
           category: 'tide',
-          detail: '青月盈满（' + (threeMoons.cyanMoon.phaseText || '潮涨') + '）滋养草木魔药与织魔'
+          detail: '青月盈满（' + (threeMoons.cyanMoon.phaseText || '潮涨') + '）滋养草木灵韵与生机'
         });
       }
     }
@@ -757,7 +989,7 @@ function evaluateSkyMatrix(params) {
         name: '逆天象对冲（严寒压火）',
         delta: 2,
         category: 'sky',
-        detail: '露天酷寒天象下强炼纯火/日曜造物，炉火受压'
+        detail: '露天酷寒天象下强造纯火/日曜造物，' + discShell.vesselStatusTitle + '受压'
       });
       skyLossDelta += 16;
     } else if (hasScorch && avgTemp <= -1.2 && !luminarySet.has('mars') && !luminarySet.has('sun')) {
@@ -1062,7 +1294,9 @@ function evaluateCraftingReaction(input) {
     const starBInfo = getStarInfo(slotAgg.secondary.leadStar);
 
     mutationKind = lookupLuminaryPairPhase(lumA, lumB);
-    const phaseMeta = PHASE_MUTATION_META[mutationKind] || PHASE_MUTATION_META.CONJUNCTION;
+    const shell = getDisciplineShell(disciplineId);
+    const tensionWord = shell.tensionLabel || '炉压';
+    const phaseMeta = resolvePhaseMetaForDiscipline(mutationKind, disciplineId);
 
     // D Slot [主客换位] via 双子星 flips (deltaTemp, deltaFlux) before directed evaluation
     const hasGeminiInD = slotAgg.catalyst.stars.some((st) => {
@@ -1112,12 +1346,13 @@ function evaluateCraftingReaction(input) {
       if (hasC && (cInBetweenTemp || cFillsWeakest || cHasBridgeLum)) {
         isThermalSublimated = true;
         mutationKind = 'SUBLIMATION';
+        const subMeta = resolvePhaseMetaForDiscipline('SUBLIMATION', disciplineId);
         operators.push({
           id: 'phase-sublimation-bridge',
-          name: '相变·冰火升华',
+          name: '相变·' + subMeta.name,
           delta: -2,
           category: 'phase',
-          detail: '槽位 C 中和桥化解张力（温差 ' + spanT + ' / 熵差 ' + spanF + '），化克为生'
+          detail: '槽位 C ' + shell.slots.medium.title + '化解张力（温差 ' + spanT + ' / 熵差 ' + spanF + '），化克为生'
         });
         volatility += 1;
       } else {
@@ -1127,7 +1362,7 @@ function evaluateCraftingReaction(input) {
           name: '寒热熵流激突',
           delta: 3,
           category: 'phase',
-          detail: '主副张力过大（温差 ' + spanT + ' / 熵差 ' + spanF + '）且缺 C 槽中和桥接，炸炉张力陡升'
+          detail: '主副张力过大（温差 ' + spanT + ' / 熵差 ' + spanF + '）且缺 C 槽中和桥接，' + tensionWord + '陡升'
         });
         volatility += 3;
       }
@@ -1144,12 +1379,22 @@ function evaluateCraftingReaction(input) {
 
       // Over-dilution penalty when adding pure mercury/water C to already smooth high-mercury A+B
       if (hasC && spanT <= 1.5 && abMRatio >= 0.45 && slotAgg.medium.m >= 0.5 && slotAgg.medium.s < 0.2 && slotAgg.medium.l < 0.2) {
+        const diluteName = disciplineId === 'forging'
+          ? '过淬软刃'
+          : (disciplineId === 'cooking' ? '汤宽味寡' : (disciplineId === 'tailoring' ? '浸染过滑' : '过稀冲淡'));
+        const diluteDetail = disciplineId === 'forging'
+          ? '胚骨本已柔韧低张力，过量淬冷媒反致刃口偏软'
+          : (disciplineId === 'cooking'
+            ? '食材底味本已清润柔和，再添纯清汤反致鲜味寡淡'
+            : (disciplineId === 'tailoring'
+              ? '布面丝性本已柔顺低张力，过量浸染反致锁边发滑'
+              : '主副配伍本已柔润低张力，再灌纯灵媒反致药性冲淡'));
         operators.push({
           id: 'medium-over-dilution',
-          name: '过稀冲淡',
+          name: diluteName,
           delta: 1,
           category: 'operator',
-          detail: '主副配伍本已柔润低张力，再灌纯灵媒反致药性冲淡'
+          detail: diluteDetail
         });
       }
     }
@@ -1196,18 +1441,21 @@ function evaluateCraftingReaction(input) {
         };
         volatility += 1;
       } else if (deltaFlux <= -2.0) {
+        const tameVerb = disciplineId === 'forging'
+          ? '锤息归稳'
+          : (disciplineId === 'cooking' ? '火候归稳' : (disciplineId === 'tailoring' ? '走梭归稳' : '控火转稳'));
         directedSubstate = {
           id: 'chaos-tamed',
           label: '驭狂归律',
           vector: matrixTag,
-          note: '躁动母相被精密客相驯服收束，控火转稳'
+          note: '躁动母相被精密客相驯服收束，' + tameVerb
         };
         operators.push({
           id: 'directed-chaos-tamed',
           name: '有向·驭狂归律',
           delta: -1,
           category: 'directed',
-          detail: 'B 槽精密低熵驯服 A 槽躁动母相（ΔFlux=' + deltaFlux + '）'
+          detail: 'B 槽精密低熵驯服 A 槽躁动母相（ΔFlux=' + deltaFlux + '），' + tameVerb
         });
       } else {
         directedSubstate = {
@@ -1233,42 +1481,55 @@ function evaluateCraftingReaction(input) {
         name: '三原素圆融',
         delta: -2,
         category: 'operator',
-        detail: '硫(' + Math.round(sulfurRatio * 100) + '%)·汞(' + Math.round(mercuryRatio * 100) + '%)·盐(' + Math.round(saltRatio * 100) + '%)落入大师级均衡黄金带'
+        detail: '硫(' + Math.round(sulfurRatio * 100) + '%)·汞(' + Math.round(mercuryRatio * 100) + '%)·盐(' + Math.round(saltRatio * 100) + '%)落入' + shell.goldenBandTitle + '均衡区间'
       });
     } else if (sumS >= 0.8 && sumL >= 0.8 && sumM < Math.max(0.05, 0.25 - dryPenaltyReduction * 0.2)) {
       isDryStagnant = true;
       volatility += 1;
+      const dryName = disciplineId === 'forging'
+        ? '脆硬拒锻'
+        : (disciplineId === 'cooking' ? '干柴涩口' : (disciplineId === 'tailoring' ? '僵涩起毛' : '干涸滞涩'));
+      const dryDetail = disciplineId === 'forging'
+        ? '烈火与硬矿缺乏韧脉牵引，铁胚脆硬难延'
+        : (disciplineId === 'cooking'
+          ? '烈味与重底缺乏鲜汤润泽，锅底干柴涩口'
+          : (disciplineId === 'tailoring'
+            ? '灼丝与硬衬缺乏柔丝牵引，布面僵涩滞针'
+            : '烈硫与死盐缺乏灵汞牵引，炉底干涩难融'));
       operators.push({
         id: 'dry-stagnant',
-        name: '干涸滞涩',
+        name: dryName,
         delta: 2,
         category: 'operator',
-        detail: '烈硫与死盐缺乏灵汞牵引，炉底干涩难融'
+        detail: dryDetail
       });
     }
 
     // 5) 6 Extreme Single-Slot Polarization Routes (Section 3.2: ratio >= 62% & totalTri >= 1.8)
     if (totalTri >= 1.8) {
+      let rawPolar = null;
       if (sulfurRatio >= 0.62) {
-        polarization = avgFlux <= 0.5
+        rawPolar = avgFlux <= 0.5
           ? POLARIZATION_ROUTES.pure_saint_sulfur
           : POLARIZATION_ROUTES.raging_cataclysm_sulfur;
       } else if (mercuryRatio >= 0.62) {
-        polarization = avgFlux > 0
+        rawPolar = avgFlux > 0
           ? POLARIZATION_ROUTES.flux_phantom_mercury
           : POLARIZATION_ROUTES.law_equilibrium_mercury;
       } else if (saltRatio >= 0.62) {
-        polarization = avgTemp <= -1.0
+        rawPolar = avgTemp <= -1.0
           ? POLARIZATION_ROUTES.abyssal_dead_salt
           : POLARIZATION_ROUTES.vital_living_salt;
       }
-      if (polarization) {
+      if (rawPolar) {
+        const discFlavor = (rawPolar.flavorByDiscipline && rawPolar.flavorByDiscipline[disciplineId]) || rawPolar.flavor;
+        polarization = { ...rawPolar, flavor: discFlavor };
         operators.push({
           id: 'polar-' + polarization.id,
           name: '偏科·' + polarization.name,
           delta: polarization.dcDelta,
           category: 'polarization',
-          detail: '单原素极化突破 62% 警戒线：' + polarization.flavor + '（炉压 +' + polarization.volDelta + '）'
+          detail: '单原素极化突破 62% 警戒线：' + polarization.flavor + '（' + tensionWord + ' +' + polarization.volDelta + '）'
         });
         volatility += polarization.volDelta;
       }
@@ -1292,7 +1553,7 @@ function evaluateCraftingReaction(input) {
         name: '偏亢过载',
         delta: 3,
         category: 'operator',
-        detail: distinctOccultBaseIds.size + ' 种投入物全堆' + (allMarsOnly ? '火曜' : '土曜') + '且无异曜牵制，炉压骤升'
+        detail: distinctOccultBaseIds.size + ' 种投入物全堆' + (allMarsOnly ? '火曜' : '土曜') + '且无异曜牵制，' + tensionWord + '骤升'
       });
     } else if (sharedDistinctStars.length > 0) {
       operators.push({
@@ -1307,9 +1568,12 @@ function evaluateCraftingReaction(input) {
     // Anti-kitchen-sink clutter penalty (Section 6.3 Rule C)
     const cHasMercuryPrimary = slotAgg.medium.stars.some((st) => st.luminary === 'mercury');
     if (distinctOccultBaseIds.size >= 5 && luminarySet.size >= 5 && !cHasMercuryPrimary) {
+      const clutterName = disciplineId === 'forging'
+        ? '矿性驳杂'
+        : (disciplineId === 'cooking' ? '串味驳杂' : (disciplineId === 'tailoring' ? '纹路芜杂' : '药性芜杂'));
       operators.push({
         id: 'occult-clutter',
-        name: '药性芜杂',
+        name: clutterName,
         delta: 2,
         category: 'operator',
         detail: '投入 5 种以上横跨 5 曜的杂糅原料且 C 槽无水曜统合，气机驳杂'
@@ -1482,12 +1746,18 @@ function evaluateCraftingReaction(input) {
         : (actorStats && Number.isFinite(actorStats.lifeTier) ? actorStats.lifeTier : 1);
       const primProf = computeMaterialProficiency(primary, primary.quality, actorGrimoire, effectiveArtisanTier);
       if (primProf.level >= 2) {
+        const masteredName = disciplineId === 'forging'
+          ? '熟砧知铁'
+          : (disciplineId === 'cooking' ? '熟灶知味' : (disciplineId === 'tailoring' ? '熟手顺针' : '熟手控火'));
+        const masteredAction = disciplineId === 'forging'
+          ? '落锤淬火拿捏自如'
+          : (disciplineId === 'cooking' ? '火候调味拿捏自如' : (disciplineId === 'tailoring' ? '走针绷力拿捏自如' : '火候拿捏自如'));
         operators.push({
           id: 'proficiency-mastered-primary',
-          name: '熟手控火',
+          name: masteredName,
           delta: -1,
           category: 'proficiency',
-          detail: '主材「' + (primary.profile.name || primary.displayName) + '」已达通晓（Lv.2），火候拿捏自如'
+          detail: '主材「' + (primary.profile.name || primary.displayName) + '」已达通晓（Lv.2），' + masteredAction
         });
       }
     }
@@ -1501,7 +1771,7 @@ function evaluateCraftingReaction(input) {
   // Clamp volatility to [0, 6]
   volatility = hasOccultInput ? aocClamp(Math.round(volatility), 0, 6) : 0;
   if (isDryStagnant || volatility >= 4) craftLossDelta += 14;
-  const volatilityProfile = resolveVolatilityProfile(volatility);
+  const volatilityProfile = resolveVolatilityProfile(volatility, disciplineId);
 
   // Two-stage DC Mod Guardrail (Section 1.2):
   // dcMod < 0 = easier (-DC), dcMod > 0 = harder (+DC), range [minDcMod(baseDc), +8]
@@ -1540,7 +1810,7 @@ function evaluateCraftingReaction(input) {
   });
 
   const proficiencyNarrative = entries.length > 0
-    ? buildProficiencyNarrative(entries, actorGrimoire, effectiveActorTier)
+    ? buildProficiencyNarrative(entries, actorGrimoire, effectiveActorTier, disciplineId)
     : '';
 
   // Dominant luminaries sorted by weighted appearance
@@ -1591,7 +1861,7 @@ function evaluateCraftingReaction(input) {
     hasPreprocessed,
     hasOccultInput,
     mutationKind,
-    mutationMeta: PHASE_MUTATION_META[mutationKind] || PHASE_MUTATION_META.CONJUNCTION,
+    mutationMeta: resolvePhaseMetaForDiscipline(mutationKind, disciplineId),
     directedSubstate,
     gradients: {
       deltaTemp,
@@ -1654,6 +1924,8 @@ module.exports = {
   LUMINARY_PAIR_PHASE_MAP,
   POLARIZATION_ROUTES,
   SILENT_LOSS_TIERS,
+  VOLATILITY_PROFILES_BY_DISCIPLINE,
+  resolvePhaseMetaForDiscipline,
   lookupLuminaryPairPhase,
   computeDicePoolAdvice,
   resolveVolatilityProfile,

@@ -1,6 +1,7 @@
 'use strict';
 
 const { aocClamp } = require('../versioning.js');
+const { CRAFT_DISCIPLINES } = require('../core/occultLexicon.js');
 const { loadAocPrefs, saveAocPrefs, resolveTopWindow } = require('../bridge/hostBridge.js');
 const { renderAocIcon } = require('./icons.js');
 
@@ -18,6 +19,8 @@ function createFloatingLauncher(options) {
     return {
       updateTheme() {},
       updateModeBadge() {},
+      updateDiscipline() {},
+      updateOpenState() {},
       destroy() {}
     };
   }
@@ -29,34 +32,76 @@ function createFloatingLauncher(options) {
   }
 
   const prefs = loadAocPrefs(win);
+  let currentDiscipline = (options && options.initialDiscipline && CRAFT_DISCIPLINES[options.initialDiscipline])
+    ? options.initialDiscipline
+    : (CRAFT_DISCIPLINES[prefs.discipline] ? prefs.discipline : 'alchemy');
+  let currentMode = 'standalone-fallback';
+  let currentOpen = Boolean(isOpenFn());
+
   const btn = doc.createElement('button');
   btn.id = AOC_LAUNCHER_ID;
   btn.type = 'button';
-  btn.className = 'aoc-portal-root aoc-launcher aoc-theme-' + (prefs.theme || 'obsidian');
-  btn.setAttribute('aria-label', '打开阿斯塔利亚神秘学生产调剂台');
+  btn.className = 'aoc-portal-root aoc-launcher aoc-theme-' + (prefs.theme === 'parchment' ? 'parchment' : 'obsidian') +
+    (currentOpen ? ' is-open' : '');
   btn.setAttribute('data-aoc-role', 'launcher');
+  btn.setAttribute('data-aoc-mode', currentMode);
+  btn.setAttribute('data-aoc-discipline', currentDiscipline);
+  btn.setAttribute('aria-expanded', currentOpen ? 'true' : 'false');
+
   btn.innerHTML =
-    renderAocIcon('launcher', 16) +
-    '<span class="aoc-launcher-label">调剂台</span>' +
-    '<span class="aoc-launcher-badge" data-aoc-role="launcher-badge">独立</span>';
+    '<span class="aoc-launcher-aura" aria-hidden="true"></span>' +
+    '<svg class="aoc-launcher-ring-svg" width="44" height="44" viewBox="0 0 44 44" fill="none" aria-hidden="true">' +
+      '<circle cx="22" cy="22" r="19.5" stroke="currentColor" stroke-width="0.75" opacity="0.34"/>' +
+      '<g class="aoc-launcher-dial">' +
+        '<circle cx="22" cy="22" r="16.5" stroke="currentColor" stroke-width="0.85" stroke-dasharray="1.5 3.6" opacity="0.62"/>' +
+        '<path d="M22 3.5v2.5M22 38v2.5M3.5 22H6M38 22h2.5M8.9 8.9l1.6 1.6M33.5 33.5l1.6 1.6M35.1 8.9l-1.6 1.6M10.5 33.5l-1.6 1.6" stroke="currentColor" stroke-width="1" opacity="0.72" stroke-linecap="round"/>' +
+      '</g>' +
+    '</svg>' +
+    '<span class="aoc-launcher-soul" data-aoc-role="launcher-soul" aria-hidden="true">' + renderAocIcon(currentDiscipline, 17) + '</span>' +
+    '<span class="aoc-launcher-link-dot" data-aoc-role="launcher-badge" aria-hidden="true"></span>';
+
+  const $soul = btn.querySelector('[data-aoc-role="launcher-soul"]');
+
+  function syncAriaLabel() {
+    const discObj = CRAFT_DISCIPLINES[currentDiscipline] || CRAFT_DISCIPLINES.alchemy;
+    const modeLabel = currentMode === 'astaria-live' ? '星联在线' : '独立离线';
+    const actionLabel = currentOpen ? '点击收起' : '点击展开';
+    btn.setAttribute('aria-label', '阿斯塔利亚神秘学调剂台（当前：' + discObj.name + ' · ' + modeLabel + ' · ' + actionLabel + '）');
+  }
+
+  syncAriaLabel();
+
+  function resolveLauncherSize(vw) {
+    return vw <= 959 ? 40 : 44;
+  }
 
   function applyClampedPosition(pos) {
-    const vw = win.innerWidth || 1280;
-    const vh = win.innerHeight || 800;
-    const width = 128;
-    const height = 40;
-    const defaultX = Math.max(12, vw - width - 18);
-    const defaultY = Math.max(12, vh - height - 88);
-    const x = pos && Number.isFinite(pos.x) ? aocClamp(Math.round(pos.x), 8, Math.max(8, vw - width - 8)) : defaultX;
-    const y = pos && Number.isFinite(pos.y) ? aocClamp(Math.round(pos.y), 8, Math.max(8, vh - height - 8)) : defaultY;
+    const vw = Math.round(win.innerWidth || 1280);
+    const vh = Math.round(win.innerHeight || 800);
+    const size = resolveLauncherSize(vw);
+    const isNarrow = vw <= 959;
+    const marginX = isNarrow ? 12 : 18;
+    const marginBottom = isNarrow ? 116 : 92;
+    const minEdge = 8;
+    const defaultX = Math.max(minEdge, vw - size - marginX);
+    const defaultY = Math.max(minEdge, vh - size - marginBottom);
+    const x = pos && Number.isFinite(pos.x)
+      ? aocClamp(Math.round(pos.x), minEdge, Math.max(minEdge, vw - size - minEdge))
+      : defaultX;
+    const y = pos && Number.isFinite(pos.y)
+      ? aocClamp(Math.round(pos.y), minEdge, Math.max(minEdge, vh - size - minEdge))
+      : defaultY;
     btn.style.left = x + 'px';
     btn.style.top = y + 'px';
     return { x, y };
   }
 
-  let currentPos = applyClampedPosition(prefs.launcherPos);
+  let savedUserPos = prefs.launcherPos && Number.isFinite(prefs.launcherPos.x) && Number.isFinite(prefs.launcherPos.y)
+    ? { x: Math.round(prefs.launcherPos.x), y: Math.round(prefs.launcherPos.y) }
+    : null;
+  let currentPos = applyClampedPosition(savedUserPos);
 
-  // Pointer drag with click-vs-drag threshold
+  // Pointer drag with 5px threshold + pointercancel safety + synthetic click suppression
   let dragging = false;
   let moved = false;
   let startX = 0;
@@ -71,8 +116,8 @@ function createFloatingLauncher(options) {
     startX = ev.clientX;
     startY = ev.clientY;
     const rect = btn.getBoundingClientRect();
-    origX = rect.left;
-    origY = rect.top;
+    origX = Math.round(rect.left);
+    origY = Math.round(rect.top);
     try {
       btn.setPointerCapture(ev.pointerId);
     } catch (_) {}
@@ -90,15 +135,27 @@ function createFloatingLauncher(options) {
     }
   }
 
-  function onPointerUp(ev) {
+  function finishPointerSession(ev, persist) {
     if (!dragging) return;
     dragging = false;
-    try {
-      btn.releasePointerCapture(ev.pointerId);
-    } catch (_) {}
-    if (moved) {
-      saveAocPrefs({ launcherPos: currentPos }, win);
+    if (ev && ev.pointerId != null) {
+      try {
+        btn.releasePointerCapture(ev.pointerId);
+      } catch (_) {}
     }
+    if (persist && moved) {
+      savedUserPos = { x: currentPos.x, y: currentPos.y };
+      saveAocPrefs({ launcherPos: savedUserPos }, win);
+    }
+  }
+
+  function onPointerUp(ev) {
+    finishPointerSession(ev, true);
+  }
+
+  function onPointerCancel(ev) {
+    finishPointerSession(ev, false);
+    moved = false;
   }
 
   function onClick(ev) {
@@ -112,12 +169,13 @@ function createFloatingLauncher(options) {
   }
 
   function onResize() {
-    currentPos = applyClampedPosition(currentPos);
+    currentPos = applyClampedPosition(savedUserPos);
   }
 
   btn.addEventListener('pointerdown', onPointerDown);
   btn.addEventListener('pointermove', onPointerMove);
   btn.addEventListener('pointerup', onPointerUp);
+  btn.addEventListener('pointercancel', onPointerCancel);
   btn.addEventListener('click', onClick);
   win.addEventListener('resize', onResize);
 
@@ -162,16 +220,31 @@ function createFloatingLauncher(options) {
       btn.classList.add('aoc-theme-' + (themeName === 'parchment' ? 'parchment' : 'obsidian'));
     },
     updateModeBadge(mode) {
-      const badge = btn.querySelector('[data-aoc-role="launcher-badge"]');
-      if (badge) {
-        badge.textContent = mode === 'astaria-live' ? '星联' : '独立';
-      }
+      currentMode = mode === 'astaria-live' ? 'astaria-live' : 'standalone-fallback';
+      btn.setAttribute('data-aoc-mode', currentMode);
+      syncAriaLabel();
       tryRegisterHudApplet();
+    },
+    updateDiscipline(disciplineId) {
+      if (!CRAFT_DISCIPLINES[disciplineId]) return;
+      currentDiscipline = disciplineId;
+      btn.setAttribute('data-aoc-discipline', currentDiscipline);
+      if ($soul) {
+        $soul.innerHTML = renderAocIcon(currentDiscipline, 17);
+      }
+      syncAriaLabel();
+    },
+    updateOpenState(isOpen) {
+      currentOpen = Boolean(isOpen);
+      btn.classList.toggle('is-open', currentOpen);
+      btn.setAttribute('aria-expanded', currentOpen ? 'true' : 'false');
+      syncAriaLabel();
     },
     destroy() {
       btn.removeEventListener('pointerdown', onPointerDown);
       btn.removeEventListener('pointermove', onPointerMove);
       btn.removeEventListener('pointerup', onPointerUp);
+      btn.removeEventListener('pointercancel', onPointerCancel);
       btn.removeEventListener('click', onClick);
       win.removeEventListener('resize', onResize);
       if (btn.parentNode) {

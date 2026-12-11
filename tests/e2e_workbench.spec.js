@@ -242,6 +242,35 @@ async function runScenario(browser, config) {
   await page.addScriptTag({ content: bundleCode });
 
   assert.equal(await page.locator('#aoc-floating-launcher').count(), 1, name + ': expected 1 launcher');
+
+  // Floating launcher must be the wordless Veiled Astrolabe orb (monochrome SVG only, zero text)
+  const launcherMeta = await page.evaluate(() => {
+    const el = document.getElementById('aoc-floating-launcher');
+    if (!el) return null;
+    const rect = el.getBoundingClientRect();
+    return {
+      tag: el.tagName,
+      text: (el.textContent || '').trim(),
+      hasRing: Boolean(el.querySelector('.aoc-launcher-ring-svg')),
+      hasDial: Boolean(el.querySelector('.aoc-launcher-dial')),
+      hasSoulSvg: Boolean(el.querySelector('[data-aoc-role="launcher-soul"] svg')),
+      hasLinkDot: Boolean(el.querySelector('[data-aoc-role="launcher-badge"]')),
+      mode: el.getAttribute('data-aoc-mode'),
+      discipline: el.getAttribute('data-aoc-discipline'),
+      isOpen: el.classList.contains('is-open'),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height)
+    };
+  });
+  assert.ok(launcherMeta, name + ': launcher metadata missing');
+  assert.equal(launcherMeta.tag, 'BUTTON', name + ': launcher must be a button');
+  assert.equal(launcherMeta.text, '', name + ': launcher must stay wordless');
+  assert.equal(launcherMeta.hasRing && launcherMeta.hasDial && launcherMeta.hasSoulSvg && launcherMeta.hasLinkDot, true, name + ': launcher astrolabe layers missing');
+  assert.equal(launcherMeta.mode, withAstariaLive ? 'astaria-live' : 'standalone-fallback', name + ': launcher mode attr mismatch');
+  assert.equal(launcherMeta.discipline, 'alchemy', name + ': launcher initial discipline must be alchemy');
+  const expectedLauncherSize = viewport.width <= 959 ? 40 : 44;
+  assert.equal(launcherMeta.width, expectedLauncherSize, name + ': launcher width must be even-pixel ' + expectedLauncherSize);
+  assert.equal(launcherMeta.height, expectedLauncherSize, name + ': launcher height must be even-pixel ' + expectedLauncherSize);
   const mode = await page.evaluate(() => window.__AOC_API__.getMode());
   assert.equal(mode, withAstariaLive ? 'astaria-live' : 'standalone-fallback', name + ': mode mismatch');
 
@@ -338,6 +367,36 @@ async function runScenario(browser, config) {
   assert.equal(await solventSwitch.isVisible(), false, name + ': alchemy solvent switch must hide in forging');
   assert.match(await page.locator('[data-aoc-role="stepper"]').textContent(), /熔坯/);
   assert.match(await page.locator('[data-aoc-action="produce"]').textContent(), /锻打造成器/);
+
+  // Forging must own its own technique switch, slot labels, prep micro label and blackbox vocabulary
+  const forgingSwitch = page.locator('[data-aoc-input="forging-technique"]');
+  assert.equal(await forgingSwitch.isVisible(), true, name + ': forging technique switch must be visible');
+  assert.equal(await forgingSwitch.getAttribute('role'), 'switch', name + ': forging technique control must use role="switch"');
+  assert.equal(await forgingSwitch.getAttribute('aria-checked'), 'false', name + ': forging default technique must be quench_water');
+  await forgingSwitch.click();
+  assert.equal(await forgingSwitch.getAttribute('aria-checked'), 'true', name + ': clicking forging technique switch must toggle to quench_oil');
+  assert.equal(await page.locator('.aoc-astrolabe-svg').getAttribute('data-aoc-technique'), 'quench_oil', name + ': astrolabe must expose forging technique');
+  assert.deepEqual(
+    await page.locator('.aoc-orb-label').allTextContents(),
+    ['器胚', '骨架', '淬火媒', '铭晶'],
+    name + ': forging orb labels must be forging-flavored'
+  );
+  assert.equal(
+    (await page.locator('.aoc-inv-card [data-aoc-action="to-preprocess"]').first().textContent()).trim(),
+    '熔',
+    name + ': forging prep micro button must read 熔'
+  );
+  const forgingUiText = (
+    (await page.locator('[data-aoc-section="preview"]').textContent()) + ' ' +
+    (await page.locator('[data-aoc-role="stage-tray"]').textContent()) + ' ' +
+    (await page.locator('[data-aoc-role="stepper"]').textContent())
+  );
+  for (const alchemyWord of ['釜', '炉压', '药性', '溶媒', '黄金汞桥', '炉内黑箱']) {
+    assert.equal(forgingUiText.includes(alchemyWord), false, name + ': forging UI must not leak alchemy word ' + alchemyWord);
+  }
+  await forgingSwitch.click();
+  assert.equal(await forgingSwitch.getAttribute('aria-checked'), 'false', name + ': forging technique switch must toggle back');
+  assert.equal(await page.locator('#aoc-floating-launcher').getAttribute('data-aoc-discipline'), 'forging', name + ': launcher soul must follow discipline switch');
   await page.locator('[data-aoc-action="set-discipline"][data-aoc-value="alchemy"]').click();
   assert.equal(
     await page.locator('.aoc-stage-svg').getAttribute('data-aoc-stage-discipline'),
@@ -346,6 +405,7 @@ async function runScenario(browser, config) {
   );
   assert.equal(await solventSwitch.isVisible(), true, name + ': alchemy solvent switch must reappear in alchemy');
   assert.match(await page.locator('[data-aoc-action="produce"]').textContent(), /炼制成器/);
+  assert.equal(await page.locator('#aoc-floating-launcher').getAttribute('data-aoc-discipline'), 'alchemy', name + ': launcher soul must return to alchemy');
 
   // On mobile narrow viewport, open the slide-up inventory drawer first
   const isMobile = viewport.width < 960;
@@ -879,6 +939,181 @@ async function runScenario(browser, config) {
   console.log('[E2E] PASS: ' + name + ' (' + viewport.width + 'x' + viewport.height + ', mode=' + mode + ')');
 }
 
+async function runIframeTeardownScenario(browser) {
+  const name = 'Iframe Teardown';
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+
+  const pageErrors = [];
+  const consoleErrors = [];
+  page.on('pageerror', (err) => pageErrors.push(String(err)));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+
+  await page.setContent(buildHarnessHtml(), { waitUntil: 'domcontentloaded' });
+
+  const initialStatData = await page.evaluate(() => {
+    window.__REGISTERED_HUD_APPLETS__ = [];
+    const statData = {
+      主角: {
+        姓名: '赛琳娜',
+        背包: {
+          秘银: { 数量: 2, 品质: '优良', 类型: '材料', 描述: '银白矿锭，质地柔韧。' }
+        }
+      }
+    };
+    window.__INITIAL_STAT_DATA_REF__ = statData;
+    window.TavernHelper = {
+      getVariables() {
+        return { stat_data: statData };
+      }
+    };
+    window.AstariaWeather = {
+      isReady: true,
+      apiVersion: '1.1.0',
+      api: {
+        store: {
+          getSnapshot() {
+            return {
+              environment: {
+                time: { month: 11, day: 15, periodId: 'night' },
+                location: { raw: '霜语要塞', isOutdoor: true },
+                weather: { label: '微雪清夜' },
+                axes: { celsius: -4 },
+                ecology: { gateMode: 'wild' },
+                celestial: {}
+              },
+              globalPhenomena: []
+            };
+          },
+          subscribe() { return () => {}; }
+        },
+        environment: {
+          getCurrentView() { return null; },
+          getCurrentEphemeris() { return { active: true, items: [] }; }
+        },
+        domains: {
+          getCatalog() { return null; }
+        }
+      },
+      ui: {
+        registerHudApplet(def) {
+          window.__REGISTERED_HUD_APPLETS__.push(def.id);
+          return true;
+        },
+        unregisterHudApplet(id) {
+          window.__REGISTERED_HUD_APPLETS__ = window.__REGISTERED_HUD_APPLETS__.filter((x) => x !== id);
+          return true;
+        }
+      }
+    };
+    return JSON.parse(JSON.stringify(statData));
+  });
+
+  const bundleCode = fs.readFileSync(BUNDLE_PATH, 'utf8');
+
+  async function mountSandboxFrame(frameId) {
+    await page.evaluate((id) => {
+      const f = document.createElement('iframe');
+      f.id = id;
+      f.name = id;
+      f.style.cssText = 'width:100%;height:120px;border:0;';
+      document.body.appendChild(f);
+    }, frameId);
+    const frame = page.frames().find((f) => f.name() === frameId);
+    assert.ok(frame, name + ': sandbox frame ' + frameId + ' not found');
+    await frame.addScriptTag({ content: bundleCode });
+    await page.waitForFunction(() => Boolean(window.__AOC_API__), null, { timeout: 8000 });
+  }
+
+  async function readResidue() {
+    return page.evaluate(() => ({
+      launcher: document.querySelectorAll('#aoc-floating-launcher').length,
+      overlay: document.querySelectorAll('#aoc-workbench-overlay').length,
+      style: document.querySelectorAll('#aoc-occult-crafting-styles').length,
+      flyouts: document.querySelectorAll('.aoc-item-flyout').length,
+      applets: window.__REGISTERED_HUD_APPLETS__.length,
+      api: typeof window.__AOC_API__,
+      instance: typeof window.__AOC_INSTANCE__,
+      token: typeof window.__AOC_ACTIVE_TOKEN__
+    }));
+  }
+
+  // 1. Instance A inside a sandbox iframe; open the workbench so every surface exists
+  await mountSandboxFrame('aoc-sandbox-a');
+  const tokenA = await page.evaluate(() => window.__AOC_API__.token);
+  assert.equal(typeof tokenA, 'string', name + ': instance token must be a serializable string');
+  await page.locator('#aoc-floating-launcher').click();
+  await page.locator('#aoc-workbench-overlay.aoc-open').waitFor({ state: 'visible' });
+  assert.ok((await page.evaluate(() => window.__REGISTERED_HUD_APPLETS__.length)) >= 1, name + ': HUD applet must be registered while alive');
+
+  // 2. Simulate the host "close script" action: remove the iframe element outright
+  await page.evaluate(() => {
+    const el = document.getElementById('aoc-sandbox-a');
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+  });
+  await page.waitForFunction(
+    () => !document.getElementById('aoc-floating-launcher') && !window.__AOC_API__,
+    null,
+    { timeout: 8000 }
+  );
+  const residue = await readResidue();
+  assert.deepEqual(
+    residue,
+    { launcher: 0, overlay: 0, style: 0, flyouts: 0, applets: 0, api: 'undefined', instance: 'undefined', token: 'undefined' },
+    name + ': iframe removal must fully write off every surface (' + JSON.stringify(residue) + ')'
+  );
+
+  // 3. No false kill: a retired iframe teardown must not destroy a newer instance
+  await mountSandboxFrame('aoc-sandbox-a2');
+  const tokenA2 = await page.evaluate(() => window.__AOC_API__.token);
+  await mountSandboxFrame('aoc-sandbox-b');
+  const tokenB = await page.evaluate(() => window.__AOC_API__.token);
+  assert.notEqual(tokenA2, tokenB, name + ': new instance must issue a fresh token');
+  assert.equal(await page.locator('#aoc-floating-launcher').count(), 1, name + ': exactly one launcher after second mount');
+
+  await page.evaluate(() => {
+    const el = document.getElementById('aoc-sandbox-a2');
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+  });
+  await page.waitForTimeout(1800);
+
+  const survivor = await page.evaluate(() => ({
+    launcher: document.querySelectorAll('#aoc-floating-launcher').length,
+    overlay: document.querySelectorAll('#aoc-workbench-overlay').length,
+    token: window.__AOC_API__ ? window.__AOC_API__.token : null
+  }));
+  assert.equal(survivor.launcher, 1, name + ': retired iframe teardown must not kill the newer launcher');
+  assert.equal(survivor.overlay, 1, name + ': retired iframe teardown must not kill the newer workbench');
+  assert.equal(survivor.token, tokenB, name + ': active instance token must remain the newest one');
+
+  // 4. Final teardown of the surviving iframe must again leave zero residue
+  await page.evaluate(() => {
+    const el = document.getElementById('aoc-sandbox-b');
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+  });
+  await page.waitForFunction(
+    () => !document.getElementById('aoc-floating-launcher') && !window.__AOC_API__,
+    null,
+    { timeout: 8000 }
+  );
+  const finalResidue = await readResidue();
+  assert.deepEqual(
+    finalResidue,
+    { launcher: 0, overlay: 0, style: 0, flyouts: 0, applets: 0, api: 'undefined', instance: 'undefined', token: 'undefined' },
+    name + ': final teardown must leave zero residue (' + JSON.stringify(finalResidue) + ')'
+  );
+
+  const finalStatData = await page.evaluate(() => JSON.parse(JSON.stringify(window.__INITIAL_STAT_DATA_REF__)));
+  assert.deepEqual(finalStatData, initialStatData, name + ': host stat_data was mutated!');
+  assert.deepEqual(pageErrors, [], name + ': unexpected page errors');
+  assert.deepEqual(consoleErrors, [], name + ': unexpected console errors');
+
+  await context.close();
+  console.log('[E2E] PASS: ' + name + ' (1280x800, iframe removal teardown + no false kill)');
+}
+
 async function main() {
   if (!fs.existsSync(BUNDLE_PATH)) {
     throw new Error('Bundle missing at ' + BUNDLE_PATH + '. Run npm run build first.');
@@ -906,10 +1141,11 @@ async function main() {
       viewport: { width: 390, height: 844 },
       withAstariaLive: false
     });
+    await runIframeTeardownScenario(browser);
   } finally {
     await browser.close();
   }
-  console.log('[E2E] ALL 4 SCENARIOS PASSED (0 page errors, 0 console errors, 0 horizontal overflow, stat_data deep-equal).');
+  console.log('[E2E] ALL 5 SCENARIOS PASSED (0 page errors, 0 console errors, 0 horizontal overflow, stat_data deep-equal).');
 }
 
 main().catch((err) => {

@@ -110,8 +110,8 @@ const AOC_WORKBENCH_CSS = `
   to   { transform: rotate(0deg); }
 }
 @keyframes aocAuraBreathe {
-  0%, 100% { opacity: 0.36; transform: scale(0.96); }
-  50%      { opacity: 0.68; transform: scale(1.04); }
+  0%, 100% { opacity: 0.36; transform: scale(0.96); animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  50%      { opacity: 0.68; transform: scale(1.04); animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0); }
 }
 @keyframes aocAuraPulseFast {
   0%, 100% { opacity: 0.35; transform: scale(0.97); }
@@ -168,16 +168,17 @@ const AOC_WORKBENCH_CSS = `
   font-variant-numeric: tabular-nums;
 }
 
-/* Floating Launcher (Top-Portal) */
+/* Floating Launcher (Top-Portal): Veiled Astrolabe orb, zero text, monochrome SVG only */
 .aoc-launcher {
   position: fixed;
   z-index: 2147482920;
+  width: 44px;
+  height: 44px;
+  padding: 0;
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  height: 40px;
-  padding: 0 14px;
-  border-radius: 999px;
+  justify-content: center;
+  border-radius: 50%;
   border: 1px solid var(--aoc-border-strong);
   background: var(--aoc-shell-fallback-bg);
   color: var(--aoc-ink);
@@ -185,15 +186,79 @@ const AOC_WORKBENCH_CSS = `
   cursor: pointer;
   user-select: none;
   touch-action: none;
-  font-size: calc(13px * var(--aoc-font-scale, 1));
-  font-weight: 600;
-  letter-spacing: 0.03em;
+}
+
+.aoc-launcher-aura {
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--aoc-accent-soft) 0%, transparent 68%);
+  opacity: 0.5;
+  animation: aocLauncherAura 11s ease-in-out infinite;
+  pointer-events: none;
+}
+
+.aoc-launcher-ring-svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  color: var(--aoc-accent);
+  pointer-events: none;
+}
+
+.aoc-launcher-dial {
+  transform-origin: 22px 22px;
+  animation: aocLauncherPrecession 89s linear infinite;
+}
+
+.aoc-launcher-soul {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aoc-ink);
+  transition: color 220ms ease;
+  pointer-events: none;
+}
+
+.aoc-launcher-link-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--aoc-ink-muted);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.aoc-launcher[data-aoc-mode="astaria-live"] .aoc-launcher-link-dot {
+  background: var(--aoc-good);
+  box-shadow: 0 0 8px var(--aoc-good);
+  animation: aocLauncherLinkPulse 5.6s ease-in-out infinite;
 }
 
 .aoc-launcher:hover {
   border-color: var(--aoc-accent);
-  color: var(--aoc-accent);
   box-shadow: var(--aoc-shadow-float), var(--aoc-accent-glow);
+}
+
+.aoc-launcher:hover .aoc-launcher-soul {
+  color: var(--aoc-accent);
+}
+
+.aoc-launcher.is-open {
+  border-color: var(--aoc-accent);
+}
+
+.aoc-launcher.is-open .aoc-launcher-soul {
+  color: var(--aoc-accent);
+}
+
+.aoc-launcher.is-open .aoc-launcher-dial {
+  animation-duration: 19s;
 }
 
 .aoc-launcher:focus-visible {
@@ -201,14 +266,26 @@ const AOC_WORKBENCH_CSS = `
   outline-offset: 2px;
 }
 
-.aoc-launcher-badge {
-  font-size: 10px;
-  line-height: 1;
-  padding: 3px 6px;
-  border-radius: 999px;
-  background: var(--aoc-accent-soft);
-  color: var(--aoc-accent);
-  font-weight: 600;
+@keyframes aocLauncherAura {
+  0%, 100% { opacity: 0.32; animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  50% { opacity: 0.7; animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0); }
+}
+
+@keyframes aocLauncherPrecession {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@keyframes aocLauncherLinkPulse {
+  0%, 100% { opacity: 0.45; animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  50% { opacity: 1; animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0); }
+}
+
+@media (max-width: 959px) {
+  .aoc-launcher {
+    width: 40px;
+    height: 40px;
+  }
 }
 
 /* Modal Backdrop & Shell (Flex center avoids half-pixel transform blur in WebView2) */
@@ -303,8 +380,8 @@ const AOC_WORKBENCH_CSS = `
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .aoc-launcher {
     background: var(--aoc-shell-bg);
-    -webkit-backdrop-filter: blur(14px) saturate(125%);
-    backdrop-filter: blur(14px) saturate(125%);
+    -webkit-backdrop-filter: blur(10px) saturate(125%);
+    backdrop-filter: blur(10px) saturate(125%);
   }
   .aoc-popover,
   .aoc-inspector-drawer {
@@ -1265,11 +1342,11 @@ select.aoc-input {
 }
 
 .aoc-sigil-phantom-main {
-  animation: aocSigilPhantomMain 920ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: aocSigilPhantomMain 1200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
 .aoc-sigil-phantom-afterimage {
-  animation: aocSigilPhantomAfterimage 920ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: aocSigilPhantomAfterimage 1200ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .aoc-stage-aura {
@@ -1281,7 +1358,7 @@ select.aoc-input {
   opacity: 0.78;
   pointer-events: none;
   z-index: 0;
-  animation: aocAuraBreathe 8.5s ease-in-out infinite;
+  animation: aocAuraBreathe 15s ease-in-out infinite;
 }
 
 .aoc-stage-svg {
@@ -1295,17 +1372,17 @@ select.aoc-input {
 
 /* === The Veiled Astrolabe: 5-Layer Living Choreography & Rack-Focus Transitions === */
 .aoc-stage-wrap[data-aoc-stage-state="clash"] .aoc-stage-aura {
-  animation: aocAuraClashPulse 2.9s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
+  animation: aocAuraClashPulse 5.4s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
 }
 
 .aoc-stage-wrap[data-aoc-stage-state="harmonic"] .aoc-stage-aura {
-  animation: aocAuraHarmonic 5.2s ease-in-out infinite;
+  animation: aocAuraHarmonic 9.4s ease-in-out infinite;
 }
 
 .aoc-stage-wrap[data-aoc-stage-state="inverted"] .aoc-stage-aura {
   opacity: 0.26;
   filter: blur(30px) saturate(0.45);
-  animation: aocAuraEclipse 13s ease-in-out infinite;
+  animation: aocAuraEclipse 23s ease-in-out infinite;
 }
 
 /* Layer Optical Shells: smooth DOF opacity & pull-focus depth step-back */
@@ -1313,8 +1390,8 @@ select.aoc-input {
   transform-box: view-box;
   transform-origin: 180px 180px;
   transition:
-    opacity 460ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 520ms cubic-bezier(0.16, 1, 0.3, 1);
+    opacity 620ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 700ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .aoc-astrolabe-svg .aoc-layer-shell[data-aoc-dof-diff="1"] { transform: scale(0.992); }
@@ -1324,15 +1401,15 @@ select.aoc-input {
 
 /* Rack-Focus Awakening / Refocusing triggered only on depth transitions */
 .aoc-astrolabe-svg .aoc-layer-shell.is-awakening {
-  animation: aocLayerAwaken 560ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: aocLayerAwaken 720ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 .aoc-astrolabe-svg .aoc-layer-shell.is-refocusing {
-  animation: aocLayerRefocus 420ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: aocLayerRefocus 560ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .aoc-astrolabe-svg .aoc-layer-shell.is-awakening .aoc-draw-on-awaken {
-  animation: aocRayDrawIn 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: aocRayDrawIn 640ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 /* Centered Kinetic Cores (strictly isolated from static SVG coordinate transforms) */
@@ -1355,44 +1432,44 @@ select.aoc-input {
 
 /* Rank -0.5: Deep Ether Mist (prime periods 17s / 23s) */
 .aoc-astrolabe-svg .aoc-mist-orb-a {
-  animation: aocMistDriftA 17s ease-in-out infinite alternate;
+  animation: aocMistDriftA 29s ease-in-out infinite alternate;
 }
 
 .aoc-astrolabe-svg .aoc-mist-orb-b {
-  animation: aocMistDriftB 23s ease-in-out infinite alternate;
+  animation: aocMistDriftB 38s ease-in-out infinite alternate;
 }
 
 /* Rank 0: Precession Bezel & Damped Luminary Dial */
 .aoc-astrolabe-svg .aoc-astro-bezel {
-  animation: aocBezelPrecess 37s ease-in-out infinite alternate;
+  animation: aocBezelPrecess 61s ease-in-out infinite alternate;
 }
 
 .aoc-astrolabe-svg .aoc-astrolabe-dial {
-  transition: transform 760ms cubic-bezier(0.19, 1, 0.22, 1);
+  transition: transform 980ms cubic-bezier(0.19, 1, 0.22, 1);
 }
 
 .aoc-astrolabe-svg .aoc-glyph-active .aoc-glyph-halo {
   transform-origin: 0px 0px;
-  animation: aocGlyphHaloPulse 7.3s ease-in-out infinite;
+  animation: aocGlyphHaloPulse 12.4s ease-in-out infinite;
 }
 
 /* Rank 1: 26-Star Orbit Drift, Staggered Star Twinkle & Anchor Ray Flow */
 .aoc-astrolabe-svg .aoc-star-orbit-ring {
-  animation: aocSpinSlow 89s linear infinite;
+  animation: aocSpinSlow 148s linear infinite;
 }
 
 .aoc-astrolabe-svg .aoc-star-active {
-  animation: aocStarTwinkle 5.9s ease-in-out infinite;
+  animation: aocStarTwinkle 10.3s ease-in-out infinite;
   animation-delay: var(--aoc-star-delay, 0s);
 }
 
 .aoc-astrolabe-svg .aoc-anchor-ray {
-  animation: aocAnchorFlow 4.7s linear infinite;
+  animation: aocAnchorFlow 8.6s linear infinite;
 }
 
 /* Rank 2: Transmutation Twin Chords & Corner Silk Tethers */
 .aoc-astrolabe-svg .aoc-chord-strand-sub {
-  animation: aocSubStrandBreathe 5.3s ease-in-out infinite;
+  animation: aocSubStrandBreathe 9.1s ease-in-out infinite;
 }
 
 .aoc-stage-svg .aoc-tether {
@@ -1406,7 +1483,7 @@ select.aoc-input {
   stroke-width: 1.05;
   stroke-dasharray: none;
   opacity: 0.72;
-  animation: aocTetherPulse 4.3s ease-in-out infinite;
+  animation: aocTetherPulse 7.6s ease-in-out infinite;
 }
 
 /* Rank 3: Smooth Barycenter Carrier, Buffer Ring & Seals */
@@ -1416,36 +1493,36 @@ select.aoc-input {
 
 .aoc-astrolabe-svg .aoc-bary-halo {
   transform-origin: 0px 0px;
-  animation: aocBaryHaloBreathe 4.1s ease-in-out infinite;
+  animation: aocBaryHaloBreathe 7.2s ease-in-out infinite;
 }
 
 .aoc-astrolabe-svg .aoc-bary-buffer-dashed {
-  animation: aocSpinReverse 43s linear infinite;
+  animation: aocSpinReverse 71s linear infinite;
 }
 
 .aoc-astrolabe-svg .aoc-astro-subl-ring-a {
-  animation: aocSpinSlow 37s linear infinite;
+  animation: aocSpinSlow 61s linear infinite;
 }
 
 .aoc-astrolabe-svg .aoc-astro-subl-ring-b {
-  animation: aocSpinReverse 29s linear infinite;
+  animation: aocSpinReverse 48s linear infinite;
 }
 
 .aoc-astrolabe-svg .aoc-astro-polar-ring {
-  animation: aocSpinReverse 23s linear infinite;
+  animation: aocSpinReverse 38s linear infinite;
 }
 
 /* Rank 4: Octagram Escapement Lock & Razor-Sharp Discipline Soul */
 .aoc-astrolabe-svg .aoc-apex-octagram-outer {
-  animation: aocOctagramEscapement 11s cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+  animation: aocOctagramEscapement 19s cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
 }
 
 .aoc-astrolabe-svg .aoc-apex-octagram-inner {
-  animation: aocOctagramEscapementRev 11s cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
+  animation: aocOctagramEscapementRev 19s cubic-bezier(0.37, 0, 0.63, 1) infinite alternate;
 }
 
 .aoc-astrolabe-svg .aoc-astro-watermark-kin {
-  animation: aocSoulPoise 6.1s ease-in-out infinite;
+  animation: aocSoulPoise 10.7s ease-in-out infinite;
 }
 
 /* State: HARMONIC - Golden Mercury Resonance Ripples */
@@ -1455,7 +1532,7 @@ select.aoc-input {
 }
 
 .aoc-astrolabe-svg[data-aoc-stage-state="harmonic"] .aoc-harmonic-ripple {
-  animation: aocHarmonicRipple 5.2s cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
+  animation: aocHarmonicRipple 8.8s cubic-bezier(0.22, 0.61, 0.36, 1) infinite;
 }
 
 .aoc-astrolabe-svg[data-aoc-stage-state="harmonic"] .aoc-harmonic-ripple.aoc-ripple-2 {
@@ -1463,30 +1540,30 @@ select.aoc-input {
 }
 
 .aoc-astrolabe-svg[data-aoc-stage-state="harmonic"] .aoc-bary-halo {
-  animation: aocHarmonicCoreBreathe 5.2s ease-in-out infinite;
+  animation: aocHarmonicCoreBreathe 8.8s ease-in-out infinite;
 }
 
 /* State: POLARIZED - Ratchet Escapement Lock */
 .aoc-astrolabe-svg[data-aoc-stage-state="polarized"] .aoc-astro-polar-ring {
-  animation: aocPolarRatchet 18s steps(24, end) infinite;
+  animation: aocPolarRatchet 31s steps(24, end) infinite;
 }
 
 /* State: CLASH - Taut Silence + Asymmetric Shear Micro-Tremor + Broken Arc */
 .aoc-astrolabe-svg[data-aoc-stage-state="clash"] .aoc-kin-chords {
-  animation: aocClashShear 3.7s linear infinite;
+  animation: aocClashShear 6.3s linear infinite;
 }
 
 .aoc-astrolabe-svg[data-aoc-stage-state="clash"] .aoc-chord-strand-main {
-  animation: aocClashArcSnap 2.9s steps(2, end) infinite;
+  animation: aocClashArcSnap 5.2s steps(2, end) infinite;
 }
 
 .aoc-astrolabe-svg[data-aoc-stage-state="clash"] .aoc-chord-strand-sub {
-  animation: aocClashArcSnapSub 2.3s steps(3, end) infinite;
+  animation: aocClashArcSnapSub 4.1s steps(3, end) infinite;
 }
 
 .aoc-astrolabe-svg[data-aoc-stage-state="clash"][data-aoc-volatility="4"] .aoc-apex-octagram-outer,
 .aoc-astrolabe-svg[data-aoc-stage-state="clash"][data-aoc-volatility="5"] .aoc-apex-octagram-outer {
-  animation: aocClashCrownTension 4.3s linear infinite;
+  animation: aocClashCrownTension 7.4s linear infinite;
 }
 
 /* State: INVERTED - Cold Eclipse Stasis */
@@ -1507,7 +1584,7 @@ select.aoc-input {
 
 .aoc-astrolabe-svg[data-aoc-stage-state="inverted"] .aoc-eclipse-corona {
   transform-origin: 0px 0px;
-  animation: aocEclipseCorona 8.3s ease-in-out infinite;
+  animation: aocEclipseCorona 14.5s ease-in-out infinite;
 }
 
 @keyframes aocLayerAwaken {
@@ -1527,28 +1604,31 @@ select.aoc-input {
 }
 
 @keyframes aocMistDriftA {
-  0%   { transform: translate(-5px, -3px) scale(0.97); }
+  0%   { transform: translate(-5px, -3px) scale(0.97); animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  50%  { transform: translate(0.5px, 1px) scale(1.005); animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0); }
   100% { transform: translate(6px, 5px) scale(1.04); }
 }
 
 @keyframes aocMistDriftB {
-  0%   { transform: translate(6px, 4px) scale(1.03); }
+  0%   { transform: translate(6px, 4px) scale(1.03); animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  50%  { transform: translate(0px, -0.5px) scale(0.995); animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0); }
   100% { transform: translate(-6px, -5px) scale(0.96); }
 }
 
 @keyframes aocBezelPrecess {
-  0%   { transform: rotate(-2.2deg); }
+  0%   { transform: rotate(-2.2deg); animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  50%  { transform: rotate(0deg); animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0); }
   100% { transform: rotate(2.2deg); }
 }
 
 @keyframes aocGlyphHaloPulse {
-  0%, 100% { opacity: 0.14; transform: scale(0.92); }
-  50%      { opacity: 0.30; transform: scale(1.08); }
+  0%, 100% { opacity: 0.14; transform: scale(0.92); animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  50%      { opacity: 0.30; transform: scale(1.08); animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0); }
 }
 
 @keyframes aocStarTwinkle {
-  0%, 100% { opacity: 0.72; }
-  50%      { opacity: 1; }
+  0%, 100% { opacity: 0.72; animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  50%      { opacity: 1; animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0); }
 }
 
 @keyframes aocAnchorFlow {
@@ -1557,33 +1637,35 @@ select.aoc-input {
 }
 
 @keyframes aocSubStrandBreathe {
-  0%, 100% { opacity: 0.34; }
-  50%      { opacity: 0.64; }
+  0%, 100% { opacity: 0.34; animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  50%      { opacity: 0.64; animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0); }
 }
 
 @keyframes aocTetherPulse {
-  0%, 100% { opacity: 0.56; }
-  50%      { opacity: 0.86; }
+  0%, 100% { opacity: 0.56; animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  50%      { opacity: 0.86; animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0); }
 }
 
 @keyframes aocBaryHaloBreathe {
-  0%, 100% { opacity: 0.16; transform: scale(0.90); }
-  50%      { opacity: 0.32; transform: scale(1.12); }
+  0%, 100% { opacity: 0.16; transform: scale(0.90); animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  50%      { opacity: 0.32; transform: scale(1.12); animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0); }
 }
 
 @keyframes aocOctagramEscapement {
-  0%   { transform: rotate(-1.6deg); }
+  0%   { transform: rotate(-1.6deg); animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  50%  { transform: rotate(0deg); animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0); }
   100% { transform: rotate(1.6deg); }
 }
 
 @keyframes aocOctagramEscapementRev {
-  0%   { transform: rotate(1.4deg); }
+  0%   { transform: rotate(1.4deg); animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  50%  { transform: rotate(0deg); animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0); }
   100% { transform: rotate(-1.4deg); }
 }
 
 @keyframes aocSoulPoise {
-  0%, 100% { transform: translateY(1px); }
-  50%      { transform: translateY(-1.5px); }
+  0%, 100% { transform: translateY(1px); animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  50%      { transform: translateY(-1.5px); animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0); }
 }
 
 @keyframes aocHarmonicRipple {
@@ -1592,13 +1674,13 @@ select.aoc-input {
 }
 
 @keyframes aocHarmonicCoreBreathe {
-  0%, 100% { opacity: 0.20; transform: scale(0.94); }
-  50%      { opacity: 0.42; transform: scale(1.22); }
+  0%, 100% { opacity: 0.20; transform: scale(0.94); animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  50%      { opacity: 0.42; transform: scale(1.22); animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0); }
 }
 
 @keyframes aocAuraHarmonic {
-  0%, 100% { opacity: 0.44; transform: scale(0.97); }
-  50%      { opacity: 0.78; transform: scale(1.06); }
+  0%, 100% { opacity: 0.44; transform: scale(0.97); animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  50%      { opacity: 0.78; transform: scale(1.06); animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0); }
 }
 
 @keyframes aocPolarRatchet {
@@ -1639,13 +1721,13 @@ select.aoc-input {
 }
 
 @keyframes aocEclipseCorona {
-  0%, 100% { opacity: 0.34; transform: translate(-0.7px, 0.5px) scale(0.96); }
-  50%      { opacity: 0.72; transform: translate(0.7px, -0.5px) scale(1.06); }
+  0%, 100% { opacity: 0.34; transform: translate(-0.7px, 0.5px) scale(0.96); animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  50%      { opacity: 0.72; transform: translate(0.7px, -0.5px) scale(1.06); animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0); }
 }
 
 @keyframes aocAuraEclipse {
-  0%, 100% { opacity: 0.18; transform: scale(0.94); }
-  50%      { opacity: 0.30; transform: scale(0.99); }
+  0%, 100% { opacity: 0.18; transform: scale(0.94); animation-timing-function: cubic-bezier(0.33, 1, 0.68, 1); }
+  50%      { opacity: 0.30; transform: scale(0.99); animation-timing-function: cubic-bezier(0.32, 0, 0.67, 0); }
 }
 
 /* Stage Footer Tray: Status Pill + Modern Alchemy Solvent Switch */
@@ -3408,6 +3490,14 @@ select.aoc-input {
   .aoc-sigil-phantom-layer,
   .aoc-item-flyout {
     animation: none !important;
+    transition: none !important;
+  }
+  .aoc-launcher-aura,
+  .aoc-launcher-dial,
+  .aoc-launcher-link-dot {
+    animation: none !important;
+  }
+  .aoc-launcher-soul {
     transition: none !important;
   }
 }

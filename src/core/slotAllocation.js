@@ -202,7 +202,7 @@ function canAllocateToSlot(inventory, workbenchState, targetSlotKey, candidateIt
         needed: 0,
         available: 0,
         totalCount: 0,
-        reason: '全炉投入物已达最大种类上限（' + MAX_TOTAL_SLOT_KINDS + ' 种），避免药性芜杂。'
+        reason: '当前配方投入物已达最大种类上限（' + MAX_TOTAL_SLOT_KINDS + ' 种），避免气机驳杂相冲。'
       };
     }
   }

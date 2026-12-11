@@ -6,6 +6,7 @@ const {
   QUALITY_TIERS,
   CRAFT_DISCIPLINES,
   getDisciplineShell,
+  resolveCraftTechnique,
   resolveMaterialVisualEmblem
 } = require('../core/occultLexicon.js');
 const {
@@ -82,12 +83,34 @@ function renderMaterialThumb(profile, small) {
   '</span>';
 }
 
+const TECHNIQUE_DISCIPLINE_KEYS = ['alchemy', 'forging', 'cooking', 'tailoring'];
+
+function normalizeCraftTechniquesMap(raw, legacySolvent) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const hasExplicit = Object.keys(src).length > 0;
+  const out = {};
+  for (let i = 0; i < TECHNIQUE_DISCIPLINE_KEYS.length; i++) {
+    const id = TECHNIQUE_DISCIPLINE_KEYS[i];
+    const shell = getDisciplineShell(id);
+    const sw = shell && shell.techniqueSwitch;
+    if (!sw) continue;
+    const v = src[id];
+    out[id] = v === sw.right.id ? sw.right.id : sw.left.id;
+  }
+  if (!hasExplicit && legacySolvent === 'oil' && out.alchemy === 'water') {
+    out.alchemy = 'oil';
+  }
+  return out;
+}
+
 function createCraftingWorkbench(options) {
   const win = resolveTopWindow(options && options.win);
   const doc = win && win.document;
   const provider = options && options.provider;
   const scriptWin = options && options.scriptWin ? options.scriptWin : win;
   const onThemeChange = (options && options.onThemeChange) || function () {};
+  const onDisciplineChange = (options && options.onDisciplineChange) || function () {};
+  const onOpenStateChange = (options && options.onOpenStateChange) || function () {};
 
   if (!win || !doc || !doc.body) {
     return {
@@ -127,6 +150,7 @@ function createCraftingWorkbench(options) {
     updateStatus: null,
     updateBusy: false,
     updateError: '',
+    craftTechniques: normalizeCraftTechniquesMap(prefs.craftTechniques, prefs.alchemySolvent),
     alchemySolvent: prefs.alchemySolvent === 'oil' ? 'oil' : 'water',
     openSkyWindow: Boolean(prefs.openSkyWindow),
     customPromptEnabled: Boolean(prefs.customPromptEnabled),
@@ -303,10 +327,8 @@ function createCraftingWorkbench(options) {
           '<div class="aoc-arena" data-aoc-role="arena"></div>' +
           '<div class="aoc-stage-tray" data-aoc-role="stage-tray">' +
             '<div class="aoc-stage-caption" data-aoc-role="stage-caption"></div>' +
-            '<button type="button" role="switch" aria-checked="false" aria-label="炼金溶媒基底：水相或油相" class="aoc-solvent-switch" data-aoc-action="toggle-solvent" data-aoc-input="alchemy-solvent">' +
+            '<button type="button" role="switch" aria-checked="false" aria-label="工艺二元开关" class="aoc-solvent-switch" data-aoc-role="technique-switch" data-aoc-action="toggle-technique">' +
               '<span class="aoc-solvent-thumb" aria-hidden="true"></span>' +
-              '<span class="aoc-solvent-opt aoc-solvent-water">' + renderAocIcon('solventWater', 12) + ' 水相</span>' +
-              '<span class="aoc-solvent-opt aoc-solvent-oil">' + renderAocIcon('solventOil', 12) + ' 油相</span>' +
             '</button>' +
           '</div>' +
           '<div class="aoc-target-bar" data-aoc-role="target-bar">' +
@@ -366,7 +388,16 @@ function createCraftingWorkbench(options) {
   const $bpPillSlot = overlay.querySelector('[data-aoc-role="bp-pill-slot"]');
   const $arena = overlay.querySelector('[data-aoc-role="arena"]');
   const $stageCaption = overlay.querySelector('[data-aoc-role="stage-caption"]');
-  const $solventSwitch = overlay.querySelector('[data-aoc-input="alchemy-solvent"]');
+  const $solventSwitch = overlay.querySelector('[data-aoc-role="technique-switch"]');
+
+  function getCurrentTechnique() {
+    return resolveCraftTechnique(state.discipline, state.craftTechniques, state.alchemySolvent);
+  }
+
+  function isTechniqueRight(tech) {
+    const sw = getDisciplineShell(state.discipline).techniqueSwitch;
+    return Boolean(sw && tech && tech.id === sw.right.id);
+  }
   const $tierToggle = overlay.querySelector('[data-aoc-role="tier-toggle"]');
   const $warningsArea = overlay.querySelector('[data-aoc-role="warnings-area"]');
   const $preview = overlay.querySelector('[data-aoc-section="preview"]');
@@ -648,8 +679,11 @@ function createCraftingWorkbench(options) {
       actorStats: state.actorStats,
       actorGrimoire: state.actorGrimoire
     });
+    const technique = getCurrentTechnique();
     const composed = composeBlackboxAndRiddle(reaction, {
-      alchemySolvent: state.alchemySolvent
+      alchemySolvent: technique.id,
+      craftTechnique: technique,
+      craftTechniques: state.craftTechniques
     });
     const actionText = reaction.ready
       ? buildReactionActionText({
@@ -657,7 +691,9 @@ function createCraftingWorkbench(options) {
           composed,
           skyContext,
           targetName: state.targetName,
-          alchemySolvent: state.discipline === 'alchemy' ? state.alchemySolvent : null,
+          alchemySolvent: technique.id,
+          craftTechnique: technique,
+          craftTechniques: state.craftTechniques,
           customPromptEnabled: state.customPromptEnabled,
           customPromptMode: state.customPromptMode,
           customPromptText: state.customPromptText
@@ -732,6 +768,7 @@ function createCraftingWorkbench(options) {
 
   function renderHeader(skyContext, reaction) {
     const discKeys = ['alchemy', 'forging', 'cooking', 'tailoring'];
+    const headerShell = getDisciplineShell(state.discipline);
     const discButtonsHtml = discKeys.map((id) => {
       const d = CRAFT_DISCIPLINES[id];
       const activeCls = state.discipline === id ? ' aoc-active' : '';
@@ -810,7 +847,7 @@ function createCraftingWorkbench(options) {
       '<div class="aoc-header-right">' +
         credPillHtml +
         actorPillHtml +
-        '<div class="aoc-reveal-switch" role="group" aria-label="炉内预览视角">' +
+        '<div class="aoc-reveal-switch" role="group" aria-label="' + aocEscapeHtml(headerShell.vesselStatusTitle) + '预览视角">' +
           '<button type="button" class="aoc-reveal-opt' + (!isOpenMode ? ' aoc-active' : '') + '" data-aoc-action="set-reveal" data-aoc-value="blackbox" title="默认纯黑箱感官模式">' +
             renderAocIcon('eyeClosed', 12) + ' 黑箱' +
           '</button>' +
@@ -1205,7 +1242,7 @@ function createCraftingWorkbench(options) {
         '<div class="aoc-inv-name">' + aocEscapeHtml(item.displayName) + '</div>' +
         '<div class="aoc-inv-tag-strip" data-aoc-role="card-tags">' + miniTagsHtml + '</div>' +
         '<div class="aoc-tile-actions">' +
-          '<button type="button" class="aoc-micro-btn' + (prepOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (prepOk ? 'false' : 'true') + '" data-aoc-action="to-preprocess" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="送入前道基础加工">研</button>' +
+          '<button type="button" class="aoc-micro-btn' + (prepOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (prepOk ? 'false' : 'true') + '" data-aoc-action="to-preprocess" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="送入前道基础加工">' + aocEscapeHtml(getDisciplineShell(state.discipline).prepMicroLabel) + '</button>' +
           '<button type="button" class="aoc-micro-btn' + (pOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (pOk ? 'false' : 'true') + '" data-aoc-action="assign-slot" data-aoc-slot="primary" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 A">主</button>' +
           '<button type="button" class="aoc-micro-btn' + (sOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (sOk ? 'false' : 'true') + '" data-aoc-action="assign-slot" data-aoc-slot="secondary" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 B">副</button>' +
           '<button type="button" class="aoc-micro-btn' + (mOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (mOk ? 'false' : 'true') + '" data-aoc-action="assign-slot" data-aoc-slot="medium" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 C">中</button>' +
@@ -1273,7 +1310,7 @@ function createCraftingWorkbench(options) {
 
     let bodyHtml = '';
     if (!state.preprocessItem) {
-      bodyHtml = '<div class="aoc-muted">点击左侧素材格上的「研」字按钮投入原料，可先柔化转化再入主/副槽，或直接发起无检定基础加工。</div>';
+      bodyHtml = '<div class="aoc-muted">点击左侧素材格上的「' + aocEscapeHtml(shell.prepMicroLabel) + '」字按钮投入原料，可先柔化转化再入主/副槽，或直接发起无检定基础加工。</div>';
     } else {
       const previewItem = applyPreprocessTransform(state.preprocessItem, activeMethod.id, state.discipline, state.preprocessQty);
       bodyHtml =
@@ -1305,8 +1342,8 @@ function createCraftingWorkbench(options) {
     const items = normalizeSlotItems(state.slots[key]);
     const isExpanded = state.expandedSlot === key;
     const isTarget = state.pendingTargetSlot === key;
-    const shortTagMap = { primary: '主材', secondary: '副材', medium: '中和媒', catalyst: '引星' };
-    const shortTag = shortTagMap[key] || slotDef.title.slice(0, 2);
+    const shellForOrb = getDisciplineShell(state.discipline);
+    const shortTag = (shellForOrb.slots[key] && shellForOrb.slots[key].orbLabel) || slotDef.title.slice(0, 2);
     const totalUseQty = items.reduce((acc, it) => acc + Math.max(1, parseInt(it.useQty, 10) || 1), 0);
 
     const cls = 'aoc-slot aoc-slot-orb' +
@@ -1443,14 +1480,15 @@ function createCraftingWorkbench(options) {
   }
 
   function renderBlueprintPopover() {
+    const shell = getDisciplineShell(state.discipline);
     const bps = Array.isArray(state.blueprints) ? state.blueprints : [];
     const selfRecipes = (state.actorGrimoire && Array.isArray(state.actorGrimoire.recipes)) ? state.actorGrimoire.recipes : [];
     const totalCount = bps.length + selfRecipes.length;
 
     if (totalCount > 0) {
       $bpPillSlot.innerHTML =
-        '<button type="button" class="aoc-btn aoc-btn-sm aoc-bp-pill" data-aoc-action="toggle-bp-popover" title="查看背包图纸与角色自研秘方簿">' +
-          renderAocIcon('book', 12) + ' 秘方/图纸(' + totalCount + ')' +
+        '<button type="button" class="aoc-btn aoc-btn-sm aoc-bp-pill" data-aoc-action="toggle-bp-popover" title="查看背包图纸与角色' + aocEscapeHtml(shell.selfRecipeLabel) + '簿">' +
+          renderAocIcon('book', 12) + ' ' + aocEscapeHtml(shell.grimoirePillLabel) + '(' + totalCount + ')' +
         '</button>';
     } else {
       $bpPillSlot.innerHTML = '';
@@ -1497,20 +1535,20 @@ function createCraftingWorkbench(options) {
                 '<span class="aoc-bp-card-title">' + aocEscapeHtml(rec.targetName) + ' ' + badgeHtml + '</span>' +
                 '<span class="aoc-inv-top-right">' +
                   '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-active" data-aoc-action="apply-self-recipe" data-aoc-value="' + aocEscapeHtml(rec.id) + '">一键装填</button>' +
-                  '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="delete-self-recipe" data-aoc-value="' + aocEscapeHtml(rec.id) + '" aria-label="删除自研秘方">' + renderAocIcon('trash', 11) + '</button>' +
+                  '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="delete-self-recipe" data-aoc-value="' + aocEscapeHtml(rec.id) + '" aria-label="删除' + aocEscapeHtml(shell.selfRecipeLabel) + '">' + renderAocIcon('trash', 11) + '</button>' +
                 '</span>' +
               '</div>' +
               '<div class="aoc-muted">' + aocEscapeHtml(matSummary) + '</div>' +
             '</div>';
           }).join('')
-        : '<div class="aoc-muted">尚无自研秘方，发起一次生产后自动记入本角色手札。</div>';
+        : '<div class="aoc-muted">尚无' + aocEscapeHtml(shell.selfRecipeLabel) + '，发起一次生产后自动记入本角色手札。</div>';
     }
 
     $bpPopover.innerHTML =
       '<div class="aoc-inv-title-row">' +
         '<div class="aoc-grimoire-tabs">' +
           '<button type="button" class="aoc-btn aoc-btn-sm' + (activeTab === 'blueprints' ? ' aoc-btn-active' : '') + '" data-aoc-action="set-grimoire-tab" data-aoc-value="blueprints">背包图纸(' + bps.length + ')</button>' +
-          '<button type="button" class="aoc-btn aoc-btn-sm' + (activeTab === 'recipes' ? ' aoc-btn-active' : '') + '" data-aoc-action="set-grimoire-tab" data-aoc-value="recipes">自研秘方(' + selfRecipes.length + ')</button>' +
+          '<button type="button" class="aoc-btn aoc-btn-sm' + (activeTab === 'recipes' ? ' aoc-btn-active' : '') + '" data-aoc-action="set-grimoire-tab" data-aoc-value="recipes">' + aocEscapeHtml(shell.selfRecipeLabel) + '(' + selfRecipes.length + ')</button>' +
         '</div>' +
         '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="close-popovers">' + renderAocIcon('close', 12) + '</button>' +
       '</div>' +
@@ -1606,7 +1644,11 @@ function createCraftingWorkbench(options) {
     const shell = getDisciplineShell(state.discipline);
     const stageState = resolveStageVisualState(reaction);
     const bb = composed.blackbox;
-    const stageModel = buildDisciplineStageModel(state.discipline, reaction, state.slots, { alchemySolvent: state.alchemySolvent });
+    const stageModel = buildDisciplineStageModel(state.discipline, reaction, state.slots, {
+      alchemySolvent: getCurrentTechnique().id,
+      craftTechnique: getCurrentTechnique(),
+      craftTechniques: state.craftTechniques
+    });
 
     $shell.style.setProperty('--aoc-vessel-hue', bb.vesselHex || '#6eb5c0');
     $shell.style.setProperty('--aoc-vessel-glow', hexToRgbaGlow(bb.vesselHex || '#6eb5c0', 0.28));
@@ -1629,7 +1671,11 @@ function createCraftingWorkbench(options) {
         '<div class="aoc-stage-center">' +
           '<div class="aoc-stage-wrap" data-aoc-stage-state="' + stageState + '">' +
             '<div class="aoc-stage-aura"></div>' +
-            renderDisciplineStageSvg(state.discipline, reaction, state.slots, { alchemySolvent: state.alchemySolvent }) +
+            renderDisciplineStageSvg(state.discipline, reaction, state.slots, {
+              alchemySolvent: getCurrentTechnique().id,
+              craftTechnique: getCurrentTechnique(),
+              craftTechniques: state.craftTechniques
+            }) +
           '</div>' +
         '</div>' +
         orbSpecs[2].html +
@@ -1698,11 +1744,22 @@ function createCraftingWorkbench(options) {
         '<span class="aoc-muted">' + aocEscapeHtml(bb.thermalState) + '</span>';
     }
     if ($solventSwitch) {
-      const isAlchemy = state.discipline === 'alchemy';
-      const isOil = state.alchemySolvent === 'oil';
-      $solventSwitch.classList.toggle('aoc-hidden', !isAlchemy);
-      $solventSwitch.classList.toggle('is-oil', isOil);
-      $solventSwitch.setAttribute('aria-checked', isOil ? 'true' : 'false');
+      const sw = shell.techniqueSwitch;
+      const tech = getCurrentTechnique();
+      const isRight = isTechniqueRight(tech);
+      const sig = state.discipline + '|' + sw.inputAttr + '|' + tech.id;
+      if ($solventSwitch._aocTechSig !== sig) {
+        $solventSwitch._aocTechSig = sig;
+        $solventSwitch.setAttribute('data-aoc-input', sw.inputAttr);
+        $solventSwitch.setAttribute('aria-label', sw.ariaLabel);
+        $solventSwitch.innerHTML =
+          '<span class="aoc-solvent-thumb" aria-hidden="true"></span>' +
+          '<span class="aoc-solvent-opt aoc-solvent-water">' + renderAocIcon(sw.left.icon, 12) + ' ' + aocEscapeHtml(sw.left.short) + '</span>' +
+          '<span class="aoc-solvent-opt aoc-solvent-oil">' + renderAocIcon(sw.right.icon, 12) + ' ' + aocEscapeHtml(sw.right.short) + '</span>';
+      }
+      $solventSwitch.classList.remove('aoc-hidden');
+      $solventSwitch.classList.toggle('is-oil', isRight);
+      $solventSwitch.setAttribute('aria-checked', isRight ? 'true' : 'false');
     }
 
     // Target bar controls
@@ -1750,15 +1807,18 @@ function createCraftingWorkbench(options) {
 
     $preview.setAttribute('data-aoc-preview-mode', state.revealMode);
 
+    const previewShell = getDisciplineShell(state.discipline);
+    const triSub = previewShell.triPrimaSub || {};
+
     const headHtml = isOpen
       ? '<div class="aoc-preview-head">' +
           '<span class="aoc-preview-title">' + renderAocIcon('eyeOpen', 13) + ' 明牌算子与 DC 修正解析</span>' +
           '<span class="aoc-badge' + (tp.inGoldenMercuryBand ? ' aoc-badge-good' : '') + '">' +
-            (reaction.mutationMeta && reaction.mutationMeta.name ? aocEscapeHtml(reaction.mutationMeta.name) : (tp.inGoldenMercuryBand ? '黄金汞桥' : '三原素分布')) +
+            (reaction.mutationMeta && reaction.mutationMeta.name ? aocEscapeHtml(reaction.mutationMeta.name) : (tp.inGoldenMercuryBand ? aocEscapeHtml(previewShell.goldenBandTitle) : '三原素分布')) +
           '</span>' +
         '</div>'
       : '<div class="aoc-preview-head">' +
-          '<span class="aoc-preview-title">' + renderAocIcon('eyeClosed', 13) + ' 炉内黑箱感官视窗</span>' +
+          '<span class="aoc-preview-title">' + renderAocIcon('eyeClosed', 13) + ' ' + aocEscapeHtml(previewShell.blackboxWindowTitle) + '</span>' +
           '<span class="aoc-badge">盲测态</span>' +
         '</div>';
 
@@ -1767,20 +1827,20 @@ function createCraftingWorkbench(options) {
         '<div class="aoc-gauge-col">' +
           '<span class="aoc-gauge-val">' + (isOpen ? sPct + '%' : '') + '</span>' +
           '<div class="aoc-gauge-tube"><div class="aoc-gauge-liquid aoc-liq-s" style="height:' + sH + '%;"></div></div>' +
-          '<span class="aoc-gauge-label">' + renderAocIcon('sulfur', 11) + (isOpen ? ' 硫 S' : ' 硫') + '</span>' +
+          '<span class="aoc-gauge-label">' + renderAocIcon('sulfur', 11) + (isOpen ? ' 硫 S · ' + aocEscapeHtml(triSub.sulfur || '') : ' 硫') + '</span>' +
         '</div>' +
         '<div class="aoc-gauge-col">' +
           '<span class="aoc-gauge-val">' + (isOpen ? mPct + '%' : '') + '</span>' +
           '<div class="aoc-gauge-tube">' +
-            (isOpen ? '<div class="aoc-gauge-golden-band" title="25%-50% 黄金汞桥区间"></div>' : '') +
+            (isOpen ? '<div class="aoc-gauge-golden-band" title="25%-50% ' + aocEscapeHtml(previewShell.goldenBandTitle) + '区间"></div>' : '') +
             '<div class="aoc-gauge-liquid aoc-liq-m" style="height:' + mH + '%;"></div>' +
           '</div>' +
-          '<span class="aoc-gauge-label">' + renderAocIcon('mercuryPrima', 11) + (isOpen ? ' 汞 M' : ' 汞') + '</span>' +
+          '<span class="aoc-gauge-label">' + renderAocIcon('mercuryPrima', 11) + (isOpen ? ' 汞 M · ' + aocEscapeHtml(triSub.mercury || '') : ' 汞') + '</span>' +
         '</div>' +
         '<div class="aoc-gauge-col">' +
           '<span class="aoc-gauge-val">' + (isOpen ? lPct + '%' : '') + '</span>' +
           '<div class="aoc-gauge-tube"><div class="aoc-gauge-liquid aoc-liq-l" style="height:' + lH + '%;"></div></div>' +
-          '<span class="aoc-gauge-label">' + renderAocIcon('salt', 11) + (isOpen ? ' 盐 L' : ' 盐') + '</span>' +
+          '<span class="aoc-gauge-label">' + renderAocIcon('salt', 11) + (isOpen ? ' 盐 L · ' + aocEscapeHtml(triSub.salt || '') : ' 盐') + '</span>' +
         '</div>' +
       '</div>';
 
@@ -1790,7 +1850,7 @@ function createCraftingWorkbench(options) {
       return '<span class="aoc-vol-dot' + cls + '"></span>';
     }).join('');
     const volMeterHtml =
-      '<div class="aoc-vol-meter" title="炉压波动感官">' +
+      '<div class="aoc-vol-meter" title="' + aocEscapeHtml(previewShell.volHintTitle) + '">' +
         '<span>' + renderAocIcon('flame', 11) + ' ' + aocEscapeHtml(bb.volatilityLabel || '平缓可控') + '</span>' +
         '<span class="aoc-vol-dots" aria-hidden="true">' + volDots + '</span>' +
       '</div>';
@@ -1811,7 +1871,7 @@ function createCraftingWorkbench(options) {
         volMeterHtml +
         polarHtml +
         '<div class="aoc-thermo-wrap">' +
-          '<div class="aoc-thermo-bar" title="炉温感应"><div class="aoc-thermo-fill" style="width:' + bb.thermalLevel + '%;"></div></div>' +
+          '<div class="aoc-thermo-bar" title="' + aocEscapeHtml(previewShell.thermoHintTitle) + '"><div class="aoc-thermo-fill" style="width:' + bb.thermalLevel + '%;"></div></div>' +
           '<div class="aoc-fragment-list">' + fragsHtml + '</div>' +
           (reaction.ready && bb.lossSensory ? '<div class="aoc-muted" style="font-size:10.5px;line-height:1.35;">' + aocEscapeHtml(bb.lossSensory) + '</div>' : '') +
         '</div>';
@@ -1844,7 +1904,7 @@ function createCraftingWorkbench(options) {
     if (!isOpen) {
       $inspector.innerHTML =
         '<div class="aoc-inv-title-row">' +
-          '<span class="aoc-section-label">' + renderAocIcon('eyeClosed', 14) + ' 炉内感官细察（黑箱态）</span>' +
+          '<span class="aoc-section-label">' + renderAocIcon('eyeClosed', 14) + ' ' + aocEscapeHtml(getDisciplineShell(state.discipline).inspectorBlackboxTitle) + '</span>' +
           '<div class="aoc-filter-row">' +
             '<button type="button" class="aoc-btn aoc-btn-sm" data-aoc-action="set-reveal" data-aoc-value="open">' + renderAocIcon('eyeOpen', 12) + ' 切换明牌查看算子</button>' +
             '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="toggle-inspector">' + renderAocIcon('close', 12) + '</button>' +
@@ -2022,7 +2082,9 @@ function createCraftingWorkbench(options) {
       discipline: state.discipline,
       targetName: state.targetName,
       targetQuality: state.targetQuality,
-      slots: state.slots
+      slots: state.slots,
+      craftTechnique: getCurrentTechnique().id,
+      alchemySolvent: state.discipline === 'alchemy' ? getCurrentTechnique().id : null
     });
     state.actorGrimoire = saveActorGrimoire(actorName, nextGrim, win);
   }
@@ -2214,8 +2276,8 @@ function createCraftingWorkbench(options) {
           }
           state.blueprintPopoverOpen = false;
           state.statusMessage = missing.length > 0
-            ? '已装填自研秘方《' + rec.targetName + '》，缺少原料：' + missing.join('、')
-            : '已一键装填自研秘方《' + rec.targetName + '》' + (rec.status === 'verified' ? '（已认证，可批量投产）。' : '（待验证）。');
+            ? '已装填' + getDisciplineShell(state.discipline).selfRecipeLabel + '《' + rec.targetName + '》，缺少原料：' + missing.join('、')
+            : '已一键装填' + getDisciplineShell(state.discipline).selfRecipeLabel + '《' + rec.targetName + '》' + (rec.status === 'verified' ? '（已认证，可批量投产）。' : '（待验证）。');
           renderAll();
         }
       } else if (action === 'delete-self-recipe') {
@@ -2331,6 +2393,7 @@ function createCraftingWorkbench(options) {
         const methods = listPreprocessMethods(val);
         state.preprocessMethodId = methods[0].id;
         saveAocPrefs({ discipline: val }, win);
+        try { onDisciplineChange(val); } catch (_) {}
         renderAll();
       } else if (action === 'set-reveal') {
         state.revealMode = val === 'open' ? 'open' : 'blackbox';
@@ -2485,9 +2548,15 @@ function createCraftingWorkbench(options) {
       } else if (action === 'toggle-blueprint') {
         state.hasBlueprint = !state.hasBlueprint;
         renderAll();
-      } else if (action === 'toggle-solvent') {
-        state.alchemySolvent = state.alchemySolvent === 'oil' ? 'water' : 'oil';
-        saveAocPrefs({ alchemySolvent: state.alchemySolvent }, win);
+      } else if (action === 'toggle-technique' || action === 'toggle-solvent') {
+        const sw = getDisciplineShell(state.discipline).techniqueSwitch;
+        const cur = getCurrentTechnique();
+        const nextId = cur.id === sw.right.id ? sw.left.id : sw.right.id;
+        state.craftTechniques[state.discipline] = nextId;
+        if (state.discipline === 'alchemy') {
+          state.alchemySolvent = nextId === 'oil' ? 'oil' : 'water';
+        }
+        saveAocPrefs({ craftTechniques: { ...state.craftTechniques }, alchemySolvent: state.alchemySolvent }, win);
         renderAll();
       } else if (action === 'produce') {
         const { actionText } = computeCurrentReaction();
@@ -2763,6 +2832,7 @@ function createCraftingWorkbench(options) {
     state.inspectorOpen = false;
     hideItemFlyout(true);
     renderAll();
+    try { onOpenStateChange(true); } catch (_) {}
   }
 
   function close() {
@@ -2782,6 +2852,7 @@ function createCraftingWorkbench(options) {
     state.inspectorOpen = false;
     state.pendingConfirm = null;
     overlay.classList.remove('aoc-open');
+    try { onOpenStateChange(false); } catch (_) {}
   }
 
   function toggle() {
