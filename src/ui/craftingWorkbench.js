@@ -97,6 +97,9 @@ function createCraftingWorkbench(options) {
     revealMode: prefs.revealMode === 'open' ? 'open' : 'blackbox',
     discipline: prefs.discipline || 'alchemy',
     invScope: prefs.invScope === 'occult' ? 'occult' : 'all',
+    customPromptEnabled: Boolean(prefs.customPromptEnabled),
+    customPromptMode: prefs.customPromptMode === 'replace' ? 'replace' : 'append',
+    customPromptText: typeof prefs.customPromptText === 'string' ? prefs.customPromptText : '',
     invCollapsed: false,
     craftTier: 'final',
     targetName: '',
@@ -108,6 +111,7 @@ function createCraftingWorkbench(options) {
     drawerOpen: false,
     pendingTargetSlot: null,
     skyPopoverOpen: false,
+    settingsPopoverOpen: false,
     preprocessOpen: false,
     inspectorOpen: false,
     blueprintPopoverOpen: false,
@@ -153,6 +157,34 @@ function createCraftingWorkbench(options) {
       '<div class="aoc-ambient-layer"><div class="aoc-ambient-orb"></div></div>' +
       '<header class="aoc-header" data-aoc-section="header"></header>' +
       '<div class="aoc-popover aoc-sky-popover" data-aoc-section="sky-popover"></div>' +
+      '<div class="aoc-popover aoc-settings-popover" data-aoc-section="settings-popover">' +
+        '<div class="aoc-inv-title-row">' +
+          '<span class="aoc-section-label">' + renderAocIcon('settings', 14) + ' 自定义叙事提示词（仅存本机）</span>' +
+          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="close-popovers">' + renderAocIcon('close', 12) + '</button>' +
+        '</div>' +
+        '<div class="aoc-settings-row">' +
+          '<button type="button" role="switch" aria-checked="false" aria-label="启用自定义叙事提示词" class="aoc-switch" data-aoc-action="toggle-custom-prompt" data-aoc-input="custom-prompt-enabled">' +
+            '<span class="aoc-switch-track"><span class="aoc-switch-thumb"></span></span>' +
+            '<span class="aoc-switch-label">启用自定义提示词</span>' +
+          '</button>' +
+          '<div class="aoc-tier-toggle" role="group" aria-label="自定义提示词生效方式">' +
+            '<button type="button" class="aoc-tier-opt" data-aoc-action="set-custom-prompt-mode" data-aoc-value="append">追加在后</button>' +
+            '<button type="button" class="aoc-tier-opt" data-aoc-action="set-custom-prompt-mode" data-aoc-value="replace">替换默认</button>' +
+          '</div>' +
+        '</div>' +
+        '<textarea class="aoc-prompt-textarea" data-aoc-input="custom-prompt" placeholder="留空则保持原版默认谜语。可边玩边调提示词，例如风格、氛围或成器描写侧重点..."></textarea>' +
+        '<div class="aoc-settings-row">' +
+          '<div class="aoc-prompt-vars">' +
+            '<span class="aoc-muted">占位符:</span>' +
+            '<button type="button" class="aoc-var-chip" data-aoc-action="insert-prompt-var" data-aoc-value="{{行业}}">{{行业}}</button>' +
+            '<button type="button" class="aoc-var-chip" data-aoc-action="insert-prompt-var" data-aoc-value="{{目标}}">{{目标}}</button>' +
+            '<button type="button" class="aoc-var-chip" data-aoc-action="insert-prompt-var" data-aoc-value="{{品质}}">{{品质}}</button>' +
+            '<button type="button" class="aoc-var-chip" data-aoc-action="insert-prompt-var" data-aoc-value="{{征兆}}">{{征兆}}</button>' +
+            '<button type="button" class="aoc-var-chip" data-aoc-action="insert-prompt-var" data-aoc-value="{{加值}}">{{加值}}</button>' +
+          '</div>' +
+          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-custom-prompt">清空</button>' +
+        '</div>' +
+      '</div>' +
       '<div class="aoc-body" data-aoc-role="body-grid">' +
         '<aside class="aoc-col aoc-col-inventory" data-aoc-section="inventory">' +
           '<div class="aoc-inv-collapsed-rail">' +
@@ -218,6 +250,9 @@ function createCraftingWorkbench(options) {
   const $shell = overlay.querySelector('[data-aoc-role="workbench"]');
   const $header = overlay.querySelector('[data-aoc-section="header"]');
   const $skyPopover = overlay.querySelector('[data-aoc-section="sky-popover"]');
+  const $settingsPopover = overlay.querySelector('[data-aoc-section="settings-popover"]');
+  const $customPromptSwitch = overlay.querySelector('[data-aoc-input="custom-prompt-enabled"]');
+  const $customPromptTextarea = overlay.querySelector('[data-aoc-input="custom-prompt"]');
   const $bodyGrid = overlay.querySelector('[data-aoc-role="body-grid"]');
   const $invPanel = overlay.querySelector('[data-aoc-section="inventory"]');
   const $invCount = overlay.querySelector('[data-aoc-role="inv-count"]');
@@ -496,7 +531,10 @@ function createCraftingWorkbench(options) {
           reaction,
           composed,
           skyContext,
-          targetName: state.targetName
+          targetName: state.targetName,
+          customPromptEnabled: state.customPromptEnabled,
+          customPromptMode: state.customPromptMode,
+          customPromptText: state.customPromptText
         })
       : '';
     return { skyContext, reaction, composed, actionText };
@@ -646,6 +684,9 @@ function createCraftingWorkbench(options) {
             renderAocIcon('eyeOpen', 12) + ' 明牌' +
           '</button>' +
         '</div>' +
+        '<button type="button" class="aoc-btn aoc-btn-icon' + (state.customPromptEnabled && state.customPromptText.trim() ? ' aoc-btn-active' : '') + '" data-aoc-action="toggle-settings-popover" aria-label="自定义提示词设置" title="自定义叙事提示词设置">' +
+          renderAocIcon('settings', 14) +
+        '</button>' +
         '<button type="button" class="aoc-btn aoc-btn-icon" data-aoc-action="refresh-inv" title="只读刷新背包">' +
           renderAocIcon('refresh', 14) +
         '</button>' +
@@ -693,6 +734,22 @@ function createCraftingWorkbench(options) {
       '</div>' +
       '<div class="aoc-filter-row">' + (moonBadges.join('') || '<span class="aoc-muted">三月潮汐平稳</span>') + '</div>' +
       '<div class="aoc-filter-row">' + starTags + '</div>';
+  }
+
+  function renderSettingsPopover() {
+    $settingsPopover.classList.toggle('aoc-visible', Boolean(state.settingsPopoverOpen));
+    if ($customPromptSwitch) {
+      $customPromptSwitch.setAttribute('aria-checked', state.customPromptEnabled ? 'true' : 'false');
+      $customPromptSwitch.classList.toggle('is-on', Boolean(state.customPromptEnabled));
+    }
+    const modeBtns = $settingsPopover.querySelectorAll('[data-aoc-action="set-custom-prompt-mode"]');
+    for (let i = 0; i < modeBtns.length; i++) {
+      const m = modeBtns[i].getAttribute('data-aoc-value');
+      modeBtns[i].classList.toggle('aoc-active', m === state.customPromptMode);
+    }
+    if ($customPromptTextarea && doc.activeElement !== $customPromptTextarea) {
+      $customPromptTextarea.value = state.customPromptText || '';
+    }
   }
 
   function renderInventory() {
@@ -1214,6 +1271,7 @@ function createCraftingWorkbench(options) {
     const { skyContext, reaction, composed, actionText } = computeCurrentReaction();
     renderHeader(skyContext, reaction);
     renderSkyPopover(skyContext);
+    renderSettingsPopover();
     renderInventory();
     renderStepper(reaction);
     renderPreprocessPopover();
@@ -1329,6 +1387,7 @@ function createCraftingWorkbench(options) {
         close();
       } else if (action === 'close-popovers') {
         state.skyPopoverOpen = false;
+        state.settingsPopoverOpen = false;
         state.blueprintPopoverOpen = false;
         if (state.preprocessOpen) {
           state.preprocessOpen = false;
@@ -1337,15 +1396,56 @@ function createCraftingWorkbench(options) {
         renderAll();
       } else if (action === 'toggle-sky-popover') {
         state.skyPopoverOpen = !state.skyPopoverOpen;
+        state.settingsPopoverOpen = false;
         state.blueprintPopoverOpen = false;
         if (state.preprocessOpen) {
           state.preprocessOpen = false;
           state.preprocessItem = null;
         }
         renderAll();
+      } else if (action === 'toggle-settings-popover') {
+        state.settingsPopoverOpen = !state.settingsPopoverOpen;
+        state.skyPopoverOpen = false;
+        state.blueprintPopoverOpen = false;
+        if (state.preprocessOpen) {
+          state.preprocessOpen = false;
+          state.preprocessItem = null;
+        }
+        renderAll();
+      } else if (action === 'toggle-custom-prompt') {
+        state.customPromptEnabled = !state.customPromptEnabled;
+        saveAocPrefs({ customPromptEnabled: state.customPromptEnabled }, win);
+        renderAll();
+      } else if (action === 'set-custom-prompt-mode') {
+        state.customPromptMode = val === 'replace' ? 'replace' : 'append';
+        saveAocPrefs({ customPromptMode: state.customPromptMode }, win);
+        renderAll();
+      } else if (action === 'insert-prompt-var' && val && $customPromptTextarea) {
+        const start = typeof $customPromptTextarea.selectionStart === 'number'
+          ? $customPromptTextarea.selectionStart
+          : state.customPromptText.length;
+        const end = typeof $customPromptTextarea.selectionEnd === 'number'
+          ? $customPromptTextarea.selectionEnd
+          : start;
+        const nextText = state.customPromptText.slice(0, start) + val + state.customPromptText.slice(end);
+        state.customPromptText = nextText;
+        $customPromptTextarea.value = nextText;
+        saveAocPrefs({ customPromptText: nextText }, win);
+        $customPromptTextarea.focus();
+        try { $customPromptTextarea.setSelectionRange(start + val.length, start + val.length); } catch (_) {}
+        if (state.inspectorOpen) {
+          const { reaction, composed, actionText } = computeCurrentReaction();
+          renderInspectorDrawer(reaction, composed, actionText);
+        }
+      } else if (action === 'clear-custom-prompt') {
+        state.customPromptText = '';
+        if ($customPromptTextarea) $customPromptTextarea.value = '';
+        saveAocPrefs({ customPromptText: '' }, win);
+        renderAll();
       } else if (action === 'toggle-bp-popover') {
         state.blueprintPopoverOpen = !state.blueprintPopoverOpen;
         state.skyPopoverOpen = false;
+        state.settingsPopoverOpen = false;
         renderAll();
       } else if (action === 'apply-blueprint') {
         const bpIdx = parseInt(val, 10);
@@ -1722,6 +1822,17 @@ function createCraftingWorkbench(options) {
     renderAll();
   });
 
+  if ($customPromptTextarea) {
+    $customPromptTextarea.addEventListener('input', () => {
+      state.customPromptText = $customPromptTextarea.value;
+      saveAocPrefs({ customPromptText: state.customPromptText }, win);
+      if (state.inspectorOpen) {
+        const { reaction, composed, actionText } = computeCurrentReaction();
+        renderInspectorDrawer(reaction, composed, actionText);
+      }
+    });
+  }
+
   overlay.addEventListener('change', (ev) => {
     const t = ev.target;
     if (!t || !t.getAttribute) return;
@@ -1739,8 +1850,9 @@ function createCraftingWorkbench(options) {
       hideItemFlyout(true);
       return;
     }
-    if (state.skyPopoverOpen || state.preprocessOpen || state.inspectorOpen || state.blueprintPopoverOpen) {
+    if (state.skyPopoverOpen || state.settingsPopoverOpen || state.preprocessOpen || state.inspectorOpen || state.blueprintPopoverOpen) {
       state.skyPopoverOpen = false;
+      state.settingsPopoverOpen = false;
       state.blueprintPopoverOpen = false;
       if (state.preprocessOpen) {
         state.preprocessOpen = false;
@@ -1768,6 +1880,7 @@ function createCraftingWorkbench(options) {
     state.open = true;
     state.pendingConfirm = null;
     state.skyPopoverOpen = false;
+    state.settingsPopoverOpen = false;
     state.blueprintPopoverOpen = false;
     state.preprocessOpen = false;
     state.preprocessItem = null;
@@ -1786,6 +1899,7 @@ function createCraftingWorkbench(options) {
     state.open = false;
     state.drawerOpen = false;
     state.skyPopoverOpen = false;
+    state.settingsPopoverOpen = false;
     state.blueprintPopoverOpen = false;
     state.preprocessOpen = false;
     state.preprocessItem = null;

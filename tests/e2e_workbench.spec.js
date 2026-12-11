@@ -545,6 +545,16 @@ async function runScenario(browser, config) {
   assert.match(inspectorText, /原版基准DC：保持不变/);
   await page.locator('[data-aoc-section="inspector"] [data-aoc-action="toggle-inspector"]').click();
 
+  // Verify custom prompt settings popover (modern role="switch" + localStorage persistence)
+  await page.locator('[data-aoc-action="toggle-settings-popover"]').click();
+  await page.locator('[data-aoc-section="settings-popover"].aoc-visible').waitFor({ state: 'visible' });
+  const cpSwitch = page.locator('[data-aoc-input="custom-prompt-enabled"]');
+  assert.equal(await cpSwitch.getAttribute('role'), 'switch', name + ': custom prompt toggle must use role="switch"');
+  await cpSwitch.click();
+  assert.equal(await cpSwitch.getAttribute('aria-checked'), 'true');
+  await page.locator('[data-aoc-input="custom-prompt"]').fill('请保持克制隐喻风格（{{目标}}）');
+  await page.locator('[data-aoc-section="settings-popover"] [data-aoc-action="close-popovers"]').click();
+
   // Pre-fill #send_textarea with user draft to test non-empty overwrite protection
   await page.evaluate(() => {
     const ta = document.getElementById('send_textarea');
@@ -566,10 +576,9 @@ async function runScenario(browser, config) {
   assert.match(finalTextareaVal, /前道处理：先将\[望他莲×1\]/);
   assert.match(finalTextareaVal, /原版基准DC：保持不变/);
   assert.match(finalTextareaVal, /神秘学调剂检定加值：\+\d+/);
-  assert.match(finalTextareaVal, /秘仪演进脉络：/);
-  assert.match(finalTextareaVal, /感官与成器意象种子：/);
-  assert.match(finalTextareaVal, /严禁在正文或物品描述中直接照抄/);
-  assert.doesNotMatch(finalTextareaVal, /气机向【/);
+  assert.match(finalTextareaVal, /气机向【.+】缓缓收束/);
+  assert.match(finalTextareaVal, /自定义叙事提示：请保持克制隐喻风格（镜霜隐息露）/);
+  assert.doesNotMatch(finalTextareaVal, /秘仪演进脉络|感官与成器意象种子/);
   assert.doesNotMatch(finalTextareaVal, /神秘学调剂DC修正|修正后等效|DC\s*-\d+/);
   assert.doesNotMatch(finalTextareaVal, /<action_info>/i);
 

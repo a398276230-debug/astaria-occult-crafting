@@ -55,6 +55,7 @@ const AOC_SVG_PATHS = Object.freeze({
   loupe: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="M14.8 14.8L19.5 19.5"/><path d="M10.5 8.2v4.6M8.2 10.5h4.6" opacity=".78"/>',
   scroll: '<path d="M7 4.5h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2v-1h10.5"/><path d="M7 4.5a2 2 0 0 0-2 2v9h10"/><path d="M8.5 8.5h6M8.5 11.5h4.5" opacity=".75"/>',
   tag: '<path d="M3.8 12.2V5.8a2 2 0 0 1 2-2h6.4l8 8-6.4 6.4-8-8Z"/><circle cx="7.8" cy="7.8" r="1.1" fill="currentColor" stroke="none"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M5.9 5.9l1.6 1.6M16.5 16.5l1.6 1.6M18.1 5.9l-1.6 1.6M7.5 16.5l-1.6 1.6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   launcher: '<path d="M12 3L19.5 7.5v9L12 21l-7.5-4.5v-9L12 3Z"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6"/>'
 });

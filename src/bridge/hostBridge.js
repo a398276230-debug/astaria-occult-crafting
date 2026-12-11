@@ -9,7 +9,10 @@ const DEFAULT_AOC_PREFS = Object.freeze({
   invScope: 'all',
   fontScale: 1,
   launcherPos: null,
-  manualSkyPreset: 'none'
+  manualSkyPreset: 'none',
+  customPromptEnabled: false,
+  customPromptMode: 'append',
+  customPromptText: ''
 });
 
 function resolveTopWindow(fallbackWin) {
@@ -162,7 +165,10 @@ function loadAocPrefs(fallbackWin) {
         Number.isFinite(parsed.launcherPos.y)
         ? { x: Math.round(parsed.launcherPos.x), y: Math.round(parsed.launcherPos.y) }
         : null,
-      manualSkyPreset: typeof parsed.manualSkyPreset === 'string' ? parsed.manualSkyPreset : 'none'
+      manualSkyPreset: typeof parsed.manualSkyPreset === 'string' ? parsed.manualSkyPreset : 'none',
+      customPromptEnabled: Boolean(parsed.customPromptEnabled),
+      customPromptMode: parsed.customPromptMode === 'replace' ? 'replace' : 'append',
+      customPromptText: typeof parsed.customPromptText === 'string' ? parsed.customPromptText : ''
     };
   } catch (_) {
     return { ...DEFAULT_AOC_PREFS };
