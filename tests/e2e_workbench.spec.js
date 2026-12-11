@@ -737,10 +737,11 @@ async function runScenario(browser, config) {
   assert.equal(await bpSwitch.getAttribute('aria-checked'), 'false', name + ': blueprint switch must toggle back to false');
   await page.locator('[data-aoc-input="target-qty"]').fill('1');
 
-  // Verify default mode is Pure Blackbox (no dcMod or lossScore numbers in preview rail)
+  // Verify default mode is Pure Blackbox (no dcMod, lossScore, masteryShift or floor numbers in preview rail)
   const previewBlackbox = await page.locator('[data-aoc-section="preview"]').textContent();
   assert.match(previewBlackbox, /炉内黑箱感官视窗/);
   assert.doesNotMatch(previewBlackbox, /(?:DC|检定|损耗)\s*[+-]\d+/);
+  assert.doesNotMatch(previewBlackbox, /精益线|含材最终保底/);
 
   // Check zero horizontal overflow in both desktop and mobile viewports
   const overflowBlackbox = await page.evaluate(() => ({
@@ -753,7 +754,7 @@ async function runScenario(browser, config) {
   assert.equal(overflowBlackbox.docOverflow, false, name + ': document horizontal overflow detected');
   assert.equal(overflowBlackbox.shellOverflow, false, name + ': workbench shell horizontal overflow detected');
 
-  // Toggle to Open Mode and verify vertical TriPrima tubes + dcMod card + slide-over inspector drawer
+  // Toggle to Open Mode and verify vertical TriPrima tubes + dcMod card + breakdown + polarization masteryShift + slide-over inspector drawer
   await page.locator('[data-aoc-action="set-reveal"][data-aoc-value="open"]').click();
   const previewOpen = await page.locator('[data-aoc-section="preview"]').textContent();
   assert.match(previewOpen, /明牌算子与\s*DC\s*修正解析/);
@@ -761,13 +762,21 @@ async function runScenario(browser, config) {
   assert.match(previewOpen, /汞 M/);
   assert.match(previewOpen, /盐 L/);
   assert.match(previewOpen, /DC\s*(?:[+-±]\d+|\d+)/);
+  assert.match(previewOpen, /含材最终保底 ≥7/);
+  assert.match(previewOpen, /精益线 -1/);
+  assert.equal(await page.locator('[data-aoc-role="open-dc-breakdown"]').count(), 1, name + ': open-dc-breakdown subtitle must render');
+  assert.match(await page.locator('[data-aoc-role="open-dc-breakdown"]').textContent(), /仪式\s*(?:[+-]\d+|±0)/);
 
-  // Open slide-over inspector drawer and verify operators + action preview render cleanly
+  // Open slide-over inspector drawer and verify operators + ledger reconciliation + action preview render cleanly
   await page.locator('[data-aoc-section="footer"] [data-aoc-action="toggle-inspector"]').click();
   await page.locator('[data-aoc-section="inspector"].aoc-visible').waitFor({ state: 'visible' });
   const inspectorText = await page.locator('[data-aoc-section="inspector"]').textContent();
   assert.match(inspectorText, /镜霜隐息露/);
   assert.match(inspectorText, /原版品质基准DC/);
+  assert.match(inspectorText, /阶位驯材与配伍总账/);
+  assert.match(inspectorText, /高阶精益线迁移/);
+  assert.equal(await page.locator('[data-aoc-ledger="dc-summary"]').count(), 1, name + ': dc-summary ledger card must render');
+  assert.equal(await page.locator('[data-aoc-ledger="mastery-shift"]').count(), 1, name + ': mastery-shift ledger card must render');
   await page.locator('[data-aoc-section="inspector"] [data-aoc-action="toggle-inspector"]').click();
   // Verify custom prompt settings popover (modern role="switch" + localStorage persistence)
   await page.locator('[data-aoc-action="toggle-settings-popover"]').click();

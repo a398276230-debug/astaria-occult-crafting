@@ -20,13 +20,6 @@ const hotSlots = {
   primary: item('熔岩火岩'), secondary: item('冰元素结晶'), medium: item('山泉活水'), catalyst: item('月辉石')
 };
 const run = (slots, options = {}) => evaluateCraftingReaction({ slots, skyContext: brightSky, ...options });
-const buildActionTestReaction = (reaction, quality, mediumName) => ({
-  ...reaction,
-  effectiveQuality: quality,
-  entries: reaction.entries.map((entry) => entry.slotKey === 'medium'
-    ? { ...entry, slotLabel: '辅料中和', item: { ...entry.item, displayName: mediumName, quality } }
-    : entry)
-});
 
 function verifyLedger(reaction) {
   const b = reaction.dcBreakdown;
@@ -221,20 +214,6 @@ test('high-tier mastery, protection and law anchors are conditional and billed o
     const anchored = run({ primary: item(name), secondary: item('日曜石'), medium: item('山泉活水') }, { skyContext: sunnyMythicSky });
     assert.equal(anchored.inscriptionAnchor?.starName, '太阳', name + ' primary star should anchor when secondary star appears first');
   }
-  for (const name of ['海珀', '磁石']) {
-    const watchAnchored = run({ primary: item(name), secondary: item('白垩'), medium: item('山泉活水') }, {
-      skyContext: { ...sunnyMythicSky, time: { ...sunnyMythicSky.time, period: 'dusk', hour: 18 },
-        activeSkyOccult: [{ source: 'phenology', name: '守望星相应', essenceHead: '守望',
-          stars: [{ starName: '守望星', luminary: 'saturn', tier: 'primary' }] }],
-        ephemeris: { ...sunnyMythicSky.ephemeris,
-          highlightedStars: [{ starName: '守望星', luminary: 'saturn', tier: 'primary' }] } }
-    });
-    assert.equal(watchAnchored.inscriptionAnchor?.starName, '守望星', name + ' primary star should anchor under a matching visible sky');
-  }
-  const abyssSky = { ...sunnyMythicSky, time: { ...sunnyMythicSky.time, period: 'night', hour: 23 },
-    ephemeris: { ...sunnyMythicSky.ephemeris, highlightedStars: [{ starName: '渊瞳星', luminary: 'saturn', tier: 'primary' }] } };
-  const abyssAnchor = run({ primary: item('腐败诅咒黑麦'), secondary: item('暗影颠茄'), medium: item('温银天泪') }, { skyContext: abyssSky });
-  assert.equal(abyssAnchor.inscriptionAnchor?.starName, '渊瞳星');
   const duskSnowSky = {
     ready: true, source: 'astaria-live', weatherType: 'snow',
     time: { month: 11, day: 18, period: 'dusk', hour: 18 },

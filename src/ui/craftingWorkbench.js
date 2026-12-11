@@ -1896,11 +1896,16 @@ function createCraftingWorkbench(options) {
         '<span class="aoc-vol-dots" aria-hidden="true">' + volDots + '</span>' +
       '</div>';
 
+    const polarMasterySuffix = isOpen && reaction.polarization && Number(reaction.polarization.masteryShift)
+      ? ' · 精益线 ' + reaction.polarization.masteryShift
+      : '';
     const polarHtml = reaction.polarization
       ? '<div class="aoc-polar-banner" data-aoc-role="polarization-banner">' +
           renderAocIcon('crown', 13) +
           '<span><strong>' + aocEscapeHtml(reaction.polarization.name) + '</strong>' +
-            (isOpen ? ' · ' + aocEscapeHtml(reaction.polarization.rangeAdvice) : ' · 单极星芒高悬') +
+            (isOpen
+              ? ' · ' + aocEscapeHtml(reaction.polarization.rangeAdvice + polarMasterySuffix)
+              : ' · 单极星芒高悬') +
           '</span>' +
         '</div>'
       : '';
@@ -1921,12 +1926,30 @@ function createCraftingWorkbench(options) {
       const dcBigText = dcMod < 0
         ? '配伍 ' + formatDcMod(dcMod) + '（增益）'
         : (dcMod > 0 ? '配伍 ' + formatDcMod(dcMod) + '（增难）' : '配伍 DC ±0');
+      const formatSignedDelta = (n) => {
+        const v = Number(n) || 0;
+        return v > 0 ? '+' + v : (v < 0 ? String(v) : '±0');
+      };
+      const bd = reaction.ready ? reaction.dcBreakdown : null;
+      let breakdownSubHtml = '';
+      if (bd) {
+        const parts = ['仪式 ' + formatSignedDelta(bd.ritualDcMod)];
+        if (bd.abTameDc) parts.push('驯主材 -' + bd.abTameDc);
+        if (bd.auxCalibratedExemptDc) parts.push('免辅媒 -' + bd.auxCalibratedExemptDc);
+        if (Array.isArray(bd.auxUncalibratedSlots) && bd.auxUncalibratedSlots.length) {
+          const pctText = bd.auxUncalibratedSlots.map((s) => s.exemptPercent + '%').join('/');
+          parts.push('未标辅媒免 ' + pctText);
+        }
+        if (bd.floorAdjustmentDc) parts.push('保底回补 +' + bd.floorAdjustmentDc);
+        breakdownSubHtml = '<span class="aoc-bonus-sub" data-aoc-role="open-dc-breakdown">' + aocEscapeHtml(parts.join(' · ')) + '</span>';
+      }
       bottomHtml =
         volMeterHtml +
         polarHtml +
         '<div class="aoc-open-bonus-card" data-aoc-role="open-bonus-banner" data-aoc-dcmod="' + dcMod + '">' +
           '<span class="aoc-bonus-big">' + aocEscapeHtml(dcBigText) + '</span>' +
-          '<span class="aoc-bonus-sub">原版基准 DC ' + reaction.baseDc + ' · 保底 ≥' + reaction.dcFloor + '</span>' +
+          '<span class="aoc-bonus-sub">原版基准 DC ' + reaction.baseDc + ' · 含材最终保底 ≥' + reaction.dcFloor + '</span>' +
+          breakdownSubHtml +
           (reaction.directedSubstate ? '<span class="aoc-bonus-sub">' + aocEscapeHtml(reaction.directedSubstate.label) + '</span>' : '') +
           (reaction.clampNote ? '<span class="aoc-bonus-sub">' + aocEscapeHtml(reaction.clampNote) + '</span>' : '') +
         '</div>';
@@ -1968,6 +1991,81 @@ function createCraftingWorkbench(options) {
         }).join('')
       : '<div class="aoc-muted">当前未触发特殊神秘学配伍算子（DC ±0）。</div>';
 
+    let ledgerRowsHtml = '';
+    if (reaction.ready && reaction.dcBreakdown) {
+      const bd = reaction.dcBreakdown;
+      const formatSignedDelta = (n) => {
+        const v = Number(n) || 0;
+        return v > 0 ? '+' + v : (v < 0 ? String(v) : '±0');
+      };
+      const summaryParts = [
+        '星轨仪式 ' + formatSignedDelta(bd.ritualDcMod) + (bd.backlashDc ? '（含反噬 +' + bd.backlashDc + '）' : ''),
+        '驯主副材 ' + (bd.abTameDc ? '-' + bd.abTameDc : '±0'),
+        '已标辅媒免阻 ' + (bd.auxCalibratedExemptDc ? '-' + bd.auxCalibratedExemptDc : '±0')
+      ];
+      if (bd.floorAdjustmentDc) summaryParts.push('保底回补 +' + bd.floorAdjustmentDc);
+      summaryParts.push('含材最终保底 ≥' + reaction.dcFloor);
+      const dcBadgeCls = reaction.dcMod < 0 ? 'aoc-badge-good' : (reaction.dcMod > 0 ? 'aoc-badge-danger' : 'aoc-badge-accent');
+      const rows = [
+        '<div class="aoc-op-item" data-aoc-ledger="dc-summary">' +
+          '<div class="aoc-op-top"><span>阶位驯材与配伍总账（' + aocEscapeHtml(reaction.effectiveQuality || '普通') + '）</span>' +
+            '<span class="aoc-badge ' + dcBadgeCls + '">' + aocEscapeHtml(formatDcModLabel(reaction.dcMod)) + '</span></div>' +
+          '<div class="aoc-muted">' + aocEscapeHtml(summaryParts.join(' · ')) + '</div>' +
+        '</div>'
+      ];
+      if (Array.isArray(bd.auxUncalibratedSlots) && bd.auxUncalibratedSlots.length) {
+        const auxLabels = bd.auxUncalibratedSlots.map(({ slotKey, slotIndex, exemptPercent }) => {
+          const entry = (reaction.entries || []).find((c) => c.slotKey === slotKey && c.slotIndex === slotIndex);
+          const item = entry && entry.item;
+          const label = entry
+            ? entry.slotLabel + '[' + (item.displayName || item.profile.name) + '(' + (item.quality || '普通') + ')]'
+            : (slotKey === 'medium' ? '中和辅媒' : '引星辅媒') + '[未命名材料]';
+          return label + ' 免计 ' + exemptPercent + '%（计余下 ' + (100 - exemptPercent) + '%）';
+        });
+        rows.push(
+          '<div class="aoc-op-item" data-aoc-ledger="aux-uncalibrated">' +
+            '<div class="aoc-op-top"><span>未标定辅媒顺应免阻</span><span class="aoc-badge aoc-badge-good">按项折免</span></div>' +
+            '<div class="aoc-muted">' + aocEscapeHtml(auxLabels.join('；') + '；独立结算不并入总账。') + '</div>' +
+          '</div>'
+        );
+      }
+      const ms = reaction.masteryShifts || {};
+      const totalMastery = (Number(ms.polarization) || 0) + (Number(ms.refinement) || 0);
+      if (totalMastery < 0) {
+        const msParts = [];
+        if (ms.polarization) msParts.push('极端偏科 ' + ms.polarization);
+        if (ms.refinement) msParts.push('半成品提纯 ' + ms.refinement);
+        rows.push(
+          '<div class="aoc-op-item" data-aoc-ledger="mastery-shift">' +
+            '<div class="aoc-op-top"><span>高阶精益线迁移</span><span class="aoc-badge aoc-badge-good">' + aocEscapeHtml('精益线 ' + totalMastery) + '</span></div>' +
+            '<div class="aoc-muted">' + aocEscapeHtml(msParts.join(' · ') + '（不改变成败基础 DC）') + '</div>' +
+          '</div>'
+        );
+      }
+      const natOne = reaction.protection && reaction.protection.naturalOne;
+      if (natOne) {
+        const protBadge = natOne.rerollOnce ? '重骰 + 保核' : '守恒保核';
+        const protDetail = '守恒星辰[' + natOne.starName + ']护持：d20=1 时' +
+          (natOne.rerollOnce ? '可重骰一次，若仍大失败则' : '') + '主副核心材料最多损毁一半。';
+        rows.push(
+          '<div class="aoc-op-item" data-aoc-ledger="protection">' +
+            '<div class="aoc-op-top"><span>稳态守恒契约</span><span class="aoc-badge aoc-badge-good">' + aocEscapeHtml(protBadge) + '</span></div>' +
+            '<div class="aoc-muted">' + aocEscapeHtml(protDetail) + '</div>' +
+          '</div>'
+        );
+      }
+      if (reaction.inscriptionAnchor) {
+        const anchor = reaction.inscriptionAnchor;
+        rows.push(
+          '<div class="aoc-op-item" data-aoc-ledger="inscription-anchor">' +
+            '<div class="aoc-op-top"><span>微弱法则 / 铭文锚定</span><span class="aoc-badge aoc-badge-accent">' + aocEscapeHtml(anchor.starName) + '</span></div>' +
+            '<div class="aoc-muted">' + aocEscapeHtml(anchor.domain + '（仅在检定成功或达精益线时生效）') + '</div>' +
+          '</div>'
+        );
+      }
+      ledgerRowsHtml = rows.join('');
+    }
+
     $inspector.innerHTML =
       '<div class="aoc-inv-title-row">' +
         '<span class="aoc-section-label">' + renderAocIcon('sliders', 14) + ' 明牌算子明细与行动文本预览</span>' +
@@ -1976,6 +2074,7 @@ function createCraftingWorkbench(options) {
       '<div class="aoc-inspector-grid">' +
         '<div class="aoc-op-list">' +
           opRowsHtml +
+          ledgerRowsHtml +
           (composed.riddle && composed.riddle.fullText
             ? '<div class="aoc-riddle-box">' + aocEscapeHtml(composed.riddle.fullText) + '</div>'
             : '') +
