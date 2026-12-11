@@ -5,6 +5,7 @@ const {
 } = require('../core/occultLexicon.js');
 const {
   cleanItemName,
+  isBlueprintRawItem,
   buildMatcherIndex,
   matchInventoryItem
 } = require('../core/itemMatcher.js');
@@ -103,9 +104,57 @@ function stringifyReadableValue(val, depth) {
   return '';
 }
 
+function extractMaterialDcTag(text) {
+  if (!text) return null;
+  const m = String(text).match(/材料\s*DC\s*修正\s*([+-]\s*\d+)/i);
+  if (!m) return null;
+  const normalized = m[1].replace(/\s+/g, '');
+  return 'DC' + normalized;
+}
+
+function extractMvuTags(rawTags) {
+  if (rawTags == null || typeof rawTags === 'boolean') return [];
+  let node = rawTags;
+  if (Array.isArray(node) && node.length === 2 && typeof node[1] === 'string' && Array.isArray(node[0])) {
+    node = node[0];
+  } else if (Array.isArray(node) && node.length === 2 && typeof node[1] === 'string' && typeof node[0] === 'string' && /[、，,;；/|]/.test(node[0])) {
+    node = node[0];
+  }
+
+  const out = [];
+  const seen = new Set();
+  const pushTag = (val) => {
+    const s = String(val || '').trim();
+    if (!s || s.length > 24 || isHiddenControlKey(s)) return;
+    if (!seen.has(s) && out.length < 8) {
+      seen.add(s);
+      out.push(s);
+    }
+  };
+
+  if (typeof node === 'string') {
+    const parts = node.split(/[、，,;；/|]+/);
+    for (let i = 0; i < parts.length; i++) {
+      pushTag(parts[i]);
+    }
+    return out;
+  }
+
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) {
+      const leaf = unwrapMvuLeaf(node[i]);
+      if (typeof leaf === 'string' || typeof leaf === 'number') {
+        pushTag(leaf);
+      }
+    }
+  }
+
+  return out;
+}
+
 function flattenEffectField(rawEffect) {
   if (rawEffect == null || typeof rawEffect === 'boolean') {
-    return { occult: '', text: '' };
+    return { occult: '', text: '', entries: [], materialDcNote: null };
   }
 
   // Unwrap top-level MVU tuple [objectValue, fieldDescription]
@@ -114,17 +163,33 @@ function flattenEffectField(rawEffect) {
     if (node[0] && typeof node[0] === 'object' && !Array.isArray(node[0])) {
       node = node[0];
     } else if (typeof node[0] === 'string' || typeof node[0] === 'number') {
-      return { occult: '', text: String(node[0]).trim() };
+      const valText = String(node[0]).trim();
+      const dcTag = extractMaterialDcTag(valText);
+      return {
+        occult: '',
+        text: valText,
+        entries: valText ? [{ key: '效果', value: valText, dcModTag: dcTag }] : [],
+        materialDcNote: dcTag
+      };
     }
   }
 
   if (typeof node === 'string' || typeof node === 'number') {
-    return { occult: '', text: String(node).trim() };
+    const valText = String(node).trim();
+    const dcTag = extractMaterialDcTag(valText);
+    return {
+      occult: '',
+      text: valText,
+      entries: valText ? [{ key: '效果', value: valText, dcModTag: dcTag }] : [],
+      materialDcNote: dcTag
+    };
   }
 
   if (Array.isArray(node)) {
     let occult = '';
     const textParts = [];
+    const entries = [];
+    let materialDcNote = null;
     for (let i = 0; i < node.length; i++) {
       const el = node[i];
       if (el == null || typeof el === 'boolean') continue;
@@ -132,12 +197,21 @@ function flattenEffectField(rawEffect) {
         const sub = flattenEffectField(el);
         if (!occult && sub.occult) occult = sub.occult;
         if (sub.text) textParts.push(sub.text);
+        if (sub.entries && sub.entries.length > 0) {
+          for (let j = 0; j < sub.entries.length; j++) entries.push(sub.entries[j]);
+        }
+        if (!materialDcNote && sub.materialDcNote) materialDcNote = sub.materialDcNote;
       } else {
         const s = String(el).trim();
-        if (s) textParts.push(s);
+        if (s) {
+          const dcTag = extractMaterialDcTag(s);
+          textParts.push(s);
+          entries.push({ key: '效果', value: s, dcModTag: dcTag });
+          if (!materialDcNote && dcTag) materialDcNote = dcTag;
+        }
       }
     }
-    return { occult, text: textParts.join('；') };
+    return { occult, text: textParts.join('；'), entries, materialDcNote };
   }
 
   if (typeof node === 'object') {
@@ -156,22 +230,31 @@ function flattenEffectField(rawEffect) {
 
     const keys = Object.keys(node);
     const textParts = [];
+    const entries = [];
+    let materialDcNote = null;
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
       if (isHiddenControlKey(k) || consumedOccultKeys.has(k)) continue;
       const readable = stringifyReadableValue(node[k], 0);
       if (readable) {
+        const dcTag = extractMaterialDcTag(readable);
         textParts.push(k + '：' + readable);
+        entries.push({ key: k, value: readable, dcModTag: dcTag });
+        if (!materialDcNote && dcTag) {
+          materialDcNote = dcTag;
+        }
       }
     }
 
     return {
       occult,
-      text: textParts.join('；')
+      text: textParts.join('；'),
+      entries,
+      materialDcNote
     };
   }
 
-  return { occult: '', text: '' };
+  return { occult: '', text: '', entries: [], materialDcNote: null };
 }
 
 function normalizeObjectInventoryEntry(entry, fallbackName) {
@@ -199,6 +282,7 @@ function normalizeObjectInventoryEntry(entry, fallbackName) {
     ? entry.描述
     : (entry.简介 != null ? entry.简介 : (entry.说明 != null ? entry.说明 : entry.description));
   const rawNote = entry.备注 != null ? entry.备注 : entry.note;
+  const rawTags = entry.标签 != null ? entry.标签 : (entry.tags != null ? entry.tags : entry.tag);
 
   return {
     rawName: String(rawName),
@@ -206,8 +290,11 @@ function normalizeObjectInventoryEntry(entry, fallbackName) {
     quality: unwrapMvuLeaf(entry.品质 || entry.品阶 || entry.quality || entry.grade) || null,
     type: unwrapMvuLeaf(entry.类型 || entry.type) || null,
     category: unwrapMvuLeaf(entry.分类 || entry.category) || null,
+    tags: extractMvuTags(rawTags),
     description: stringifyReadableValue(rawDesc, 0),
     effect: effectParsed.text,
+    effectEntries: effectParsed.entries,
+    materialDcNote: effectParsed.materialDcNote,
     occult: topOccult || effectParsed.occult,
     note: stringifyReadableValue(rawNote, 0)
   };
@@ -414,16 +501,76 @@ function extractActorStats(statData) {
   };
 }
 
+function inferBlueprintDiscipline(raw) {
+  const blob = [
+    raw.rawName || '',
+    (Array.isArray(raw.tags) ? raw.tags.join(' ') : ''),
+    raw.effect || '',
+    raw.description || ''
+  ].join(' ');
+  if (/锻造|锻打|打铁|铁匠|兵刃|铸剑|铸甲/.test(blob)) return 'forging';
+  if (/烹饪|料理|烹调|炖煮|菜谱|食谱|汤肴/.test(blob)) return 'cooking';
+  if (/裁缝|缝纫|织造|纺织|制衣|长袍|斗篷|织机/.test(blob)) return 'tailoring';
+  if (/炼金|药剂|灵药|秘药|调剂|大秘仪|坩埚/.test(blob)) return 'alchemy';
+  return null;
+}
+
+function extractBlueprintSummary(raw, index, candidateMaterialNames) {
+  const cleaned = cleanItemName(raw.rawName);
+  const baseName = cleaned.baseName || String(raw.rawName || '').trim();
+  const targetProductName = baseName
+    .replace(/(?:标准)?(?:图纸|配方书|配方|设计图|图谱|秘方卷轴)$/, '')
+    .trim() || baseName;
+  const summary = raw.effect || raw.description || '';
+  const searchBlob = [summary, raw.description || '', raw.note || ''].join(' ');
+  const mentionedMaterials = [];
+  const seenMat = new Set();
+
+  if (Array.isArray(candidateMaterialNames)) {
+    for (let i = 0; i < candidateMaterialNames.length; i++) {
+      const mName = candidateMaterialNames[i];
+      if (!mName || mName.length < 2 || seenMat.has(mName)) continue;
+      if (searchBlob.indexOf(mName) >= 0) {
+        seenMat.add(mName);
+        mentionedMaterials.push(mName);
+      }
+    }
+  }
+
+  return {
+    id: 'blueprint:' + baseName + '::' + index,
+    rawName: raw.rawName,
+    name: baseName,
+    targetProductName,
+    quality: raw.quality || cleaned.detectedQuality || '优良',
+    quantity: raw.quantity || 1,
+    disciplineHint: inferBlueprintDiscipline(raw),
+    tags: Array.isArray(raw.tags) ? raw.tags.slice() : [],
+    summary,
+    description: raw.description || '',
+    effectEntries: Array.isArray(raw.effectEntries) ? raw.effectEntries.slice() : [],
+    mentionedMaterials
+  };
+}
+
 function scanInventoryForCrafting(statData, catalog, options) {
   const rawInv = locateInventorySource(statData);
   const extracted = extractRawInventoryItems(rawInv);
   const index = buildMatcherIndex(catalog || BUILTIN_OCCULT_CATALOG);
   const matched = [];
+  const rawBlueprints = [];
   let filteredCount = 0;
   let plainCount = 0;
 
   for (let i = 0; i < extracted.items.length; i++) {
     const raw = extracted.items[i];
+    const cleaned = cleanItemName(raw.rawName);
+    if (isBlueprintRawItem(raw, cleaned.baseName)) {
+      rawBlueprints.push({ raw, index: i });
+      filteredCount++;
+      continue;
+    }
+
     const hit = matchInventoryItem(raw, index, options);
     if (!hit) {
       filteredCount++;
@@ -442,13 +589,39 @@ function scanInventoryForCrafting(statData, catalog, options) {
       matchSource: hit.matchSource,
       matchKind: hit.matchKind,
       alreadyPreprocessed: hit.alreadyPreprocessed,
+      tags: Array.isArray(raw.tags) ? raw.tags.slice() : [],
+      rawDescription: raw.description || '',
+      effectText: raw.effect || '',
+      effectEntries: Array.isArray(raw.effectEntries) ? raw.effectEntries.slice() : [],
+      materialDcNote: raw.materialDcNote || null,
+      relatedBlueprints: [],
       description: raw.description || raw.effect || raw.occult || '',
       profile: hit.profile
     });
   }
 
+  // Extract blueprints and cross-link mentioned materials back onto matched stacks
+  const candidateNames = matched.map((m) => m.displayName);
+  const blueprints = rawBlueprints.map((entry) =>
+    extractBlueprintSummary(entry.raw, entry.index, candidateNames)
+  );
+
+  for (let i = 0; i < blueprints.length; i++) {
+    const bp = blueprints[i];
+    for (let j = 0; j < matched.length; j++) {
+      const stack = matched[j];
+      if (
+        bp.mentionedMaterials.indexOf(stack.displayName) >= 0 &&
+        stack.relatedBlueprints.indexOf(bp.name) < 0
+      ) {
+        stack.relatedBlueprints.push(bp.name);
+      }
+    }
+  }
+
   return {
     items: matched,
+    blueprints,
     filteredCount,
     plainCount,
     totalRawCount: extracted.items.length,
@@ -458,6 +631,8 @@ function scanInventoryForCrafting(statData, catalog, options) {
 }
 
 module.exports = {
+  extractMaterialDcTag,
+  extractMvuTags,
   flattenEffectField,
   locateInventorySource,
   extractRawInventoryItems,

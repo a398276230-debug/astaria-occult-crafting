@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const { BUILTIN_OCCULT_CATALOG } = require('../src/core/occultLexicon.js');
+const { evaluateCraftingReaction } = require('../src/core/reactionOperators.js');
 const { cleanItemName, buildMatcherIndex, matchInventoryItem } = require('../src/core/itemMatcher.js');
 const { flattenEffectField, extractRawInventoryItems, scanInventoryForCrafting } = require('../src/bridge/inventoryScanner.js');
 
@@ -372,4 +373,129 @@ test('虹冠羽 without any occult star definition returns null in non-plain mod
     description: '总则：若材料关联太阳或银月，须另行标注。\n质地轻软的白色鹅羽。'
   }, idx);
   assert.equal(ruleLineOnly, null);
+});
+
+test('Real 5-item MVU backpack sample: extracts tags/effectEntries/materialDcNote, splits blueprint cleanly, preserves 药性调和, and keeps baseDc/checkBonus pure', () => {
+  const realStatData = {
+    主角: {
+      背包: {
+        '晨露白银草': {
+          品质: '优良',
+          类型: '材料',
+          数量: 4,
+          标签: ['草药', '炼金主材'],
+          效果: {
+            性质与神秘学定性: '芬芳 · 晨露、初绽与苏醒（对应金曜·潜日星·梅亨与金曜次级·破晓星·格尼尔科）',
+            晨曦灵汞: '材料DC修正+1；富含清冽的柔润之汞，适宜作为恢复法力与提神药剂的主材。'
+          },
+          描述: '产自瓦伦蒂亚城外迎光坡地的银边草本植物，唯有在破晓星尚亮、晨露未干时连根采收，叶脉才会留存淡淡的白银光泽。',
+          _隐藏: false
+        },
+        '赤月硫晶粉': {
+          品质: '优良',
+          类型: '材料',
+          数量: 4,
+          标签: ['矿物', '炼金副材'],
+          效果: {
+            性质与神秘学定性: '暴烈 · 燥热、炉火与炽运（对应火曜·炽炬星·诺瑞基尔与火曜次级·赤月）',
+            赤火活性: '材料DC修正+2；蕴含高纯度的狂暴之硫，可在黑化阶段迅速烧穿药草的死寂之盐。'
+          },
+          描述: '由赤月满月之夜开采的浅层火脉硫矿研磨而成，粉末呈砖红琥珀色，遇热后会散发出微辛的矿物焦香。',
+          _隐藏: false
+        },
+        '钟摆调和泉水': {
+          品质: '普通',
+          类型: '材料',
+          数量: 6,
+          标签: ['液体', '炼金辅料'],
+          效果: {
+            性质与神秘学定性: '精准 · 节律、潮信与药性调和（对应水曜·时钟星·克洛妮亚与伊奥妮亚与水曜次级·钟摆星·凯莉娅）',
+            恒律澄澈: '材料DC修正+0；性质温和的调和之汞载体，常用于中和药性冲突与稀释基底。'
+          },
+          描述: '西部学者区炼金公会统一供应的过滤深井泉水，在双星汇合的零点时分封瓶，水质清冽甘甜。',
+          _隐藏: false
+        },
+        '霜辉凝血花': {
+          品质: '稀有',
+          类型: '材料',
+          数量: 2,
+          标签: ['草药', '高阶主材'],
+          效果: {
+            性质与神秘学定性: '沉静 · 霜辉、封冻与归途（对应土曜·守望星·提尔露因与土曜次级·银月）',
+            霜盐固血: '材料DC修正+4；蕴含恒定之盐，具备收敛创口与凝固狂暴魔力的特性。'
+          },
+          描述: '仅在银月绽放弓与翼奇观时于高寒山麓盛开的冰蓝色花朵，花蕊间常年覆着细霜，是调配稀有止血与定神灵药的紧俏主材。',
+          _隐藏: false
+        },
+        '翠玉澄明药剂图纸': {
+          品质: '优良',
+          类型: '消耗品',
+          数量: 1,
+          标签: ['图纸', '炼金'],
+          效果: {
+            标准仪轨: '记录了以晨露白银草为主材、赤月硫晶粉为副材、钟摆调和泉水为辅料炼制优良品质翠玉澄明药剂的完整四步大秘仪次序，持有该图纸允许进行批量炼制。'
+          },
+          描述: '加盖了艾瑟嘉德炼金公会注册印章的羊皮卷轴，边缘留有前任工坊主瑞吉用鹅毛笔写下的控温批注。',
+          _隐藏: false
+        }
+      }
+    }
+  };
+  const beforeSnapshot = JSON.parse(JSON.stringify(realStatData));
+
+  const scanned = scanInventoryForCrafting(realStatData, BUILTIN_OCCULT_CATALOG, { includePlainMaterials: true });
+  // Blueprint MUST NOT leak into craftable material list
+  assert.equal(scanned.items.length, 4);
+  assert.equal(scanned.items.some((x) => x.displayName.indexOf('图纸') >= 0), false);
+
+  // Blueprint MUST be routed to blueprints channel
+  assert.equal(scanned.blueprints.length, 1);
+  assert.equal(scanned.blueprints[0].name, '翠玉澄明药剂图纸');
+  assert.equal(scanned.blueprints[0].targetProductName, '翠玉澄明药剂');
+  assert.equal(scanned.blueprints[0].quality, '优良');
+  assert.equal(scanned.blueprints[0].disciplineHint, 'alchemy');
+  assert.deepEqual(scanned.blueprints[0].mentionedMaterials, ['晨露白银草', '赤月硫晶粉', '钟摆调和泉水']);
+
+  const silverHerb = scanned.items.find((x) => x.displayName === '晨露白银草');
+  const sulfurPowder = scanned.items.find((x) => x.displayName === '赤月硫晶粉');
+  const springWater = scanned.items.find((x) => x.displayName === '钟摆调和泉水');
+  const frostFlower = scanned.items.find((x) => x.displayName === '霜辉凝血花');
+
+  assert.deepEqual(silverHerb.tags, ['草药', '炼金主材']);
+  assert.equal(silverHerb.materialDcNote, 'DC+1');
+  assert.equal(silverHerb.effectEntries[0].key, '晨曦灵汞');
+  assert.match(silverHerb.effectEntries[0].value, /材料DC修正\+1/);
+  assert.deepEqual(silverHerb.relatedBlueprints, ['翠玉澄明药剂图纸']);
+
+  assert.deepEqual(sulfurPowder.tags, ['矿物', '炼金副材']);
+  assert.equal(sulfurPowder.materialDcNote, 'DC+2');
+
+  // Compound word "药性调和" MUST NOT be split at "和"
+  assert.deepEqual(springWater.profile.aspectKeywords, ['节律', '潮信', '药性调和']);
+  assert.equal(springWater.materialDcNote, 'DC+0');
+  assert.deepEqual(springWater.relatedBlueprints, ['翠玉澄明药剂图纸']);
+
+  assert.deepEqual(frostFlower.tags, ['草药', '高阶主材']);
+  assert.equal(frostFlower.materialDcNote, 'DC+4');
+  assert.deepEqual(frostFlower.relatedBlueprints, []);
+
+  // Reaction math MUST keep baseDc immutable (10) and NEVER fold material DC+1/+2/+4 into baseDc or checkBonus
+  const reaction = evaluateCraftingReaction({
+    discipline: 'alchemy',
+    craftTier: 'final',
+    targetQuality: '优良',
+    quantity: 1,
+    hasBlueprint: false,
+    slots: {
+      primary: silverHerb,
+      secondary: sulfurPowder,
+      medium: springWater,
+      catalyst: frostFlower
+    }
+  });
+  assert.equal(reaction.baseDc, 10);
+  assert.equal(reaction.checkBonus, 5);
+
+  // Read-only invariant: host stat_data deeply unchanged
+  assert.deepEqual(realStatData, beforeSnapshot);
 });

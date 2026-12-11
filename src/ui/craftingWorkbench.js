@@ -110,6 +110,7 @@ function createCraftingWorkbench(options) {
     skyPopoverOpen: false,
     preprocessOpen: false,
     inspectorOpen: false,
+    blueprintPopoverOpen: false,
     preprocessItem: null,
     preprocessMethodId: 'grind',
     preprocessQty: 1,
@@ -120,13 +121,23 @@ function createCraftingWorkbench(options) {
       catalyst: null
     },
     inventory: [],
+    blueprints: [],
     filteredCount: 0,
     plainCount: 0,
     sourceShape: 'empty',
     actorStats: null,
     statusMessage: '',
     pendingConfirm: null,
-    dropPulseTimer: null
+    dropPulseTimer: null,
+    sealCloseTimer: null,
+    flyoutItemKey: null,
+    flyoutPinned: false,
+    flyoutOpenTimer: null,
+    flyoutCloseTimer: null,
+    longPressTimer: null,
+    longPressHandled: false,
+    longPressStartX: 0,
+    longPressStartY: 0
   };
 
   const overlay = doc.createElement('div');
@@ -187,17 +198,20 @@ function createCraftingWorkbench(options) {
               '<span class="aoc-switch-track"><span class="aoc-switch-thumb"></span></span>' +
               '<span class="aoc-switch-label">图纸</span>' +
             '</button>' +
+            '<span data-aoc-role="bp-pill-slot"></span>' +
             '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-all-slots" title="清空全槽">' +
               renderAocIcon('trash', 13) +
             '</button>' +
           '</div>' +
+          '<div class="aoc-popover aoc-bp-popover" data-aoc-section="bp-popover"></div>' +
           '<div class="aoc-warnings-row" data-aoc-role="warnings-area"></div>' +
         '</main>' +
         '<section class="aoc-col aoc-col-preview" data-aoc-section="preview"></section>' +
       '</div>' +
       '<div class="aoc-inspector-drawer" data-aoc-section="inspector"></div>' +
       '<footer class="aoc-footer" data-aoc-section="footer"></footer>' +
-    '</div>';
+    '</div>' +
+    '<aside class="aoc-item-flyout" data-aoc-role="item-flyout" role="region" aria-label="材料神秘学档案速览" aria-hidden="true"></aside>';
 
   doc.body.appendChild(overlay);
 
@@ -212,12 +226,15 @@ function createCraftingWorkbench(options) {
   const $invList = overlay.querySelector('[data-aoc-role="inv-list"]');
   const $stepper = overlay.querySelector('[data-aoc-role="stepper"]');
   const $preprocess = overlay.querySelector('[data-aoc-section="preprocess"]');
+  const $bpPopover = overlay.querySelector('[data-aoc-section="bp-popover"]');
+  const $bpPillSlot = overlay.querySelector('[data-aoc-role="bp-pill-slot"]');
   const $arena = overlay.querySelector('[data-aoc-role="arena"]');
   const $tierToggle = overlay.querySelector('[data-aoc-role="tier-toggle"]');
   const $warningsArea = overlay.querySelector('[data-aoc-role="warnings-area"]');
   const $preview = overlay.querySelector('[data-aoc-section="preview"]');
   const $inspector = overlay.querySelector('[data-aoc-section="inspector"]');
   const $footer = overlay.querySelector('[data-aoc-section="footer"]');
+  const $flyout = overlay.querySelector('[data-aoc-role="item-flyout"]');
 
   const $searchInput = overlay.querySelector('[data-aoc-input="search"]');
   const $targetNameInput = overlay.querySelector('[data-aoc-input="target-name"]');
@@ -255,10 +272,210 @@ function createCraftingWorkbench(options) {
       includePlainMaterials: state.invScope === 'all'
     });
     state.inventory = scanned.items;
+    state.blueprints = Array.isArray(scanned.blueprints) ? scanned.blueprints : [];
     state.filteredCount = scanned.filteredCount;
     state.plainCount = scanned.plainCount || 0;
     state.sourceShape = scanned.sourceShape;
     state.actorStats = scanned.actorStats;
+  }
+
+  function clearFlyoutTimers() {
+    if (state.flyoutOpenTimer) {
+      clearTimeout(state.flyoutOpenTimer);
+      state.flyoutOpenTimer = null;
+    }
+    if (state.flyoutCloseTimer) {
+      clearTimeout(state.flyoutCloseTimer);
+      state.flyoutCloseTimer = null;
+    }
+  }
+
+  function hideItemFlyout(force) {
+    clearFlyoutTimers();
+    if (!force && state.flyoutPinned) return;
+    state.flyoutItemKey = null;
+    state.flyoutPinned = false;
+    $flyout.classList.remove('aoc-flyout-visible', 'aoc-flyout-pinned');
+    $flyout.setAttribute('aria-hidden', 'true');
+  }
+
+  function renderItemFlyoutMarkup(item) {
+    if (!item || !item.profile) return '';
+    const profile = item.profile;
+    const allocations = computeSlotAllocations(state.inventory, state);
+    const baseStackId = (item.preprocessMeta && item.preprocessMeta.sourceStackId) || item.stackId;
+    const alloc = (baseStackId && allocations.byStackId[baseStackId]) || {
+      totalCount: item.quantity || item.useQty || 1,
+      remainingCount: item.quantity != null ? item.quantity : (item.useQty || 1)
+    };
+    const stars = Array.isArray(profile.stars) ? profile.stars : [];
+    const primaryStar = stars[0];
+    const primaryLum = primaryStar && LUMINARIES[primaryStar.luminary] ? LUMINARIES[primaryStar.luminary] : null;
+    const starHeaderText = profile.domain === 'plain'
+      ? '凡尘原料 · 未具星曜定性'
+      : (primaryLum
+        ? primaryLum.name + ' · ' + stars.map((s) => s.starName).join(' / ')
+        : (profile.category || '神秘学素材'));
+    const starIconKey = primaryLum ? primaryLum.id : 'emblemPlain';
+
+    // MVU tags + material DC badge
+    const mvuTags = Array.isArray(item.tags) ? item.tags : [];
+    const tagChips = [];
+    for (let i = 0; i < mvuTags.length; i++) {
+      const t = mvuTags[i];
+      const isRoleTag = /主材|副材|辅料|催化|炼金|锻造|烹饪|裁缝/.test(t);
+      tagChips.push(
+        '<span class="aoc-tag-chip' + (isRoleTag ? ' aoc-tag-role' : '') + '">' +
+          renderAocIcon('tag', 10) + ' ' + aocEscapeHtml(t) +
+        '</span>'
+      );
+    }
+    if (item.materialDcNote) {
+      tagChips.push(
+        '<span class="aoc-tag-chip aoc-tag-dc" title="原版材料固有DC修正（正文检定时自动计入原版基础DC）">原版材料 ' +
+          aocEscapeHtml(item.materialDcNote) +
+        '</span>'
+      );
+    }
+    if (item.preprocessMeta && item.preprocessMeta.applied) {
+      tagChips.push('<span class="aoc-tag-chip aoc-tag-role">已前道：' + aocEscapeHtml(item.preprocessMeta.methodLabel) + '</span>');
+    }
+
+    // Occult clause (blackbox hides numeric triPrima; open mode reveals S/M/L & Heat)
+    const kwText = Array.isArray(profile.aspectKeywords) && profile.aspectKeywords.length > 0
+      ? profile.aspectKeywords.join('、')
+      : '';
+    const isOpenMode = state.revealMode === 'open';
+    const tp = profile.triPrima || { sulfur: 0, mercury: 0, salt: 0 };
+    const pol = profile.polarity || { heat: 0, order: 0 };
+    const heatSign = pol.heat > 0 ? '+' + pol.heat : String(pol.heat || 0);
+    const metricsLine = isOpenMode && profile.domain !== 'plain'
+      ? '<div class="aoc-flyout-prima-metrics aoc-tabular">S ' + tp.sulfur.toFixed(2) + ' · M ' + tp.mercury.toFixed(2) + ' · L ' + tp.salt.toFixed(2) + ' ｜ 寒热 ' + heatSign + '</div>'
+      : '';
+
+    // Structured effects
+    const effectEntries = Array.isArray(item.effectEntries) ? item.effectEntries : [];
+    let effectsHtml = '';
+    if (effectEntries.length > 0) {
+      effectsHtml = '<div class="aoc-flyout-effects" data-aoc-role="flyout-effects">' +
+        effectEntries.map((ef) =>
+          '<div class="aoc-flyout-effect-item">' +
+            '<span class="aoc-flyout-effect-key">' + aocEscapeHtml(ef.key) + '：</span>' +
+            '<span>' + aocEscapeHtml(ef.value) + '</span>' +
+          '</div>'
+        ).join('') +
+      '</div>';
+    } else if (item.effectText) {
+      effectsHtml = '<div class="aoc-flyout-effects" data-aoc-role="flyout-effects">' +
+        '<div class="aoc-flyout-effect-item">' + aocEscapeHtml(item.effectText) + '</div>' +
+      '</div>';
+    }
+
+    const descText = item.rawDescription || item.description || '';
+    const descHtml = descText
+      ? '<p class="aoc-flyout-desc">' + aocEscapeHtml(descText) + '</p>'
+      : '';
+
+    const relBps = Array.isArray(item.relatedBlueprints) ? item.relatedBlueprints : [];
+    const bpHintHtml = relBps.length > 0
+      ? '<div class="aoc-flyout-bp-hint">' +
+          renderAocIcon('scroll', 12) +
+          '<span>配方记载于：' + aocEscapeHtml(relBps.map((n) => '《' + n + '》').join('、')) + '</span>' +
+        '</div>'
+      : '';
+
+    return '<div class="aoc-flyout-head">' +
+        renderMaterialThumb(profile, true) +
+        '<div class="aoc-flyout-title-wrap">' +
+          '<div class="aoc-flyout-name-row">' +
+            '<span class="aoc-flyout-name">' + aocEscapeHtml(item.displayName || profile.name) + '</span>' +
+            '<span class="aoc-badge aoc-badge-accent">' + aocEscapeHtml(item.quality || '普通') + '</span>' +
+            '<span class="aoc-badge aoc-tabular">余 ' + alloc.remainingCount + '/' + alloc.totalCount + '</span>' +
+          '</div>' +
+          '<div class="aoc-flyout-stars">' +
+            renderAocIcon(starIconKey, 12) +
+            '<span>' + aocEscapeHtml(starHeaderText) + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost aoc-flyout-close" data-aoc-action="close-flyout" aria-label="关闭材料速览">' +
+          renderAocIcon('close', 12) +
+        '</button>' +
+      '</div>' +
+      (tagChips.length > 0 ? '<div class="aoc-flyout-tags" data-aoc-role="flyout-tags">' + tagChips.join('') + '</div>' : '') +
+      '<div class="aoc-flyout-occult">' +
+        '<div class="aoc-flyout-occult-line"><span class="aoc-flyout-occult-head">' + aocEscapeHtml(profile.essenceHead || '定性') + '</span>' +
+          (kwText ? ' · ' + aocEscapeHtml(kwText) : '') +
+        '</div>' +
+        metricsLine +
+      '</div>' +
+      effectsHtml +
+      descHtml +
+      bpHintHtml;
+  }
+
+  function positionItemFlyout(anchorEl) {
+    const vw = win.innerWidth || 1280;
+    const vh = win.innerHeight || 800;
+    if (vw <= 959 || !anchorEl || typeof anchorEl.getBoundingClientRect !== 'function') {
+      $flyout.style.left = '';
+      $flyout.style.top = '';
+      return;
+    }
+    const rect = anchorEl.getBoundingClientRect();
+    const fw = Math.round($flyout.offsetWidth || 304);
+    const fh = Math.round(Math.min($flyout.offsetHeight || 240, vh - 24));
+    let left = Math.round(rect.right + 10);
+    if (left + fw > vw - 12) {
+      left = Math.round(rect.left - fw - 10);
+    }
+    left = Math.round(Math.max(12, Math.min(left, vw - fw - 12)));
+    const top = Math.round(Math.max(12, Math.min(rect.top, vh - fh - 12)));
+    $flyout.style.left = left + 'px';
+    $flyout.style.top = top + 'px';
+  }
+
+  function showItemFlyout(item, anchorEl, pinned) {
+    if (!item || !item.profile) return;
+    clearFlyoutTimers();
+    state.flyoutItemKey = item.stackId || item.displayName;
+    state.flyoutPinned = Boolean(pinned);
+    $flyout.innerHTML = renderItemFlyoutMarkup(item);
+    $flyout.classList.add('aoc-flyout-visible');
+    $flyout.classList.toggle('aoc-flyout-pinned', Boolean(pinned));
+    $flyout.setAttribute('aria-hidden', 'false');
+    positionItemFlyout(anchorEl);
+  }
+
+  function scheduleHoverFlyout(item, anchorEl) {
+    if (!item || (win.innerWidth || 1280) <= 959) return;
+    if (state.flyoutPinned) return;
+    clearFlyoutTimers();
+    // Instant seamless swap when flyout is already visible; gentle 130ms intent delay on initial entry
+    if ($flyout.classList.contains('aoc-flyout-visible')) {
+      showItemFlyout(item, anchorEl, false);
+      return;
+    }
+    state.flyoutOpenTimer = setTimeout(() => {
+      state.flyoutOpenTimer = null;
+      if (state.open && !state.flyoutPinned) {
+        showItemFlyout(item, anchorEl, false);
+      }
+    }, 130);
+  }
+
+  function scheduleHideHoverFlyout() {
+    if (state.flyoutPinned) return;
+    if (state.flyoutOpenTimer) {
+      clearTimeout(state.flyoutOpenTimer);
+      state.flyoutOpenTimer = null;
+    }
+    if (state.flyoutCloseTimer) clearTimeout(state.flyoutCloseTimer);
+    state.flyoutCloseTimer = setTimeout(() => {
+      state.flyoutCloseTimer = null;
+      if (!state.flyoutPinned) {
+        hideItemFlyout(false);
+      }
+    }, 90);
   }
 
   function computeCurrentReaction() {
@@ -285,17 +502,80 @@ function createCraftingWorkbench(options) {
     return { skyContext, reaction, composed, actionText };
   }
 
-  function triggerDropPulse() {
+  function triggerDropPulse(slotKey, itemEntry) {
     const wrap = overlay.querySelector('.aoc-stage-wrap');
     if (!wrap) return;
     wrap.classList.remove('aoc-stage-drop-pulse');
     void wrap.offsetWidth;
     wrap.classList.add('aoc-stage-drop-pulse');
+
+    // Surge the corresponding energy tether conduit
+    if (slotKey) {
+      const tether = wrap.querySelector('.aoc-tether[data-aoc-tether="' + slotKey + '"]');
+      if (tether) {
+        tether.classList.remove('aoc-tether-surge');
+        void tether.getBoundingClientRect();
+        tether.classList.add('aoc-tether-surge');
+      }
+    }
+
+    // Spawn a transient monochrome luminary crest echo over the center stage
+    const stars = itemEntry && itemEntry.profile && Array.isArray(itemEntry.profile.stars) ? itemEntry.profile.stars : [];
+    const lumId = stars[0] && LUMINARIES[stars[0].luminary] ? stars[0].luminary : null;
+    if (lumId) {
+      const staleEcho = wrap.querySelector('.aoc-stage-luminary-echo');
+      if (staleEcho && staleEcho.parentNode) staleEcho.parentNode.removeChild(staleEcho);
+      const echo = doc.createElement('span');
+      echo.className = 'aoc-stage-luminary-echo';
+      echo.setAttribute('aria-hidden', 'true');
+      echo.innerHTML = renderAocIcon(lumId, 16);
+      wrap.appendChild(echo);
+      setTimeout(() => {
+        if (echo.parentNode) echo.parentNode.removeChild(echo);
+      }, 500);
+    }
+
     if (state.dropPulseTimer) clearTimeout(state.dropPulseTimer);
     state.dropPulseTimer = setTimeout(() => {
       wrap.classList.remove('aoc-stage-drop-pulse');
+      const activeSurges = wrap.querySelectorAll('.aoc-tether-surge');
+      for (let i = 0; i < activeSurges.length; i++) {
+        activeSurges[i].classList.remove('aoc-tether-surge');
+      }
       state.dropPulseTimer = null;
-    }, 340);
+    }, 450);
+  }
+
+  function renderInlineMiniTags(item, maxTags) {
+    const hasDcBadge = Boolean(item.materialDcNote && item.materialDcNote !== 'DC+0' && item.materialDcNote !== 'DC-0');
+    const limit = maxTags != null ? maxTags : (hasDcBadge ? 1 : 2);
+    const chips = [];
+    const qualityName = String(item.quality || '').trim();
+    const rawTags = Array.isArray(item.tags) ? item.tags : [];
+    let added = 0;
+    for (let i = 0; i < rawTags.length && added < limit; i++) {
+      const t = String(rawTags[i] || '').trim();
+      if (!t || t === qualityName) continue;
+      chips.push('<span class="aoc-mini-tag">' + aocEscapeHtml(t) + '</span>');
+      added++;
+    }
+    if (added === 0 && item.profile) {
+      const stars = Array.isArray(item.profile.stars) ? item.profile.stars : [];
+      const lum = stars[0] && LUMINARIES[stars[0].luminary] ? LUMINARIES[stars[0].luminary].name : '';
+      const fallbackTag = lum
+        ? lum + (item.profile.essenceHead ? '·' + item.profile.essenceHead : '')
+        : (item.profile.domain === 'plain' ? '常规原料' : (item.profile.essenceHead || ''));
+      if (fallbackTag) {
+        chips.push('<span class="aoc-mini-tag">' + aocEscapeHtml(fallbackTag) + '</span>');
+      }
+    }
+    if (hasDcBadge) {
+      chips.push('<span class="aoc-mini-tag aoc-mini-tag-dc">' + aocEscapeHtml(item.materialDcNote) + '</span>');
+    }
+    if (Array.isArray(item.relatedBlueprints) && item.relatedBlueprints.length > 0) {
+      chips.push('<span class="aoc-mini-tag aoc-mini-tag-bp" title="关联背包图纸">' + renderAocIcon('scroll', 10) + '</span>');
+    }
+    return chips.join('');
   }
 
   function renderHeader(skyContext, reaction) {
@@ -452,6 +732,8 @@ function createCraftingWorkbench(options) {
         item.displayName,
         item.rawName,
         item.quality,
+        (item.tags || []).join(' '),
+        item.effectText || '',
         item.profile.occultRaw,
         (item.profile.aliases || []).join(' '),
         (item.profile.stars || []).map((s) => s.starName + (LUMINARIES[s.luminary] ? LUMINARIES[s.luminary].name : '')).join(' ')
@@ -506,17 +788,24 @@ function createCraftingWorkbench(options) {
 
       const tooltip = [
         item.displayName + ' (' + item.quality + ' 剩余 ' + alloc.remainingCount + '/' + alloc.totalCount + ')',
+        Array.isArray(item.tags) && item.tags.length > 0 ? '标签：' + item.tags.join(' / ') : '',
         isExhausted ? '该材料当前可用余量为 0（已全部上槽）' : '',
         item.profile.occultRaw || item.profile.essenceHead
       ].filter(Boolean).join('\n');
 
-      return '<div class="' + cardCls + '" draggable="' + (isExhausted ? 'false' : 'true') + '" aria-disabled="' + (isExhausted ? 'true' : 'false') + '" data-aoc-item="' + aocEscapeHtml(item.displayName) + '" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" data-aoc-remaining="' + alloc.remainingCount + '" data-aoc-total="' + alloc.totalCount + '" data-aoc-allocated="' + alloc.allocatedCount + '" data-aoc-exhausted="' + (isExhausted ? 'true' : 'false') + '" title="' + aocEscapeHtml(tooltip) + '">' +
+      const miniTagsHtml = renderInlineMiniTags(item);
+
+      return '<div class="' + cardCls + '" draggable="' + (isExhausted ? 'false' : 'true') + '" aria-disabled="' + (isExhausted ? 'true' : 'false') + '" tabindex="0" data-aoc-item="' + aocEscapeHtml(item.displayName) + '" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" data-aoc-remaining="' + alloc.remainingCount + '" data-aoc-total="' + alloc.totalCount + '" data-aoc-allocated="' + alloc.allocatedCount + '" data-aoc-exhausted="' + (isExhausted ? 'true' : 'false') + '" title="' + aocEscapeHtml(tooltip) + '">' +
         '<div class="aoc-inv-top-meta">' +
           sourceBadge +
-          '<span class="' + qtyCls + '" data-aoc-role="item-qty">' + aocEscapeHtml(qtyText) + '</span>' +
+          '<span class="aoc-inv-top-right">' +
+            '<span class="' + qtyCls + '" data-aoc-role="item-qty">' + aocEscapeHtml(qtyText) + '</span>' +
+            '<button type="button" class="aoc-peek-btn" data-aoc-action="peek-item" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" aria-label="查看材料档案详情" title="速览标签与效果">' + renderAocIcon('loupe', 11) + '</button>' +
+          '</span>' +
         '</div>' +
         renderMaterialThumb(item.profile, false) +
         '<div class="aoc-inv-name">' + aocEscapeHtml(item.displayName) + '</div>' +
+        '<div class="aoc-inv-tag-strip" data-aoc-role="card-tags">' + miniTagsHtml + '</div>' +
         '<div class="aoc-tile-actions">' +
           '<button type="button" class="aoc-micro-btn' + (prepOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (prepOk ? 'false' : 'true') + '" data-aoc-action="to-preprocess" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="送入前道基础加工">研</button>' +
           '<button type="button" class="aoc-micro-btn' + (pOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (pOk ? 'false' : 'true') + '" data-aoc-action="assign-slot" data-aoc-slot="primary" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 A">主</button>' +
@@ -632,11 +921,15 @@ function createCraftingWorkbench(options) {
     const prepBadge = item.preprocessMeta && item.preprocessMeta.applied
       ? '<span class="aoc-badge aoc-badge-good">前道</span>'
       : '';
+    const slotMiniTags = renderInlineMiniTags(item, 1);
 
-    return '<div class="' + cls + '" data-aoc-slot="' + key + '" data-aoc-action="pick-slot">' +
+    return '<div class="' + cls + '" data-aoc-slot="' + key + '" data-aoc-action="pick-slot" data-aoc-slot-item="' + aocEscapeHtml(item.displayName) + '">' +
       '<div class="aoc-slot-head">' +
         '<span class="aoc-slot-title">' + aocEscapeHtml(slotDef.title) + '</span>' +
-        '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-slot" data-aoc-slot="' + key + '" aria-label="清空槽位" style="min-height:20px;padding:0 4px;">' + renderAocIcon('close', 11) + '</button>' +
+        '<span class="aoc-inv-top-right">' +
+          '<button type="button" class="aoc-peek-btn" data-aoc-action="peek-slot" data-aoc-slot="' + key + '" aria-label="查看槽位材料详情" title="速览标签与效果">' + renderAocIcon('loupe', 11) + '</button>' +
+          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-slot" data-aoc-slot="' + key + '" aria-label="清空槽位" style="min-height:20px;padding:0 4px;">' + renderAocIcon('close', 11) + '</button>' +
+        '</span>' +
       '</div>' +
       '<div class="aoc-slot-filled-body">' +
         renderMaterialThumb(item.profile, true) +
@@ -645,10 +938,48 @@ function createCraftingWorkbench(options) {
           '<div class="aoc-slot-sub">' +
             '<span class="aoc-badge aoc-tabular">' + aocEscapeHtml(item.quality) + ' ×' + (item.useQty || 1) + '</span>' +
             prepBadge +
+            slotMiniTags +
           '</div>' +
         '</div>' +
       '</div>' +
     '</div>';
+  }
+
+  function renderBlueprintPopover() {
+    const bps = Array.isArray(state.blueprints) ? state.blueprints : [];
+    if (bps.length > 0) {
+      $bpPillSlot.innerHTML =
+        '<button type="button" class="aoc-btn aoc-btn-sm aoc-bp-pill" data-aoc-action="toggle-bp-popover" title="查看背包已持有的生产图纸">' +
+          renderAocIcon('scroll', 12) + ' 图纸库(' + bps.length + ')' +
+        '</button>';
+    } else {
+      $bpPillSlot.innerHTML = '';
+      state.blueprintPopoverOpen = false;
+    }
+
+    $bpPopover.classList.toggle('aoc-visible', Boolean(state.blueprintPopoverOpen && bps.length > 0));
+    if (!state.blueprintPopoverOpen || bps.length === 0) return;
+
+    const cardsHtml = bps.map((bp, idx) => {
+      const matHint = bp.mentionedMaterials && bp.mentionedMaterials.length > 0
+        ? '<div class="aoc-muted">提及原料：' + aocEscapeHtml(bp.mentionedMaterials.join(' · ')) + '</div>'
+        : '';
+      return '<div class="aoc-bp-card">' +
+        '<div class="aoc-bp-card-head">' +
+          '<span class="aoc-bp-card-title">' + aocEscapeHtml(bp.name) + ' <span class="aoc-badge aoc-badge-accent">' + aocEscapeHtml(bp.quality) + '</span></span>' +
+          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-active" data-aoc-action="apply-blueprint" data-aoc-value="' + idx + '">套用目标</button>' +
+        '</div>' +
+        (bp.summary ? '<div class="aoc-bp-card-summary">' + aocEscapeHtml(bp.summary) + '</div>' : '') +
+        matHint +
+      '</div>';
+    }).join('');
+
+    $bpPopover.innerHTML =
+      '<div class="aoc-inv-title-row">' +
+        '<span class="aoc-section-label">' + renderAocIcon('scroll', 14) + ' 背包已持有图纸（只读识别）</span>' +
+        '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="close-popovers">' + renderAocIcon('close', 12) + '</button>' +
+      '</div>' +
+      cardsHtml;
   }
 
   function renderArenaAndTargetBar(reaction, composed) {
@@ -894,6 +1225,7 @@ function createCraftingWorkbench(options) {
     renderStepper(reaction);
     renderPreprocessPopover();
     renderArenaAndTargetBar(reaction, composed);
+    renderBlueprintPopover();
     renderPreviewRail(reaction, composed);
     renderInspectorDrawer(reaction, composed, actionText);
     renderFooter(reaction, composed);
@@ -936,13 +1268,15 @@ function createCraftingWorkbench(options) {
     state.drawerOpen = false;
     state.pendingConfirm = null;
     state.statusMessage = '';
+    hideItemFlyout(true);
     renderAll();
-    triggerDropPulse();
+    triggerDropPulse(slotKey, itemEntry);
     return true;
   }
 
   async function dispatchActionText(actionText, mode, sourceLabel) {
     if (!actionText) return;
+    hideItemFlyout(true);
     const res = await writeTextToChatInput(actionText, { mode: mode || 'auto', win });
     if (res.status === 'needs-confirm') {
       state.pendingConfirm = {
@@ -958,7 +1292,19 @@ function createCraftingWorkbench(options) {
     if (res.status === 'written') {
       state.statusMessage = '已将' + (sourceLabel || '生产行动文本') + '填入聊天输入框。';
       renderAll();
-      close();
+      const wrap = overlay.querySelector('.aoc-stage-wrap');
+      const prefersReduced = typeof win.matchMedia === 'function' &&
+        win.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (wrap && !prefersReduced) {
+        wrap.classList.add('aoc-stage-sealing');
+        if (state.sealCloseTimer) clearTimeout(state.sealCloseTimer);
+        state.sealCloseTimer = setTimeout(() => {
+          state.sealCloseTimer = null;
+          close();
+        }, 210);
+      } else {
+        close();
+      }
       return;
     }
     if (res.status === 'copied' || res.status === 'copied-no-textarea') {
@@ -990,6 +1336,7 @@ function createCraftingWorkbench(options) {
         close();
       } else if (action === 'close-popovers') {
         state.skyPopoverOpen = false;
+        state.blueprintPopoverOpen = false;
         if (state.preprocessOpen) {
           state.preprocessOpen = false;
           state.preprocessItem = null;
@@ -997,11 +1344,62 @@ function createCraftingWorkbench(options) {
         renderAll();
       } else if (action === 'toggle-sky-popover') {
         state.skyPopoverOpen = !state.skyPopoverOpen;
+        state.blueprintPopoverOpen = false;
         if (state.preprocessOpen) {
           state.preprocessOpen = false;
           state.preprocessItem = null;
         }
         renderAll();
+      } else if (action === 'toggle-bp-popover') {
+        state.blueprintPopoverOpen = !state.blueprintPopoverOpen;
+        state.skyPopoverOpen = false;
+        renderAll();
+      } else if (action === 'apply-blueprint') {
+        const bpIdx = parseInt(val, 10);
+        const bp = Number.isFinite(bpIdx) ? state.blueprints[bpIdx] : null;
+        if (bp) {
+          state.targetName = bp.targetProductName || bp.name;
+          $targetNameInput.value = state.targetName;
+          if (bp.quality && QUALITY_TIERS.some((q) => q.id === bp.quality)) {
+            state.targetQuality = bp.quality;
+            $targetQualitySelect.value = state.targetQuality;
+          }
+          if (bp.disciplineHint && CRAFT_DISCIPLINES[bp.disciplineHint]) {
+            state.discipline = bp.disciplineHint;
+          }
+          state.craftTier = 'final';
+          state.hasBlueprint = true;
+          state.blueprintPopoverOpen = false;
+          state.statusMessage = '已套用背包图纸《' + bp.name + '》并开启持图纸批量开关。';
+          renderAll();
+        }
+      } else if (action === 'peek-item') {
+        ev.stopPropagation();
+        const found = findInventoryByStackId(stackId);
+        const anchor = actionEl.closest('.aoc-inv-card') || actionEl;
+        if (found) {
+          const samePinned = state.flyoutPinned && state.flyoutItemKey === found.stackId;
+          if (samePinned) {
+            hideItemFlyout(true);
+          } else {
+            showItemFlyout(found, anchor, true);
+          }
+        }
+      } else if (action === 'peek-slot' && slotKey) {
+        ev.stopPropagation();
+        const item = state.slots[slotKey];
+        const anchor = actionEl.closest('.aoc-slot') || actionEl;
+        if (item) {
+          const key = item.stackId || item.displayName;
+          if (state.flyoutPinned && state.flyoutItemKey === key) {
+            hideItemFlyout(true);
+          } else {
+            showItemFlyout(item, anchor, true);
+          }
+        }
+      } else if (action === 'close-flyout') {
+        ev.stopPropagation();
+        hideItemFlyout(true);
       } else if (action === 'toggle-inspector') {
         state.inspectorOpen = !state.inspectorOpen;
         renderAll();
@@ -1027,6 +1425,13 @@ function createCraftingWorkbench(options) {
         state.revealMode = val === 'open' ? 'open' : 'blackbox';
         saveAocPrefs({ revealMode: state.revealMode }, win);
         renderAll();
+        if (state.flyoutItemKey && $flyout.classList.contains('aoc-flyout-visible')) {
+          const activeItem = findInventoryByStackId(state.flyoutItemKey) ||
+            Object.values(state.slots).find((s) => s && (s.stackId === state.flyoutItemKey || s.displayName === state.flyoutItemKey));
+          if (activeItem) {
+            $flyout.innerHTML = renderItemFlyoutMarkup(activeItem);
+          }
+        }
       } else if (action === 'set-inv-scope') {
         state.invScope = val === 'occult' ? 'occult' : 'all';
         saveAocPrefs({ invScope: state.invScope }, win);
@@ -1081,6 +1486,7 @@ function createCraftingWorkbench(options) {
         state.slots[slotKey] = null;
         state.pendingConfirm = null;
         state.statusMessage = '';
+        hideItemFlyout(true);
         renderAll();
       } else if (action === 'clear-all-slots') {
         state.slots = { primary: null, secondary: null, medium: null, catalyst: null };
@@ -1088,6 +1494,7 @@ function createCraftingWorkbench(options) {
         state.preprocessOpen = false;
         state.pendingConfirm = null;
         state.statusMessage = '已清空全槽，材料余量已全部归还。';
+        hideItemFlyout(true);
         renderAll();
       } else if (action === 'to-preprocess') {
         ev.stopPropagation();
@@ -1168,6 +1575,12 @@ function createCraftingWorkbench(options) {
       return;
     }
 
+    // Suppress click right after mobile long-press peek
+    if (state.longPressHandled) {
+      state.longPressHandled = false;
+      return;
+    }
+
     // Direct click on a material tile assigns to active/next empty slot
     const cardEl = ev.target && ev.target.closest ? ev.target.closest('.aoc-inv-card[data-aoc-stack]') : null;
     if (cardEl) {
@@ -1178,8 +1591,84 @@ function createCraftingWorkbench(options) {
     }
   });
 
+  // Desktop hover / keyboard focus flyout triggers (auto-flipping integer-pixel Top-Portal card)
+  function resolveFlyoutTargetFromEvent(target) {
+    if (!target || !target.closest) return null;
+    const invCard = target.closest('.aoc-inv-card[data-aoc-stack]');
+    if (invCard) {
+      const found = findInventoryByStackId(invCard.getAttribute('data-aoc-stack'));
+      return found ? { item: found, anchor: invCard } : null;
+    }
+    const filledSlot = target.closest('.aoc-slot-filled[data-aoc-slot]');
+    if (filledSlot) {
+      const slotKey = filledSlot.getAttribute('data-aoc-slot');
+      const item = slotKey ? state.slots[slotKey] : null;
+      return item ? { item, anchor: filledSlot } : null;
+    }
+    return null;
+  }
+
+  overlay.addEventListener('mouseover', (ev) => {
+    const resolved = resolveFlyoutTargetFromEvent(ev.target);
+    if (!resolved) return;
+    if (ev.relatedTarget && resolved.anchor.contains(ev.relatedTarget)) return;
+    scheduleHoverFlyout(resolved.item, resolved.anchor);
+  });
+
+  overlay.addEventListener('mouseout', (ev) => {
+    const resolved = resolveFlyoutTargetFromEvent(ev.target);
+    if (!resolved) return;
+    if (ev.relatedTarget && resolved.anchor.contains(ev.relatedTarget)) return;
+    scheduleHideHoverFlyout();
+  });
+
+  overlay.addEventListener('focusin', (ev) => {
+    const resolved = resolveFlyoutTargetFromEvent(ev.target);
+    if (!resolved || (win.innerWidth || 1280) <= 959) return;
+    if (!state.flyoutPinned) {
+      showItemFlyout(resolved.item, resolved.anchor, false);
+    }
+  });
+
+  // Mobile long-press (380ms with <8px movement) safely peeks without breaking scroll or tap-to-assign
+  overlay.addEventListener('touchstart', (ev) => {
+    if (!ev.touches || ev.touches.length !== 1) return;
+    const resolved = resolveFlyoutTargetFromEvent(ev.target);
+    if (!resolved) return;
+    if (ev.target && ev.target.closest && ev.target.closest('button')) return;
+    state.longPressHandled = false;
+    state.longPressStartX = ev.touches[0].clientX;
+    state.longPressStartY = ev.touches[0].clientY;
+    if (state.longPressTimer) clearTimeout(state.longPressTimer);
+    state.longPressTimer = setTimeout(() => {
+      state.longPressTimer = null;
+      state.longPressHandled = true;
+      showItemFlyout(resolved.item, resolved.anchor, true);
+    }, 380);
+  }, { passive: true });
+
+  overlay.addEventListener('touchmove', (ev) => {
+    if (!state.longPressTimer || !ev.touches || ev.touches.length !== 1) return;
+    const dx = Math.abs(ev.touches[0].clientX - state.longPressStartX);
+    const dy = Math.abs(ev.touches[0].clientY - state.longPressStartY);
+    if (dx >= 8 || dy >= 8) {
+      clearTimeout(state.longPressTimer);
+      state.longPressTimer = null;
+    }
+  }, { passive: true });
+
+  function cancelLongPressTimer() {
+    if (state.longPressTimer) {
+      clearTimeout(state.longPressTimer);
+      state.longPressTimer = null;
+    }
+  }
+  overlay.addEventListener('touchend', cancelLongPressTimer, { passive: true });
+  overlay.addEventListener('touchcancel', cancelLongPressTimer, { passive: true });
+
   // HTML5 Drag & Drop from Inventory Tile onto Any Satellite Crystal Slot
   overlay.addEventListener('dragstart', (ev) => {
+    hideItemFlyout(true);
     const cardEl = ev.target && ev.target.closest ? ev.target.closest('.aoc-inv-card[data-aoc-stack]') : null;
     if (!cardEl || !ev.dataTransfer) return;
     if (cardEl.getAttribute('draggable') !== 'true' || cardEl.getAttribute('data-aoc-exhausted') === 'true') {
@@ -1253,8 +1742,13 @@ function createCraftingWorkbench(options) {
 
   function onKeyDown(ev) {
     if (!state.open || ev.key !== 'Escape') return;
-    if (state.skyPopoverOpen || state.preprocessOpen || state.inspectorOpen) {
+    if ($flyout.classList.contains('aoc-flyout-visible')) {
+      hideItemFlyout(true);
+      return;
+    }
+    if (state.skyPopoverOpen || state.preprocessOpen || state.inspectorOpen || state.blueprintPopoverOpen) {
       state.skyPopoverOpen = false;
+      state.blueprintPopoverOpen = false;
       if (state.preprocessOpen) {
         state.preprocessOpen = false;
         state.preprocessItem = null;
@@ -1281,16 +1775,25 @@ function createCraftingWorkbench(options) {
     state.open = true;
     state.pendingConfirm = null;
     state.skyPopoverOpen = false;
+    state.blueprintPopoverOpen = false;
     state.preprocessOpen = false;
     state.preprocessItem = null;
     state.inspectorOpen = false;
+    hideItemFlyout(true);
     renderAll();
   }
 
   function close() {
+    if (state.sealCloseTimer) {
+      clearTimeout(state.sealCloseTimer);
+      state.sealCloseTimer = null;
+    }
+    cancelLongPressTimer();
+    hideItemFlyout(true);
     state.open = false;
     state.drawerOpen = false;
     state.skyPopoverOpen = false;
+    state.blueprintPopoverOpen = false;
     state.preprocessOpen = false;
     state.preprocessItem = null;
     state.inspectorOpen = false;
@@ -1323,6 +1826,8 @@ function createCraftingWorkbench(options) {
         invScope: state.invScope,
         craftTier: state.craftTier,
         inventoryCount: state.inventory.length,
+        blueprintsCount: state.blueprints.length,
+        blueprints: state.blueprints,
         plainCount: state.plainCount,
         filteredCount: state.filteredCount,
         sourceShape: state.sourceShape,
@@ -1335,6 +1840,9 @@ function createCraftingWorkbench(options) {
     },
     destroy() {
       if (state.dropPulseTimer) clearTimeout(state.dropPulseTimer);
+      if (state.sealCloseTimer) clearTimeout(state.sealCloseTimer);
+      clearFlyoutTimers();
+      cancelLongPressTimer();
       overlay.removeEventListener('load', onThumbImgLoad, true);
       overlay.removeEventListener('error', onThumbImgError, true);
       win.removeEventListener('keydown', onKeyDown);

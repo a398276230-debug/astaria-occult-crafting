@@ -221,10 +221,10 @@ function renderDisciplineStageSvg(disciplineId, stageState, slots) {
   // Four subtle energy conduits radiating from center stage toward surrounding crystal slots
   const tethers =
     '<g class="aoc-svg-tethers">' +
-      '<line class="aoc-tether' + (hasP ? ' aoc-tether-active' : '') + '" x1="56" y1="56" x2="12" y2="12"/>' +
-      '<line class="aoc-tether' + (hasS ? ' aoc-tether-active' : '') + '" x1="184" y1="56" x2="228" y2="12"/>' +
-      '<line class="aoc-tether' + (hasM ? ' aoc-tether-active' : '') + '" x1="56" y1="184" x2="12" y2="228"/>' +
-      '<line class="aoc-tether' + (hasC ? ' aoc-tether-active' : '') + '" x1="184" y1="184" x2="228" y2="228"/>' +
+      '<line class="aoc-tether' + (hasP ? ' aoc-tether-active' : '') + '" data-aoc-tether="primary" x1="56" y1="56" x2="12" y2="12"/>' +
+      '<line class="aoc-tether' + (hasS ? ' aoc-tether-active' : '') + '" data-aoc-tether="secondary" x1="184" y1="56" x2="228" y2="12"/>' +
+      '<line class="aoc-tether' + (hasM ? ' aoc-tether-active' : '') + '" data-aoc-tether="medium" x1="56" y1="184" x2="12" y2="228"/>' +
+      '<line class="aoc-tether' + (hasC ? ' aoc-tether-active' : '') + '" data-aoc-tether="catalyst" x1="184" y1="184" x2="228" y2="228"/>' +
     '</g>';
 
   return '<svg class="aoc-stage-svg" data-aoc-stage-discipline="' + disciplineId + '" data-aoc-stage-state="' + stageState + '" viewBox="0 0 240 240" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +

@@ -271,8 +271,11 @@ function extractStarsFromText(text) {
             continue;
           }
         }
-        if (token === '钟摆' && !parenMatch && seg[idx + token.length] === '草') {
-          continue;
+        if (token === '钟摆' && !parenMatch) {
+          const afterPendulum = seg.slice(idx + token.length, idx + token.length + 2);
+          if (afterPendulum.startsWith('草') || afterPendulum === '调和') {
+            continue;
+          }
         }
         if (token === '赤月' || token === '银月' || token === '青月' || token === '月坠') {
           // Exact moon/star names are unambiguous
@@ -373,6 +376,37 @@ function computeTriPrimaFromStars(stars) {
   };
 }
 
+const COMPOUND_HE_WORD_RE = /(?:调和|温和|柔和|亲和|中和|饱和|谐和|附和|平和|融和|混和|和煦|和谐|和缓|和平|和风|和鸣)/;
+
+function splitOccultAspectKeywords(parts) {
+  const out = [];
+  const rawJoined = parts.join('、');
+  const commaChunks = rawJoined.split(/[、，,\/]+/);
+  for (let i = 0; i < commaChunks.length; i++) {
+    const chunk = commaChunks[i].trim();
+    if (!chunk) continue;
+    const yuParts = chunk.split(/与+/);
+    for (let j = 0; j < yuParts.length; j++) {
+      const piece = yuParts[j].trim();
+      if (!piece) continue;
+      // Split on conjunction "和" ONLY when it is not part of a compound word like "药性调和" / "温和"
+      if (piece.indexOf('和') > 0 && piece.indexOf('和') < piece.length - 1 && !COMPOUND_HE_WORD_RE.test(piece)) {
+        const heParts = piece.split('和').map((s) => s.trim()).filter(Boolean);
+        if (heParts.length >= 2 && heParts.every((s) => s.length >= 2)) {
+          for (let k = 0; k < heParts.length; k++) {
+            if (heParts[k].length <= 12) out.push(heParts[k]);
+          }
+          continue;
+        }
+      }
+      if (piece.length <= 12) {
+        out.push(piece);
+      }
+    }
+  }
+  return out;
+}
+
 function parseOccultClause(occultRaw) {
   const text = String(occultRaw || '').trim();
   let essenceHead = '';
@@ -382,12 +416,7 @@ function parseOccultClause(occultRaw) {
   const dotParts = mainClause.split(/[·・•]/).map((p) => p.trim()).filter(Boolean);
   if (dotParts.length >= 2) {
     essenceHead = dotParts[0];
-    aspectKeywords = dotParts
-      .slice(1)
-      .join('与')
-      .split(/[与和、，,\/]+/)
-      .map((k) => k.trim())
-      .filter((k) => k.length > 0 && k.length <= 12);
+    aspectKeywords = splitOccultAspectKeywords(dotParts.slice(1));
   } else if (dotParts.length === 1 && dotParts[0].length <= 12) {
     essenceHead = dotParts[0];
   }
@@ -721,17 +750,22 @@ const QUALITY_NAMES_LIST = ['神话', '传说', '史诗', '稀有', '优良', '�
 const DISQUALIFIED_TYPE_KEYWORDS = [
   '武器', '兵器', '长剑', '短剑', '法杖', '弓箭', '防具', '护甲', '头盔', '靴子', '盾牌',
   '装备', '饰品', '戒指', '项链', '货币', '金币', '银币', '铜币', '钱币', '金钱',
-  '钥匙', '信物', '任务物品', '任务道具', '证件', '许可', '图纸', '配方书', '卷轴成品',
-  '药水', '药剂成品', '料理成品', '餐食成品', '时装', '消耗品成品',
+  '钥匙', '信物', '任务物品', '任务道具', '证件', '许可', '图纸', '配方', '配方书', '图谱', '设计图', '卷轴成品',
+  '药水', '药剂成品', '料理成品', '餐食成品', '时装', '消耗品成品', '消耗品',
   '地图', '书信', '信件', '日记', '笔记', '书籍', '古籍', '杂物', '垃圾', '损坏', '腐烂', '发霉'
 ];
 
 const DISQUALIFIED_NAME_SUFFIXES = [
   '铁剑', '长剑', '短剑', '长弓', '战斧', '匕首', '法杖', '盾牌', '胸甲', '头盔', '战靴',
   '金币', '银币', '铜币', '通行证', '许可证', '介绍信', '门钥匙', '密室钥匙', '药水', '汤药',
+  '图纸', '配方', '配方书', '设计图', '图谱', '卷轴',
   '地图', '海图', '信件', '手札', '日记', '账本', '徽章', '勋章', '戒指', '项链', '耳环', '手镯',
   '法袍', '长袍', '斗篷', '披风', '皮靴', '布鞋', '护手', '面包'
 ];
+
+const BLUEPRINT_TAG_RE = /图纸|配方|图谱|设计图|制法|仪轨卷/;
+const BLUEPRINT_NAME_SUFFIX_RE = /(?:图纸|配方书|配方|设计图|图谱|秘方卷轴)$/;
+const DISQUALIFIED_TAG_RE = /^(?:武器|兵器|防具|护甲|装备|成品装备|饰品|货币|任务道具|钥匙|杂物)$/;
 
 const DISQUALIFIED_NAME_PREFIXES_RE = /^(?:发霉的?|腐烂的?|破损的?|废弃的?|残破的?)/;
 
@@ -812,6 +846,37 @@ function isDisqualifiedByType(typeText) {
   }
   for (let i = 0; i < DISQUALIFIED_TYPE_KEYWORDS.length; i++) {
     if (text.indexOf(DISQUALIFIED_TYPE_KEYWORDS[i]) >= 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isBlueprintRawItem(rawItem, cleanedBaseName) {
+  if (!rawItem) return false;
+  const tags = Array.isArray(rawItem.tags) ? rawItem.tags : [];
+  for (let i = 0; i < tags.length; i++) {
+    if (BLUEPRINT_TAG_RE.test(String(tags[i] || ''))) {
+      return true;
+    }
+  }
+  const typeText = String(rawItem.type || rawItem.category || '').trim();
+  if (typeText && BLUEPRINT_TAG_RE.test(typeText)) {
+    return true;
+  }
+  const base = cleanedBaseName != null ? String(cleanedBaseName).trim() : cleanItemName(rawItem.rawName || '').baseName;
+  if (base && BLUEPRINT_NAME_SUFFIX_RE.test(base)) {
+    return true;
+  }
+  return false;
+}
+
+function isDisqualifiedByTags(tags) {
+  if (!Array.isArray(tags) || tags.length === 0) return false;
+  for (let i = 0; i < tags.length; i++) {
+    const t = String(tags[i] || '').trim();
+    if (!t) continue;
+    if (BLUEPRINT_TAG_RE.test(t) || DISQUALIFIED_TAG_RE.test(t)) {
       return true;
     }
   }
@@ -1074,7 +1139,10 @@ function matchInventoryItem(rawItem, matcherIndex, options) {
   const cleaned = cleanItemName(rawItem.rawName);
   if (!cleaned.baseName) return null;
 
-  // Hard filter explicitly disqualified types (weapons/armor/currency/keys)
+  // Hard filter blueprints & explicitly disqualified tags/types before any catalog/wild parsing
+  if (isBlueprintRawItem(rawItem, cleaned.baseName) || isDisqualifiedByTags(rawItem.tags)) {
+    return null;
+  }
   if (isDisqualifiedByType(rawItem.type || rawItem.category)) {
     return null;
   }
@@ -2182,6 +2250,77 @@ const LUMINARY_COLOR_PALETTE = {
   saturn: { name: '寒铅幽紫', hex: '#7a6c8e' }
 };
 
+const LUMINARY_SENSORY_CUE = {
+  sun: ['灼目金芒与焦糖般炙烤气息', '日光折尘般的明亮棱光', '沉稳炽热的耀金余温'],
+  mars: ['砖红火星与辛烈硫磺焦香', '暗红熔脉的骤热鼓动', '铁锈与炭火交织的爆裂燥意'],
+  venus: ['微润花露与晨曦薄雾的清甜', '琥珀色柔光与温润草木回香', '似霞光垂落叶脉的柔韧脂韵'],
+  moon: ['清寒银雾与潮湿夜露的微光', '水面浮银般的静谧冷辉', '似月影轻颤的幽凉澄澈'],
+  mercury: ['澄青水纹与钟摆般细密的节律滴答', '流银折射的清冽泉气', '无声流动的明镜涟漪'],
+  jupiter: ['苍翠林息与生机舒展的深沉草香', '润泽青辉与木质暖意', '若古树抽芽般的厚重律动'],
+  saturn: ['细霜封冻的冷蓝寒气与寂静', '铅灰冰棱般的沉凝质地', '如高寒夜雪落定般的凛冽收敛']
+};
+
+const DISCIPLINE_OPUS_CONFIG = {
+  alchemy: {
+    artisan: '炼金师',
+    scriptHint: '古典希伯来文或古希腊《翠玉录》风格',
+    phases: '黑化剥离 → 白化澄洗 → 黄化启明 → 红化凝成',
+    plainPhases: '净材初析 → 温火溶合 → 静滤澄液 → 封瓶收成',
+    vesselNoun: '坩埚玻壁与药液',
+    actionMedium: '控火手法、液态色泽与气泡递变、嗅觉与器壁声响'
+  },
+  forging: {
+    artisan: '铁匠',
+    scriptHint: '古老卢恩符文风格',
+    phases: '炽熔破杂 → 叠锻塑骨 → 媒淬定魂 → 锋成鸣啸',
+    plainPhases: '烧红脱渣 → 叠打塑形 → 浸水淬火 → 磨砺收锋',
+    vesselNoun: '炉火与铁砧胚体',
+    actionMedium: '风箱火候、重锤节律、火星飞溅与淬火白雾声响'
+  },
+  cooking: {
+    artisan: '厨师',
+    scriptHint: '古天城文秘仪祝词风格',
+    phases: '净材醒味 → 猛火催香 → 文汤融韵 → 收汁封味',
+    plainPhases: '刀工备料 → 旺火起香 → 文火炖融 → 收汁装盘',
+    vesselNoun: '铜锅汤面与氤氲热雾',
+    actionMedium: '刀工火候、油花汤色、香气层次与器皿余温'
+  },
+  tailoring: {
+    artisan: '裁缝',
+    scriptHint: '古老突厥星纹铭刻风格',
+    phases: '理丝定经 → 引梭交纬 → 浸媒固色 → 收针敛芒',
+    plainPhases: '量裁理线 → 穿针走纬 → 熨烫定型 → 收边锁线',
+    vesselNoun: '织绷丝缕与流光暗纹',
+    actionMedium: '理丝张力、梭影针脚、织面光折与垂坠触感'
+  }
+};
+
+function aocHashString(str) {
+  const s = String(str || '');
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function computeRecipeSeed(reaction) {
+  if (!reaction) return 0;
+  const discId = reaction.discipline ? reaction.discipline.id : 'alchemy';
+  const entrySig = (reaction.entries || [])
+    .map((e) => (e.slotKey || '') + ':' + (e.item.profile ? e.item.profile.id : e.item.displayName) + ':' + (e.item.quality || ''))
+    .join('|');
+  const flagSig = reaction.flags ? Object.keys(reaction.flags).filter((k) => reaction.flags[k]).sort().join(',') : '';
+  return aocHashString(discId + '#' + entrySig + '#' + String(reaction.checkBonus || 0) + '#' + flagSig);
+}
+
+function pickVariant(pool, seed, salt) {
+  if (!Array.isArray(pool) || pool.length === 0) return '';
+  const idx = aocHashString(String(seed) + ':' + String(salt || 0)) % pool.length;
+  return pool[idx];
+}
+
 function sanitizeNoStatNumbers(text) {
   // Hard guardrail: strip any accidental numeric game stat expressions like +15%, +20点, 1d20, 攻击力+5
   return String(text || '')
@@ -2195,7 +2334,7 @@ function invertKeyword(word) {
   const w = String(word || '').trim();
   if (!w) return '暗面回响';
   if (INVERSION_PHRASE_MAP[w]) return INVERSION_PHRASE_MAP[w];
-  return '逆转「' + w + '」之影';
+  return '逆转' + w + '之影';
 }
 
 function collectAspectThemes(reaction) {
@@ -2203,7 +2342,7 @@ function collectAspectThemes(reaction) {
   const entries = reaction.entries || [];
   for (let i = 0; i < entries.length; i++) {
     const p = entries[i].item.profile;
-    if (!p) continue;
+    if (!p || p.domain === 'plain') continue;
     if (Array.isArray(p.aspectKeywords)) {
       for (let j = 0; j < p.aspectKeywords.length; j++) {
         if (p.aspectKeywords[j] && rawWords.indexOf(p.aspectKeywords[j]) < 0) {
@@ -2217,7 +2356,7 @@ function collectAspectThemes(reaction) {
   }
 
   if (rawWords.length === 0) {
-    return ['秘性沉凝', '器韵初成'];
+    return ['器韵初成', '质朴沉凝'];
   }
 
   if (reaction.flags && reaction.flags.isInverted) {
@@ -2226,84 +2365,242 @@ function collectAspectThemes(reaction) {
   return rawWords.slice(0, 4);
 }
 
-function describeVesselVisual(reaction) {
+function describeVesselVisual(reaction, seed, allPlain) {
   const discId = reaction.discipline ? reaction.discipline.id : 'alchemy';
   const flags = reaction.flags || {};
   const heat = reaction.polarity ? reaction.polarity.avgHeat : 0;
 
-  if (flags.isCookingTaboo) {
-    return '锅中汤汁泛起诡异的墨紫冷泡，蒸气带着刺鼻苦涩与寒意，宛如禁忌阴影在汤面翻卷';
+  if (allPlain) {
+    const plainPools = {
+      forging: [
+        '炭炉火色匀净，铁胚在敲打间褪去浮渣，逐渐显出紧实致密的锻纹',
+        '砧上火花脆落，锤息稳健沉实，金属肌理一寸寸收束成形'
+      ],
+      cooking: [
+        '锅中热气匀缓升腾，食材本味随火候渐次释出，香气清正扎实',
+        '汤面细泡翻滚有序，原料在文火中彼此渗透，色泽温润诱人'
+      ],
+      tailoring: [
+        '绷面上经纬张力均匀，梭影往来利落，织物纹理贴合顺滑',
+        '针脚沿着布纹细密前行，材质在手底展露素净稳重的垂坠质感'
+      ],
+      alchemy: [
+        '器皿中原料受热均匀化开，汤色由浊转清，未见异象波动，全凭火候收束',
+        '釜内液面缓缓旋流，草木与矿粉依序溶解澄明，静待匠艺定型'
+      ]
+    };
+    return pickVariant(plainPools[discId] || plainPools.alchemy, seed, 11);
   }
+
+  if (flags.isCookingTaboo) {
+    return pickVariant([
+      '锅中汤汁翻起诡异的墨紫冷泡，刺鼻苦雾贴着锅沿倒卷，仿佛暗处有忌讳之影潜浮',
+      '晦暗汤面骤然凝起一层油亮寒膜，辛苦异香令周遭烛火微微发青'
+    ], seed, 12);
+  }
+
   const vesselPlace = discId === 'forging'
-    ? '砧火中'
-    : (discId === 'cooking' ? '锅中' : (discId === 'tailoring' ? '绷面上' : '釜中'));
+    ? '砧火之间'
+    : (discId === 'cooking' ? '锅釜之内' : (discId === 'tailoring' ? '织绷之上' : '釜壁深处'));
+
   if (flags.isThermalClash) {
-    return vesselPlace + '冷焰与霜雾剧烈冲撞，壁面发出细密的脆响与爆裂火星，气机躁烈难驯';
+    return pickVariant([
+      vesselPlace + '冷焰与霜雾猛烈相撞，细碎爆响夹着火星乱窜，气机桀骜难驯',
+      vesselPlace + '骤热与极寒彼此排斥撕扯，器身隐隐震颤，随时有失控掀翻之险'
+    ], seed, 13);
   }
   if (flags.isThermalSublimated) {
-    return '柔润灵媒化作桥梁托住冰火两极，' + vesselPlace + '浮起半澄半炽的双色光环，静极而生威';
+    return pickVariant([
+      vesselPlace + '冰火两极被柔汞丝缕凌空牵住，澄冷与炽辉交错旋绕，静极而蕴烈势',
+      '原本相冲的冷热气脉在温和媒质中化险为夷，' + vesselPlace + '渐生双相交融的澄明流晕',
+      '灵媒如细桥悬托寒暑两端，' + vesselPlace + '浮现明暗交替的螺旋辉纹，威势内敛'
+    ], seed, 14);
   }
   if (flags.hasOverload) {
-    return '过载的同源星力在器皿深处呼啸堆叠，炉壁嗡鸣震颤，光晕刺目欲溢';
+    return pickVariant([
+      '同源星力在器皿深处层层堆叠呼啸，炉壁嗡鸣发烫，刺目光晕几欲破壁溢出',
+      '过量星辉彼此挤压激荡，器内气机紧绷如满弓，溢散的余芒灼人眼目'
+    ], seed, 15);
   }
   if (flags.isInverted) {
-    return vesselPlace + '浮起一层暗银镜膜，原本升腾的光色悄然倒卷沉入器底，映出与常理相反的幽微倒影';
+    return pickVariant([
+      vesselPlace + '缓缓覆上一层暗银镜膜，升腾的光色悄然倒卷沉底，映出悖反常理的幽影',
+      '一股冷冽镜辉掠过' + vesselPlace + '，原本外放的性味骤然内折，转作深邃暗涌'
+    ], seed, 16);
   }
   if (flags.isDryStagnant) {
-    return '器底干涩焦鸣，结晶与灰屑彼此排斥凝滞，似缺一缕灵液牵引成流';
+    return pickVariant([
+      '器底干涩焦鸣，燥粒与寒盐彼此抵触板结，似缺一缕灵液引渡成流',
+      '燥烈与僵凝在器内各踞一隅，火花与碎屑干磨作响，迟迟难以合流'
+    ], seed, 17);
   }
 
   if (discId === 'forging') {
-    if (heat >= 1.5) return '炉火吐出致密的金赤长舌，金属胚体泛起匀称的熔纹，敲击间回声清越沉厚';
-    if (heat <= -1.0) return '寒淬水雾在胚体表面凝出细密霜纹，冷光内敛，刃脊似有月色流走';
-    return '砧台火色温润沉稳，铁髓与星辉在锤息间缓慢咬合，渐渐现出凝练纹理';
+    if (heat >= 1.5) return pickVariant(['炉火吐出致密金赤长舌，胚体浮起匀称熔纹，铁锤落下回声清越', '烈焰舔舐矿髓，火星沿刃脊齐齐溅散，金铁气韵节节拔高'], seed, 21);
+    if (heat <= -1.0) return pickVariant(['寒淬白雾在胚体凝出细密霜纹，冷光内敛，刃脊似有月色流走', '冷淬水声骤息，金属表面泛起清冽幽蓝光泽，锐意深藏不露'], seed, 22);
+    return pickVariant(['砧台火色温润沉稳，铁髓与星辉在锤息间缓慢咬合，纹理渐显', '锤影起落有序，金铁与秘性在余温中渐渐融为一体'], seed, 23);
   }
   if (discId === 'cooking') {
-    if (heat >= 1.2) return '汤锅滚起细密金泡，焦香与草木辛韵随热气扶摇直上，令周遭空气微醺暖融';
-    if (heat <= -0.8) return '清汤表面浮着一层薄如晨露的冷香雾气，色泽澄明剔透，令人心神一静';
-    return '锅中沸腾匀称柔和，草木与果蜜的余香交织回环，化作温润不散的氤氲气雾';
+    if (heat >= 1.2) return pickVariant(['汤锅滚起细密金泡，焦香与辛韵随热雾直冲梁间，令人微醺暖融', '猛火催开脂香与草木辛气，锅中红亮汤色跃动生辉'], seed, 24);
+    if (heat <= -0.8) return pickVariant(['清汤浮着薄如晨露的冷香雾气，色泽澄明剔透，令人神思骤清', '凉润气雾自锅沿缓缓漫开，清冽余香悄然抚平燥意'], seed, 25);
+    return pickVariant(['锅中沸腾匀称柔和，草木与果蜜余香回环交织，氤氲不散', '文火慢煨间诸味渐渐合拍，汤面泛起柔和温润的琉璃光泽'], seed, 26);
   }
   if (discId === 'tailoring') {
-    if (heat >= 1.2) return '织梭穿梭间丝缕泛起微暖辉泽，针脚密实而暗藏锋芒，布面似有流火轻拂';
-    if (heat <= -0.8) return '丝线在冷光下显出银霜般柔滑的垂坠感，经纬交错处几乎吸尽周遭杂音';
-    return '经纬线在梭影中轻柔贴合，料面流转着内敛而匀称的微光，触感温顺服帖';
+    if (heat >= 1.2) return pickVariant(['织梭疾走间丝缕泛起微暖辉泽，针脚密实而暗藏锋芒', '经纬在暖芒中紧密咬合，布面似有流火暗纹悄然游动'], seed, 27);
+    if (heat <= -0.8) return pickVariant(['丝线在冷光下显出银霜般垂坠感，经纬交错处似能吸尽杂音', '寒辉顺着细密针路潜入织面，料身柔滑清冷如夜雾拂过'], seed, 28);
+    return pickVariant(['经纬线在梭影中轻柔贴合，料面流转内敛微光，触感温顺服帖', '丝缕交织均匀有序，星辉随收针缓缓潜藏进布料肌理'], seed, 29);
   }
 
-  // Default: alchemy
-  if (heat >= 1.5) return '釜中溶液翻涌着细密炽泡，金红微芒沿着玻壁螺旋攀升，散出干烈而锐利的气息';
-  if (heat <= -1.0) return '釜中清液凝出薄如蝉翼的镜面霜纹，寒雾贴着釜沿缓缓垂落，静谧无声';
-  return '釜内液面旋涡匀称，澄澈流光在硫汞盐的交汇处缓缓舒展，气机浑圆顺服';
+  if (heat >= 1.5) return pickVariant(['釜中溶液翻涌细密炽泡，金红微芒沿玻壁螺旋攀升，气息干烈锐利', '灼热气泡在清液底层次第炸开，赤金涟漪透出锋锐跃动之势'], seed, 31);
+  if (heat <= -1.0) return pickVariant(['釜中清液凝出薄如蝉翼的镜面霜纹，寒雾贴壁垂落，静谧无声', '幽蓝冷液在器底缓缓回旋，霜晶微芒沿着玻壁静静舒展'], seed, 32);
+  return pickVariant(['釜内液面旋涡匀称，澄澈流光在三原素交汇处缓缓舒展，气机顺服', '玻壁内色泽由晦转明，柔润液流带着细微清响缓慢归元'], seed, 33);
 }
 
-function describeMetaphorTail(reaction, themes) {
+function describeSensoryVector(reaction, themes, seed, allPlain) {
+  if (allPlain) {
+    return '质地与火候循序归稳，毫无虚浮异芒';
+  }
+  const flags = reaction.flags || {};
+  if (flags.isInverted) {
+    const invWord = themes[0] || '暗面逆转';
+    return pickVariant([
+      '原本外显的星性尽数向暗面折返，隐隐透出' + invWord + '的悖反余象',
+      '气机在镜膜后悄然反转，表象褪去而显露' + invWord + '的幽微底色'
+    ], seed, 41);
+  }
+  const domLum = (reaction.dominantLuminaries && reaction.dominantLuminaries[0])
+    ? reaction.dominantLuminaries[0].id
+    : 'mercury';
+  const cuePool = LUMINARY_SENSORY_CUE[domLum] || LUMINARY_SENSORY_CUE.mercury;
+  const cue = pickVariant(cuePool, seed, 42);
+  return pickVariant([
+    '器内光影与气息渐渐拢作' + cue,
+    '诸材星性经调停收束，在器壁间化作' + cue
+  ], seed, 43);
+}
+
+function describeMetaphorTail(reaction, themes, seed, allPlain) {
   const flags = reaction.flags || {};
   const discId = reaction.discipline ? reaction.discipline.id : 'alchemy';
-  const mainTheme = themes[0] || '星辉余韵';
-  const secondTheme = themes[1] || '微妙气机';
+
+  if (allPlain) {
+    const plainTail = {
+      forging: '成器分量称手、刃脊厚实耐造，尽显纯熟打铁本功。',
+      cooking: '入口本味醇正踏实，火候恰到好处，余香贴近日常烟火。',
+      tailoring: '成衣剪裁利落贴身，针脚牢固耐用，触感素净舒适。',
+      alchemy: '成品性状稳定澄净，药效全依原料本性与配比按部就班显露。'
+    };
+    return plainTail[discId] || plainTail.alchemy;
+  }
 
   if (flags.isCookingTaboo) {
-    return '尝之者恐觉唇齿发寒、神思恍惚，仿佛在误触禁忌边缘时被某种不可言说的阴影短暂注视。';
+    return '入口恐觉唇齿发寒、神思恍惚，仿佛在误触忌讳边缘被不可言说的阴影掠过。';
   }
   if (flags.isInverted) {
-    return '携于身侧或启封之际，原本张扬的征兆悉数向内敛去，仿佛连周遭投落的光影与气息都会在「' + mainTheme + '」中慢上半拍。';
+    const invTheme = themes[0] || '逆转暗影';
+    return '携于身侧或启封之际，张扬征兆悉数向内隐匿，连周遭光影与气息都似在' + invTheme + '的余韵中慢上半拍。';
   }
   if (flags.isThermalSublimated) {
-    return '成品仿佛同时封入了极炽与极寒的呼吸，在触动「' + mainTheme + '」的刹那，能于静默与爆发之间自如折转。';
+    return pickVariant([
+      '成器仿佛同时封存了凛冬静默与炽炉迸发的呼吸，动静之间暗藏张弛折转的余韵。',
+      '冷冽镇定与灼热爆发并存于器物肌理之中，启封瞬间似能听见冰火合鸣的轻响。'
+    ], seed, 51);
   }
   if (flags.isThermalClash) {
-    return '器物内里暗藏一触即发的刚烈张力，若能驯服这股躁气，或许会在紧要关头绽出出人意料的烈性余波。';
+    return '器物深处潜伏着一触即发的刚烈张力，若能驯服这股躁气，紧要关头或会绽出惊人余波。';
   }
 
   if (discId === 'forging') {
-    return '挥持或披挂之时，器身似与「' + mainTheme + '」暗暗呼应，在锋芒与厚重之间透出难以言喻的器魂韵味。';
+    return pickVariant([
+      '挥持或披挂之间，器身隐隐透出锋芒与厚重交织的沉凝器魂。',
+      '寒铁余温未散，刃面流转的微芒似在静待主人第一次拔刃共鸣。'
+    ], seed, 52);
   }
   if (discId === 'cooking') {
-    return '入口之后余韵悠长，暖意或清凉沿着肺腑缓缓散开，隐约令人想起「' + mainTheme + '」与「' + secondTheme + '」交织的片刻安宁。';
+    return pickVariant([
+      '入口之后温凉层次顺着肺腑次第舒展，令人在余香中寻得片刻清明安宁。',
+      '热气散尽仍有清润回甘留于唇齿，仿佛把当夜星光与草木气息一并收进了碗中。'
+    ], seed, 53);
   }
   if (discId === 'tailoring') {
-    return '着身或佩带之间几乎忘却重量，衣袂与纹路仿佛替人承接了「' + mainTheme + '」的庇护与微光。';
+    return pickVariant([
+      '着身之间几乎忘却重量，衣袂暗纹似在无声替穿戴者承接星辉庇护。',
+      '微光随步履在织面轻折，柔韧丝缕间藏着不动声色的守御气韵。'
+    ], seed, 54);
   }
-  return '饮下、涂抹或启封于身侧之人，似乎能在呼吸之间隐约触及「' + mainTheme + '」与「' + secondTheme + '」交汇的余韵。';
+  return pickVariant([
+    '启封或饮下之际，呼吸间似有星辉与草木气韵交汇舒展，留白余韵绵长不绝。',
+    '液面微光随指尖轻晃而敛入深处，既显沉静克制，又暗蓄随时苏醒的灵性。'
+  ], seed, 55);
+}
+
+function buildOpusDirective(reaction, seed, allPlain) {
+  const discId = reaction.discipline ? reaction.discipline.id : 'alchemy';
+  const cfg = DISCIPLINE_OPUS_CONFIG[discId] || DISCIPLINE_OPUS_CONFIG.alchemy;
+  const flags = reaction.flags || {};
+
+  if (allPlain) {
+    return {
+      isAllPlain: true,
+      opusArcText: '按「' + cfg.plainPhases + '」四步工序扎实推进，重点呈现' + cfg.artisan + '的熟练手感与火候把控。',
+      sensorySeedsText: cfg.vesselNoun + '的本色质地变化 / 材质受热或受力时的真实声响气味 / 器物成形后的实用手感与工艺细节（注：若检定失败或大失败，则转为火候失准或原料损毁之象）。',
+      antiParrotRuleText: '严禁在正文或物品描述中照抄提示原词；请以平实精湛的匠艺细节呈现制作过程，不强行添加神秘学异象或古文字铭文，严禁越权自行设定规则外数值。'
+    };
+  }
+
+  // Build dynamic turning point based on triggered reaction flags
+  let turningFocus = '重点刻画主副星曜在后半程咬合共鸣、异象由散转聚的渐进张力。';
+  if (flags.isCookingTaboo) {
+    turningFocus = '重点刻画禁忌秽暗素材入锅后汤气骤寒发苦、炉灶异响频生的诡谲险象。';
+  } else if (flags.isThermalClash) {
+    turningFocus = '重点刻画极热与极寒正面冲撞、器壁爆响震颤且几近炸炉失控的危急压制。';
+  } else if (flags.isThermalSublimated) {
+    turningFocus = '重点刻画至热硫火与极寒凝盐在第二、三阶交界险些失控，又被温和灵媒居中牵引化克为生的惊险转折。';
+  } else if (flags.hasOverload) {
+    turningFocus = '重点刻画同源星力堆叠过载、器壁嗡鸣欲裂、' + cfg.artisan + '竭力泄压稳炉的紧绷时刻。';
+  } else if (flags.isInverted) {
+    turningFocus = '重点刻画催化剂投入后器内突生暗银镜膜、原本正向气机骤然倒卷向暗面折返的异变瞬间。';
+  } else if (flags.isDryStagnant) {
+    turningFocus = '重点刻画缺乏柔润灵媒引渡导致器底干涩焦鸣、材料顽抗凝滞的吃力调和。';
+  } else if (reaction.triPrima && reaction.triPrima.inGoldenMercuryBand) {
+    turningFocus = '重点刻画硫汞盐三原素借柔汞搭桥、由晦暗杂乱步步澄明圆满的流畅韵律。';
+  }
+
+  const domLums = Array.isArray(reaction.dominantLuminaries) ? reaction.dominantLuminaries : [];
+  const lum1 = domLums[0] ? domLums[0].id : 'mercury';
+  const lum2 = domLums[1] ? domLums[1].id : (lum1 === 'mars' ? 'saturn' : 'venus');
+  const cue1 = pickVariant(LUMINARY_SENSORY_CUE[lum1] || LUMINARY_SENSORY_CUE.mercury, seed, 61);
+  const cue2 = pickVariant(LUMINARY_SENSORY_CUE[lum2] || LUMINARY_SENSORY_CUE.venus, seed, 62);
+
+  let finishFlavor = '成器瞬间异象敛入器身、余温与微光令周遭环境产生细微共鸣';
+  if (flags.isThermalSublimated) {
+    finishFlavor = '启封或出炉时在凛冽镇定与炽烈迸发之间自如折转的双相器韵';
+  } else if (flags.isInverted) {
+    finishFlavor = '成器后表象内敛无声、反令周遭光影与感知出现微妙暗面错位';
+  } else if (flags.isThermalClash || flags.hasOverload) {
+    finishFlavor = '成器表面潜伏克制不住的微颤余威，成败一线牵动器物稳定性';
+  }
+
+  const skyMods = reaction.skyModifiers || [];
+  let skySeed = '';
+  if (skyMods.length > 0) {
+    skySeed = skyMods[0].delta > 0
+      ? ' / 窗外天时星辉垂照助势的微妙呼应'
+      : ' / 外界逆潮天象隐隐扯动炉火的额外阻力';
+  }
+
+  return {
+    isAllPlain: false,
+    opusArcText: sanitizeNoStatNumbers(
+      '按「' + cfg.phases + '」四阶铺陈全过程；' + turningFocus
+    ),
+    sensorySeedsText: sanitizeNoStatNumbers(
+      cue1 + '与' + cue2 + '的感官反差 / ' + cfg.vesselNoun + '随阶段递变的呼吸律动 / ' + finishFlavor + skySeed + '（注：若检定失败或大失败，则转为气机失衡反噬之象）。'
+    ),
+    antiParrotRuleText: sanitizeNoStatNumbers(
+      '严禁在正文或物品描述中直接照抄上述意象原词、材料定性括号原句或配伍术语；请将其完全转译为' + cfg.artisan + '的' + cfg.actionMedium + '与旁观者反应。可在合炼高潮或成器凝华瞬间，于正文叙事独立成行穿插一句角色控炉秘仪低语或' + cfg.scriptHint + '的异域秘仪真言/器物铭文展现（严禁置入结算信息面板，严禁越权自行设定规则外数值）。'
+    )
+  };
 }
 
 function composeBlackboxAndRiddle(reaction) {
@@ -2329,10 +2626,17 @@ function composeBlackboxAndRiddle(reaction) {
         phase2Vector: '',
         phase3Metaphor: '',
         fullText: ''
+      },
+      directive: {
+        isAllPlain: false,
+        opusArcText: '',
+        sensorySeedsText: '',
+        antiParrotRuleText: ''
       }
     };
   }
 
+  const seed = computeRecipeSeed(reaction);
   const domLum = (reaction.dominantLuminaries && reaction.dominantLuminaries[0])
     ? reaction.dominantLuminaries[0].id
     : 'mercury';
@@ -2360,18 +2664,20 @@ function composeBlackboxAndRiddle(reaction) {
   let balanceHint = allPlain
     ? '凡尘胚料质朴稳重，无星曜偏性干涉，全凭匠艺本功成器。'
     : '器中气机平稳流转，静待合炼定型。';
-  if (reaction.triPrima && reaction.triPrima.inGoldenMercuryBand) {
-    balanceHint = '液面旋涡匀称，硫汞盐气机浑圆顺服，毫无滞涩之感。';
-  } else if (flags.isDryStagnant) {
-    balanceHint = '器底干涩焦鸣，烈性与凝滞相抗，似缺灵液牵引。';
-  } else if (flags.isThermalClash) {
-    balanceHint = '两股寒热烈性在暗中剧烈冲撞，亟需温和灵媒居中调停。';
-  } else if (flags.isThermalSublimated) {
-    balanceHint = '原本相克的极性在灵媒牵引下意外相容，气机隐隐拔升。';
-  } else if (flags.hasOverload) {
-    balanceHint = '同源星力堆叠过盛，器壁微微发颤，已有溢满反噬之兆。';
-  } else if (flags.isInverted) {
-    balanceHint = '催化剂激起幽微镜影，釜中原本的性味正悄悄向暗面折返。';
+  if (!allPlain) {
+    if (reaction.triPrima && reaction.triPrima.inGoldenMercuryBand) {
+      balanceHint = '液面旋涡匀称，硫汞盐气机浑圆顺服，毫无滞涩之感。';
+    } else if (flags.isDryStagnant) {
+      balanceHint = '器底干涩焦鸣，烈性与凝滞相抗，似缺灵液牵引。';
+    } else if (flags.isThermalClash) {
+      balanceHint = '两股寒热烈性在暗中剧烈冲撞，亟需温和灵媒居中调停。';
+    } else if (flags.isThermalSublimated) {
+      balanceHint = '原本相克的极性在灵媒牵引下意外相容，气机隐隐拔升。';
+    } else if (flags.hasOverload) {
+      balanceHint = '同源星力堆叠过盛，器壁微微发颤，已有溢满反噬之兆。';
+    } else if (flags.isInverted) {
+      balanceHint = '催化剂激起幽微镜影，釜中原本的性味正悄悄向暗面折返。';
+    }
   }
 
   // Sky whisper (no numbers!)
@@ -2387,19 +2693,18 @@ function composeBlackboxAndRiddle(reaction) {
   }
 
   const themes = collectAspectThemes(reaction);
-  const fragments = themes.slice(0, 3);
+  const fragments = allPlain
+    ? ['素胚', '常火']
+    : themes.slice(0, 3);
   if (fragments.length < 2) {
     fragments.push(flags.isInverted ? '倒影' : '凝韵');
   }
 
-  const phase1Visual = sanitizeNoStatNumbers(describeVesselVisual(reaction));
-  const vectorCore = themes.slice(0, 3).join('、');
-  const phase2Vector = sanitizeNoStatNumbers('气机向【' + vectorCore + '】缓缓收束');
-  const phase3Metaphor = sanitizeNoStatNumbers(describeMetaphorTail(reaction, themes));
-
-  const fullText = sanitizeNoStatNumbers(
-    '「' + phase1Visual + '；' + phase2Vector + '，' + phase3Metaphor + '」'
-  );
+  const phase1Visual = sanitizeNoStatNumbers(describeVesselVisual(reaction, seed, allPlain));
+  const phase2Vector = sanitizeNoStatNumbers(describeSensoryVector(reaction, themes, seed, allPlain));
+  const phase3Metaphor = sanitizeNoStatNumbers(describeMetaphorTail(reaction, themes, seed, allPlain));
+  const fullText = sanitizeNoStatNumbers(phase1Visual + '；' + phase2Vector + '，' + phase3Metaphor);
+  const directive = buildOpusDirective(reaction, seed, allPlain);
 
   return {
     blackbox: {
@@ -2418,7 +2723,8 @@ function composeBlackboxAndRiddle(reaction) {
       phase2Vector,
       phase3Metaphor,
       fullText
-    }
+    },
+    directive
   };
 }
 
@@ -2513,7 +2819,7 @@ function buildReactionActionText(params) {
   lines.push('- 天时与配伍：' + summary);
 
   lines.push(
-    '- 原版基准DC：保持不变（' + reaction.effectiveQuality + '品质基准 DC ' + reaction.baseDc + '）'
+    '- 原版基准DC：保持不变（' + reaction.effectiveQuality + '品质基准 DC ' + reaction.baseDc + '）；各材料/工坊器具/专长自带的原版DC修正按原版协议另计'
   );
   lines.push(
     '- 神秘学调剂检定加值：' + formatCheckBonus(reaction.checkBonus) +
@@ -2527,14 +2833,22 @@ function buildReactionActionText(params) {
     lines.push('- 管制许可提示：' + reaction.controlledLicenseWarning);
   }
 
-  const riddleText = composed && composed.riddle && composed.riddle.fullText
-    ? sanitizeNoStatNumbers(composed.riddle.fullText)
-    : '「器中气机平稳流转，成器之韵静待揭晓。」';
-
   lines.push(
     '- ' + shell.riddleHeading + '（仅作过程异象与检定成功/精益求精时的词条延伸方向，具体成败、损耗与数值区间严格服从d20检定与<品质效果限定规则>）：'
   );
-  lines.push('  ' + riddleText);
+
+  const directive = composed && composed.directive;
+  if (directive && directive.opusArcText) {
+    lines.push('  · 秘仪演进脉络：' + sanitizeNoStatNumbers(directive.opusArcText));
+    lines.push('  · 感官与成器意象种子：' + sanitizeNoStatNumbers(directive.sensorySeedsText));
+    lines.push('  · 叙事表现与禁复读要求：' + sanitizeNoStatNumbers(directive.antiParrotRuleText));
+  } else {
+    const riddleText = composed && composed.riddle && composed.riddle.fullText
+      ? sanitizeNoStatNumbers(composed.riddle.fullText)
+      : '器中气机平稳流转，成器之韵静待揭晓。';
+    lines.push('  · 感官与成器意象种子：' + riddleText);
+    lines.push('  · 叙事表现与禁复读要求：严禁在正文或物品描述中直接照抄提示原词原句；请将其转译为具体的工匠手法与感官细节，严禁越权自行设定规则外数值。');
+  }
 
   return lines.join('\n');
 }
@@ -2838,9 +3152,57 @@ function stringifyReadableValue(val, depth) {
   return '';
 }
 
+function extractMaterialDcTag(text) {
+  if (!text) return null;
+  const m = String(text).match(/材料\s*DC\s*修正\s*([+-]\s*\d+)/i);
+  if (!m) return null;
+  const normalized = m[1].replace(/\s+/g, '');
+  return 'DC' + normalized;
+}
+
+function extractMvuTags(rawTags) {
+  if (rawTags == null || typeof rawTags === 'boolean') return [];
+  let node = rawTags;
+  if (Array.isArray(node) && node.length === 2 && typeof node[1] === 'string' && Array.isArray(node[0])) {
+    node = node[0];
+  } else if (Array.isArray(node) && node.length === 2 && typeof node[1] === 'string' && typeof node[0] === 'string' && /[、，,;；/|]/.test(node[0])) {
+    node = node[0];
+  }
+
+  const out = [];
+  const seen = new Set();
+  const pushTag = (val) => {
+    const s = String(val || '').trim();
+    if (!s || s.length > 24 || isHiddenControlKey(s)) return;
+    if (!seen.has(s) && out.length < 8) {
+      seen.add(s);
+      out.push(s);
+    }
+  };
+
+  if (typeof node === 'string') {
+    const parts = node.split(/[、，,;；/|]+/);
+    for (let i = 0; i < parts.length; i++) {
+      pushTag(parts[i]);
+    }
+    return out;
+  }
+
+  if (Array.isArray(node)) {
+    for (let i = 0; i < node.length; i++) {
+      const leaf = unwrapMvuLeaf(node[i]);
+      if (typeof leaf === 'string' || typeof leaf === 'number') {
+        pushTag(leaf);
+      }
+    }
+  }
+
+  return out;
+}
+
 function flattenEffectField(rawEffect) {
   if (rawEffect == null || typeof rawEffect === 'boolean') {
-    return { occult: '', text: '' };
+    return { occult: '', text: '', entries: [], materialDcNote: null };
   }
 
   // Unwrap top-level MVU tuple [objectValue, fieldDescription]
@@ -2849,17 +3211,33 @@ function flattenEffectField(rawEffect) {
     if (node[0] && typeof node[0] === 'object' && !Array.isArray(node[0])) {
       node = node[0];
     } else if (typeof node[0] === 'string' || typeof node[0] === 'number') {
-      return { occult: '', text: String(node[0]).trim() };
+      const valText = String(node[0]).trim();
+      const dcTag = extractMaterialDcTag(valText);
+      return {
+        occult: '',
+        text: valText,
+        entries: valText ? [{ key: '效果', value: valText, dcModTag: dcTag }] : [],
+        materialDcNote: dcTag
+      };
     }
   }
 
   if (typeof node === 'string' || typeof node === 'number') {
-    return { occult: '', text: String(node).trim() };
+    const valText = String(node).trim();
+    const dcTag = extractMaterialDcTag(valText);
+    return {
+      occult: '',
+      text: valText,
+      entries: valText ? [{ key: '效果', value: valText, dcModTag: dcTag }] : [],
+      materialDcNote: dcTag
+    };
   }
 
   if (Array.isArray(node)) {
     let occult = '';
     const textParts = [];
+    const entries = [];
+    let materialDcNote = null;
     for (let i = 0; i < node.length; i++) {
       const el = node[i];
       if (el == null || typeof el === 'boolean') continue;
@@ -2867,12 +3245,21 @@ function flattenEffectField(rawEffect) {
         const sub = flattenEffectField(el);
         if (!occult && sub.occult) occult = sub.occult;
         if (sub.text) textParts.push(sub.text);
+        if (sub.entries && sub.entries.length > 0) {
+          for (let j = 0; j < sub.entries.length; j++) entries.push(sub.entries[j]);
+        }
+        if (!materialDcNote && sub.materialDcNote) materialDcNote = sub.materialDcNote;
       } else {
         const s = String(el).trim();
-        if (s) textParts.push(s);
+        if (s) {
+          const dcTag = extractMaterialDcTag(s);
+          textParts.push(s);
+          entries.push({ key: '效果', value: s, dcModTag: dcTag });
+          if (!materialDcNote && dcTag) materialDcNote = dcTag;
+        }
       }
     }
-    return { occult, text: textParts.join('；') };
+    return { occult, text: textParts.join('；'), entries, materialDcNote };
   }
 
   if (typeof node === 'object') {
@@ -2891,22 +3278,31 @@ function flattenEffectField(rawEffect) {
 
     const keys = Object.keys(node);
     const textParts = [];
+    const entries = [];
+    let materialDcNote = null;
     for (let i = 0; i < keys.length; i++) {
       const k = keys[i];
       if (isHiddenControlKey(k) || consumedOccultKeys.has(k)) continue;
       const readable = stringifyReadableValue(node[k], 0);
       if (readable) {
+        const dcTag = extractMaterialDcTag(readable);
         textParts.push(k + '：' + readable);
+        entries.push({ key: k, value: readable, dcModTag: dcTag });
+        if (!materialDcNote && dcTag) {
+          materialDcNote = dcTag;
+        }
       }
     }
 
     return {
       occult,
-      text: textParts.join('；')
+      text: textParts.join('；'),
+      entries,
+      materialDcNote
     };
   }
 
-  return { occult: '', text: '' };
+  return { occult: '', text: '', entries: [], materialDcNote: null };
 }
 
 function normalizeObjectInventoryEntry(entry, fallbackName) {
@@ -2934,6 +3330,7 @@ function normalizeObjectInventoryEntry(entry, fallbackName) {
     ? entry.描述
     : (entry.简介 != null ? entry.简介 : (entry.说明 != null ? entry.说明 : entry.description));
   const rawNote = entry.备注 != null ? entry.备注 : entry.note;
+  const rawTags = entry.标签 != null ? entry.标签 : (entry.tags != null ? entry.tags : entry.tag);
 
   return {
     rawName: String(rawName),
@@ -2941,8 +3338,11 @@ function normalizeObjectInventoryEntry(entry, fallbackName) {
     quality: unwrapMvuLeaf(entry.品质 || entry.品阶 || entry.quality || entry.grade) || null,
     type: unwrapMvuLeaf(entry.类型 || entry.type) || null,
     category: unwrapMvuLeaf(entry.分类 || entry.category) || null,
+    tags: extractMvuTags(rawTags),
     description: stringifyReadableValue(rawDesc, 0),
     effect: effectParsed.text,
+    effectEntries: effectParsed.entries,
+    materialDcNote: effectParsed.materialDcNote,
     occult: topOccult || effectParsed.occult,
     note: stringifyReadableValue(rawNote, 0)
   };
@@ -3149,16 +3549,76 @@ function extractActorStats(statData) {
   };
 }
 
+function inferBlueprintDiscipline(raw) {
+  const blob = [
+    raw.rawName || '',
+    (Array.isArray(raw.tags) ? raw.tags.join(' ') : ''),
+    raw.effect || '',
+    raw.description || ''
+  ].join(' ');
+  if (/锻造|锻打|打铁|铁匠|兵刃|铸剑|铸甲/.test(blob)) return 'forging';
+  if (/烹饪|料理|烹调|炖煮|菜谱|食谱|汤肴/.test(blob)) return 'cooking';
+  if (/裁缝|缝纫|织造|纺织|制衣|长袍|斗篷|织机/.test(blob)) return 'tailoring';
+  if (/炼金|药剂|灵药|秘药|调剂|大秘仪|坩埚/.test(blob)) return 'alchemy';
+  return null;
+}
+
+function extractBlueprintSummary(raw, index, candidateMaterialNames) {
+  const cleaned = cleanItemName(raw.rawName);
+  const baseName = cleaned.baseName || String(raw.rawName || '').trim();
+  const targetProductName = baseName
+    .replace(/(?:标准)?(?:图纸|配方书|配方|设计图|图谱|秘方卷轴)$/, '')
+    .trim() || baseName;
+  const summary = raw.effect || raw.description || '';
+  const searchBlob = [summary, raw.description || '', raw.note || ''].join(' ');
+  const mentionedMaterials = [];
+  const seenMat = new Set();
+
+  if (Array.isArray(candidateMaterialNames)) {
+    for (let i = 0; i < candidateMaterialNames.length; i++) {
+      const mName = candidateMaterialNames[i];
+      if (!mName || mName.length < 2 || seenMat.has(mName)) continue;
+      if (searchBlob.indexOf(mName) >= 0) {
+        seenMat.add(mName);
+        mentionedMaterials.push(mName);
+      }
+    }
+  }
+
+  return {
+    id: 'blueprint:' + baseName + '::' + index,
+    rawName: raw.rawName,
+    name: baseName,
+    targetProductName,
+    quality: raw.quality || cleaned.detectedQuality || '优良',
+    quantity: raw.quantity || 1,
+    disciplineHint: inferBlueprintDiscipline(raw),
+    tags: Array.isArray(raw.tags) ? raw.tags.slice() : [],
+    summary,
+    description: raw.description || '',
+    effectEntries: Array.isArray(raw.effectEntries) ? raw.effectEntries.slice() : [],
+    mentionedMaterials
+  };
+}
+
 function scanInventoryForCrafting(statData, catalog, options) {
   const rawInv = locateInventorySource(statData);
   const extracted = extractRawInventoryItems(rawInv);
   const index = buildMatcherIndex(catalog || BUILTIN_OCCULT_CATALOG);
   const matched = [];
+  const rawBlueprints = [];
   let filteredCount = 0;
   let plainCount = 0;
 
   for (let i = 0; i < extracted.items.length; i++) {
     const raw = extracted.items[i];
+    const cleaned = cleanItemName(raw.rawName);
+    if (isBlueprintRawItem(raw, cleaned.baseName)) {
+      rawBlueprints.push({ raw, index: i });
+      filteredCount++;
+      continue;
+    }
+
     const hit = matchInventoryItem(raw, index, options);
     if (!hit) {
       filteredCount++;
@@ -3177,13 +3637,39 @@ function scanInventoryForCrafting(statData, catalog, options) {
       matchSource: hit.matchSource,
       matchKind: hit.matchKind,
       alreadyPreprocessed: hit.alreadyPreprocessed,
+      tags: Array.isArray(raw.tags) ? raw.tags.slice() : [],
+      rawDescription: raw.description || '',
+      effectText: raw.effect || '',
+      effectEntries: Array.isArray(raw.effectEntries) ? raw.effectEntries.slice() : [],
+      materialDcNote: raw.materialDcNote || null,
+      relatedBlueprints: [],
       description: raw.description || raw.effect || raw.occult || '',
       profile: hit.profile
     });
   }
 
+  // Extract blueprints and cross-link mentioned materials back onto matched stacks
+  const candidateNames = matched.map((m) => m.displayName);
+  const blueprints = rawBlueprints.map((entry) =>
+    extractBlueprintSummary(entry.raw, entry.index, candidateNames)
+  );
+
+  for (let i = 0; i < blueprints.length; i++) {
+    const bp = blueprints[i];
+    for (let j = 0; j < matched.length; j++) {
+      const stack = matched[j];
+      if (
+        bp.mentionedMaterials.indexOf(stack.displayName) >= 0 &&
+        stack.relatedBlueprints.indexOf(bp.name) < 0
+      ) {
+        stack.relatedBlueprints.push(bp.name);
+      }
+    }
+  }
+
   return {
     items: matched,
+    blueprints,
     filteredCount,
     plainCount,
     totalRawCount: extracted.items.length,
@@ -4063,6 +4549,9 @@ const AOC_SVG_PATHS = Object.freeze({
   expandRight: '<path d="M9 6l6 6-6 6"/><path d="M19 5v14" opacity=".6"/>',
   sliders: '<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2" fill="currentColor"/><circle cx="15" cy="12" r="2" fill="currentColor"/><circle cx="11" cy="17" r="2" fill="currentColor"/>',
   info: '<circle cx="12" cy="12" r="8"/><path d="M12 11v5"/><circle cx="12" cy="8" r=".8" fill="currentColor" stroke="none"/>',
+  loupe: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="M14.8 14.8L19.5 19.5"/><path d="M10.5 8.2v4.6M8.2 10.5h4.6" opacity=".78"/>',
+  scroll: '<path d="M7 4.5h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2v-1h10.5"/><path d="M7 4.5a2 2 0 0 0-2 2v9h10"/><path d="M8.5 8.5h6M8.5 11.5h4.5" opacity=".75"/>',
+  tag: '<path d="M3.8 12.2V5.8a2 2 0 0 1 2-2h6.4l8 8-6.4 6.4-8-8Z"/><circle cx="7.8" cy="7.8" r="1.1" fill="currentColor" stroke="none"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   launcher: '<path d="M12 3L19.5 7.5v9L12 21l-7.5-4.5v-9L12 3Z"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6"/>'
 });
@@ -4296,10 +4785,10 @@ function renderDisciplineStageSvg(disciplineId, stageState, slots) {
   // Four subtle energy conduits radiating from center stage toward surrounding crystal slots
   const tethers =
     '<g class="aoc-svg-tethers">' +
-      '<line class="aoc-tether' + (hasP ? ' aoc-tether-active' : '') + '" x1="56" y1="56" x2="12" y2="12"/>' +
-      '<line class="aoc-tether' + (hasS ? ' aoc-tether-active' : '') + '" x1="184" y1="56" x2="228" y2="12"/>' +
-      '<line class="aoc-tether' + (hasM ? ' aoc-tether-active' : '') + '" x1="56" y1="184" x2="12" y2="228"/>' +
-      '<line class="aoc-tether' + (hasC ? ' aoc-tether-active' : '') + '" x1="184" y1="184" x2="228" y2="228"/>' +
+      '<line class="aoc-tether' + (hasP ? ' aoc-tether-active' : '') + '" data-aoc-tether="primary" x1="56" y1="56" x2="12" y2="12"/>' +
+      '<line class="aoc-tether' + (hasS ? ' aoc-tether-active' : '') + '" data-aoc-tether="secondary" x1="184" y1="56" x2="228" y2="12"/>' +
+      '<line class="aoc-tether' + (hasM ? ' aoc-tether-active' : '') + '" data-aoc-tether="medium" x1="56" y1="184" x2="12" y2="228"/>' +
+      '<line class="aoc-tether' + (hasC ? ' aoc-tether-active' : '') + '" data-aoc-tether="catalyst" x1="184" y1="184" x2="228" y2="228"/>' +
     '</g>';
 
   return '<svg class="aoc-stage-svg" data-aoc-stage-discipline="' + disciplineId + '" data-aoc-stage-state="' + stageState + '" viewBox="0 0 240 240" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
@@ -5186,6 +5675,84 @@ const AOC_WORKBENCH_CSS = `
   text-overflow: ellipsis;
 }
 
+.aoc-inv-top-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.aoc-peek-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 5px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--aoc-ink-muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: color 140ms ease, border-color 140ms ease, background 140ms ease;
+}
+
+.aoc-peek-btn:hover,
+.aoc-peek-btn:focus-visible,
+.aoc-peek-btn.aoc-peek-active {
+  color: var(--aoc-accent);
+  border-color: var(--aoc-border-strong);
+  background: var(--aoc-accent-soft);
+  outline: none;
+}
+
+.aoc-inv-tag-strip {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  flex-wrap: nowrap;
+  overflow: hidden;
+  min-height: 16px;
+}
+
+.aoc-mini-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 66px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  border: 1px solid var(--aoc-border);
+  background: var(--aoc-tube-bg);
+  color: var(--aoc-ink-secondary);
+  font-size: 10px;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aoc-mini-tag-dc {
+  max-width: none;
+  flex-shrink: 0;
+  border-color: rgba(212, 165, 106, 0.42);
+  background: var(--aoc-accent-soft);
+  color: var(--aoc-accent);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.aoc-mini-tag-bp {
+  flex-shrink: 0;
+  padding: 1px 3px;
+  color: var(--aoc-good);
+  border-color: rgba(110, 196, 144, 0.35);
+  background: var(--aoc-good-soft);
+}
+
 /* Always-clickable Micro Action Bar on Material Tile (never display:none) */
 .aoc-tile-actions {
   width: 100%;
@@ -5376,6 +5943,69 @@ const AOC_WORKBENCH_CSS = `
 
 .aoc-stage-wrap.aoc-stage-drop-pulse {
   animation: aocDropPulse 320ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.aoc-stage-wrap.aoc-stage-sealing .aoc-stage-svg {
+  filter: drop-shadow(0 0 10px var(--aoc-accent));
+  transition: filter 220ms ease;
+}
+
+.aoc-stage-wrap.aoc-stage-sealing .aoc-svg-ring {
+  animation: aocOpusSealRing 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards !important;
+}
+
+.aoc-stage-wrap.aoc-stage-sealing .aoc-svg-ring-inner {
+  animation: aocOpusSealInner 320ms cubic-bezier(0.22, 1, 0.36, 1) forwards !important;
+}
+
+.aoc-stage-luminary-echo {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 28px;
+  height: 28px;
+  margin-left: -14px;
+  margin-top: -14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  border: 1px solid var(--aoc-vessel-hue);
+  background: var(--aoc-popover-bg);
+  color: var(--aoc-vessel-hue);
+  box-shadow: 0 0 12px var(--aoc-vessel-glow);
+  pointer-events: none;
+  z-index: 4;
+  animation: aocLuminaryEcho 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.aoc-stage-svg .aoc-tether.aoc-tether-surge {
+  stroke: var(--aoc-accent);
+  stroke-width: 2.2;
+  stroke-dasharray: 20 120;
+  opacity: 0.96;
+  animation: aocTetherSurge 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes aocTetherSurge {
+  0% { stroke-dashoffset: 90; opacity: 0.98; }
+  100% { stroke-dashoffset: 0; opacity: 0.72; }
+}
+
+@keyframes aocLuminaryEcho {
+  0% { opacity: 0; transform: translateY(10px); }
+  30% { opacity: 0.96; transform: translateY(-6px); }
+  100% { opacity: 0; transform: translateY(-28px); }
+}
+
+@keyframes aocOpusSealRing {
+  0% { opacity: 0.75; transform: rotate(0deg); }
+  100% { opacity: 1; transform: rotate(45deg); }
+}
+
+@keyframes aocOpusSealInner {
+  0% { opacity: 0.75; transform: rotate(0deg); }
+  100% { opacity: 1; transform: rotate(-45deg); }
 }
 
 .aoc-stage-aura {
@@ -5986,6 +6616,243 @@ const AOC_WORKBENCH_CSS = `
   margin: 0 auto;
 }
 
+.aoc-bp-pill {
+  color: var(--aoc-good);
+  border-color: rgba(110, 196, 144, 0.42);
+  background: var(--aoc-good-soft);
+}
+
+.aoc-bp-popover {
+  left: 14px;
+  right: 14px;
+  bottom: 58px;
+  max-width: 460px;
+  margin: 0 auto;
+  z-index: 22;
+}
+
+.aoc-bp-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--aoc-border);
+  background: var(--aoc-card-bg);
+}
+
+.aoc-bp-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.aoc-bp-card-title {
+  font-size: calc(12px * var(--aoc-font-scale, 1));
+  font-weight: 700;
+  color: var(--aoc-ink);
+}
+
+.aoc-bp-card-summary {
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  color: var(--aoc-ink-secondary);
+  line-height: 1.45;
+}
+
+/* Top-Portal Singleton Material Floating Tag Flyout (WebView2 sharp integer coordinates) */
+.aoc-item-flyout {
+  position: fixed;
+  z-index: 2147483280;
+  top: 0;
+  left: 0;
+  width: 304px;
+  max-height: min(460px, calc(100vh - 24px));
+  overflow-y: auto;
+  border-radius: 12px;
+  border: 1px solid var(--aoc-border-strong);
+  background: rgba(18, 16, 28, 0.985);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: var(--aoc-shadow-float), var(--aoc-rim-highlight);
+  color: var(--aoc-ink);
+  padding: 11px 12px;
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  text-rendering: auto;
+  -webkit-font-smoothing: antialiased;
+}
+
+#aoc-workbench-overlay[data-aoc-theme="parchment"] .aoc-item-flyout {
+  background: rgba(250, 244, 232, 0.985);
+}
+
+.aoc-item-flyout.aoc-flyout-visible {
+  display: flex;
+  animation: aocFlyoutIn 150ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.aoc-item-flyout.aoc-flyout-pinned {
+  pointer-events: auto;
+}
+
+@keyframes aocFlyoutIn {
+  0% { opacity: 0; transform: translateY(4px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+.aoc-flyout-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.aoc-flyout-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.aoc-flyout-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.aoc-flyout-name {
+  font-size: calc(13px * var(--aoc-font-scale, 1));
+  font-weight: 700;
+  color: var(--aoc-ink);
+  line-height: 1.25;
+}
+
+.aoc-flyout-stars {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  color: var(--aoc-accent);
+  font-weight: 600;
+}
+
+.aoc-flyout-close {
+  display: none;
+  min-width: 24px;
+  height: 24px;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.aoc-item-flyout.aoc-flyout-pinned .aoc-flyout-close {
+  display: inline-flex;
+}
+
+.aoc-flyout-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.aoc-tag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--aoc-border-strong);
+  background: var(--aoc-card-bg);
+  color: var(--aoc-ink-secondary);
+  font-size: calc(10.5px * var(--aoc-font-scale, 1));
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.aoc-tag-chip.aoc-tag-dc {
+  border-color: rgba(212, 165, 106, 0.5);
+  background: var(--aoc-accent-soft);
+  color: var(--aoc-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.aoc-tag-chip.aoc-tag-role {
+  border-color: rgba(110, 181, 192, 0.45);
+  color: var(--aoc-prima-m);
+}
+
+.aoc-flyout-occult {
+  padding: 7px 9px;
+  border-radius: 8px;
+  border-left: 3px solid var(--aoc-accent);
+  background: var(--aoc-card-bg);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: calc(11.5px * var(--aoc-font-scale, 1));
+  line-height: 1.42;
+}
+
+.aoc-flyout-occult-line {
+  color: var(--aoc-ink);
+}
+
+.aoc-flyout-occult-head {
+  font-weight: 700;
+  color: var(--aoc-accent);
+}
+
+.aoc-flyout-prima-metrics {
+  font-size: calc(10.5px * var(--aoc-font-scale, 1));
+  color: var(--aoc-ink-secondary);
+  font-weight: 600;
+}
+
+.aoc-flyout-effects {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.aoc-flyout-effect-item {
+  padding: 6px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--aoc-border);
+  background: var(--aoc-tube-bg);
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  line-height: 1.44;
+  color: var(--aoc-ink-secondary);
+}
+
+.aoc-flyout-effect-key {
+  font-weight: 700;
+  color: var(--aoc-ink);
+  margin-right: 4px;
+}
+
+.aoc-flyout-desc {
+  margin: 0;
+  font-size: calc(11.5px * var(--aoc-font-scale, 1));
+  line-height: 1.48;
+  color: var(--aoc-ink-secondary);
+}
+
+.aoc-flyout-bp-hint {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(110, 196, 144, 0.35);
+  background: var(--aoc-good-soft);
+  color: var(--aoc-good);
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  font-weight: 600;
+}
+
 /* Bottom Slide-Over Inspector Drawer (Operators + Full Riddle + Action Preview) */
 .aoc-inspector-drawer {
   position: absolute;
@@ -6140,7 +7007,9 @@ const AOC_WORKBENCH_CSS = `
 @media (prefers-reduced-motion: reduce) {
   .aoc-stage-aura,
   .aoc-stage-svg *,
-  .aoc-stage-wrap {
+  .aoc-stage-wrap,
+  .aoc-stage-luminary-echo,
+  .aoc-item-flyout {
     animation: none !important;
   }
 }
@@ -6318,6 +7187,30 @@ const AOC_WORKBENCH_CSS = `
     left: 8px;
     right: 8px;
     top: 44px;
+  }
+
+  .aoc-bp-popover {
+    left: 8px;
+    right: 8px;
+    bottom: 62px;
+  }
+
+  .aoc-peek-btn {
+    width: 24px;
+    height: 24px;
+  }
+
+  .aoc-item-flyout {
+    left: 10px !important;
+    right: 10px !important;
+    top: 52px !important;
+    width: auto !important;
+    max-height: 44vh;
+    transform: none !important;
+  }
+
+  .aoc-item-flyout.aoc-flyout-visible {
+    animation: none;
   }
 
   .aoc-inspector-drawer {
@@ -6642,6 +7535,7 @@ function createCraftingWorkbench(options) {
     skyPopoverOpen: false,
     preprocessOpen: false,
     inspectorOpen: false,
+    blueprintPopoverOpen: false,
     preprocessItem: null,
     preprocessMethodId: 'grind',
     preprocessQty: 1,
@@ -6652,13 +7546,23 @@ function createCraftingWorkbench(options) {
       catalyst: null
     },
     inventory: [],
+    blueprints: [],
     filteredCount: 0,
     plainCount: 0,
     sourceShape: 'empty',
     actorStats: null,
     statusMessage: '',
     pendingConfirm: null,
-    dropPulseTimer: null
+    dropPulseTimer: null,
+    sealCloseTimer: null,
+    flyoutItemKey: null,
+    flyoutPinned: false,
+    flyoutOpenTimer: null,
+    flyoutCloseTimer: null,
+    longPressTimer: null,
+    longPressHandled: false,
+    longPressStartX: 0,
+    longPressStartY: 0
   };
 
   const overlay = doc.createElement('div');
@@ -6719,17 +7623,20 @@ function createCraftingWorkbench(options) {
               '<span class="aoc-switch-track"><span class="aoc-switch-thumb"></span></span>' +
               '<span class="aoc-switch-label">图纸</span>' +
             '</button>' +
+            '<span data-aoc-role="bp-pill-slot"></span>' +
             '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-all-slots" title="清空全槽">' +
               renderAocIcon('trash', 13) +
             '</button>' +
           '</div>' +
+          '<div class="aoc-popover aoc-bp-popover" data-aoc-section="bp-popover"></div>' +
           '<div class="aoc-warnings-row" data-aoc-role="warnings-area"></div>' +
         '</main>' +
         '<section class="aoc-col aoc-col-preview" data-aoc-section="preview"></section>' +
       '</div>' +
       '<div class="aoc-inspector-drawer" data-aoc-section="inspector"></div>' +
       '<footer class="aoc-footer" data-aoc-section="footer"></footer>' +
-    '</div>';
+    '</div>' +
+    '<aside class="aoc-item-flyout" data-aoc-role="item-flyout" role="region" aria-label="材料神秘学档案速览" aria-hidden="true"></aside>';
 
   doc.body.appendChild(overlay);
 
@@ -6744,12 +7651,15 @@ function createCraftingWorkbench(options) {
   const $invList = overlay.querySelector('[data-aoc-role="inv-list"]');
   const $stepper = overlay.querySelector('[data-aoc-role="stepper"]');
   const $preprocess = overlay.querySelector('[data-aoc-section="preprocess"]');
+  const $bpPopover = overlay.querySelector('[data-aoc-section="bp-popover"]');
+  const $bpPillSlot = overlay.querySelector('[data-aoc-role="bp-pill-slot"]');
   const $arena = overlay.querySelector('[data-aoc-role="arena"]');
   const $tierToggle = overlay.querySelector('[data-aoc-role="tier-toggle"]');
   const $warningsArea = overlay.querySelector('[data-aoc-role="warnings-area"]');
   const $preview = overlay.querySelector('[data-aoc-section="preview"]');
   const $inspector = overlay.querySelector('[data-aoc-section="inspector"]');
   const $footer = overlay.querySelector('[data-aoc-section="footer"]');
+  const $flyout = overlay.querySelector('[data-aoc-role="item-flyout"]');
 
   const $searchInput = overlay.querySelector('[data-aoc-input="search"]');
   const $targetNameInput = overlay.querySelector('[data-aoc-input="target-name"]');
@@ -6787,10 +7697,210 @@ function createCraftingWorkbench(options) {
       includePlainMaterials: state.invScope === 'all'
     });
     state.inventory = scanned.items;
+    state.blueprints = Array.isArray(scanned.blueprints) ? scanned.blueprints : [];
     state.filteredCount = scanned.filteredCount;
     state.plainCount = scanned.plainCount || 0;
     state.sourceShape = scanned.sourceShape;
     state.actorStats = scanned.actorStats;
+  }
+
+  function clearFlyoutTimers() {
+    if (state.flyoutOpenTimer) {
+      clearTimeout(state.flyoutOpenTimer);
+      state.flyoutOpenTimer = null;
+    }
+    if (state.flyoutCloseTimer) {
+      clearTimeout(state.flyoutCloseTimer);
+      state.flyoutCloseTimer = null;
+    }
+  }
+
+  function hideItemFlyout(force) {
+    clearFlyoutTimers();
+    if (!force && state.flyoutPinned) return;
+    state.flyoutItemKey = null;
+    state.flyoutPinned = false;
+    $flyout.classList.remove('aoc-flyout-visible', 'aoc-flyout-pinned');
+    $flyout.setAttribute('aria-hidden', 'true');
+  }
+
+  function renderItemFlyoutMarkup(item) {
+    if (!item || !item.profile) return '';
+    const profile = item.profile;
+    const allocations = computeSlotAllocations(state.inventory, state);
+    const baseStackId = (item.preprocessMeta && item.preprocessMeta.sourceStackId) || item.stackId;
+    const alloc = (baseStackId && allocations.byStackId[baseStackId]) || {
+      totalCount: item.quantity || item.useQty || 1,
+      remainingCount: item.quantity != null ? item.quantity : (item.useQty || 1)
+    };
+    const stars = Array.isArray(profile.stars) ? profile.stars : [];
+    const primaryStar = stars[0];
+    const primaryLum = primaryStar && LUMINARIES[primaryStar.luminary] ? LUMINARIES[primaryStar.luminary] : null;
+    const starHeaderText = profile.domain === 'plain'
+      ? '凡尘原料 · 未具星曜定性'
+      : (primaryLum
+        ? primaryLum.name + ' · ' + stars.map((s) => s.starName).join(' / ')
+        : (profile.category || '神秘学素材'));
+    const starIconKey = primaryLum ? primaryLum.id : 'emblemPlain';
+
+    // MVU tags + material DC badge
+    const mvuTags = Array.isArray(item.tags) ? item.tags : [];
+    const tagChips = [];
+    for (let i = 0; i < mvuTags.length; i++) {
+      const t = mvuTags[i];
+      const isRoleTag = /主材|副材|辅料|催化|炼金|锻造|烹饪|裁缝/.test(t);
+      tagChips.push(
+        '<span class="aoc-tag-chip' + (isRoleTag ? ' aoc-tag-role' : '') + '">' +
+          renderAocIcon('tag', 10) + ' ' + aocEscapeHtml(t) +
+        '</span>'
+      );
+    }
+    if (item.materialDcNote) {
+      tagChips.push(
+        '<span class="aoc-tag-chip aoc-tag-dc" title="原版材料固有DC修正（正文检定时自动计入原版基础DC）">原版材料 ' +
+          aocEscapeHtml(item.materialDcNote) +
+        '</span>'
+      );
+    }
+    if (item.preprocessMeta && item.preprocessMeta.applied) {
+      tagChips.push('<span class="aoc-tag-chip aoc-tag-role">已前道：' + aocEscapeHtml(item.preprocessMeta.methodLabel) + '</span>');
+    }
+
+    // Occult clause (blackbox hides numeric triPrima; open mode reveals S/M/L & Heat)
+    const kwText = Array.isArray(profile.aspectKeywords) && profile.aspectKeywords.length > 0
+      ? profile.aspectKeywords.join('、')
+      : '';
+    const isOpenMode = state.revealMode === 'open';
+    const tp = profile.triPrima || { sulfur: 0, mercury: 0, salt: 0 };
+    const pol = profile.polarity || { heat: 0, order: 0 };
+    const heatSign = pol.heat > 0 ? '+' + pol.heat : String(pol.heat || 0);
+    const metricsLine = isOpenMode && profile.domain !== 'plain'
+      ? '<div class="aoc-flyout-prima-metrics aoc-tabular">S ' + tp.sulfur.toFixed(2) + ' · M ' + tp.mercury.toFixed(2) + ' · L ' + tp.salt.toFixed(2) + ' ｜ 寒热 ' + heatSign + '</div>'
+      : '';
+
+    // Structured effects
+    const effectEntries = Array.isArray(item.effectEntries) ? item.effectEntries : [];
+    let effectsHtml = '';
+    if (effectEntries.length > 0) {
+      effectsHtml = '<div class="aoc-flyout-effects" data-aoc-role="flyout-effects">' +
+        effectEntries.map((ef) =>
+          '<div class="aoc-flyout-effect-item">' +
+            '<span class="aoc-flyout-effect-key">' + aocEscapeHtml(ef.key) + '：</span>' +
+            '<span>' + aocEscapeHtml(ef.value) + '</span>' +
+          '</div>'
+        ).join('') +
+      '</div>';
+    } else if (item.effectText) {
+      effectsHtml = '<div class="aoc-flyout-effects" data-aoc-role="flyout-effects">' +
+        '<div class="aoc-flyout-effect-item">' + aocEscapeHtml(item.effectText) + '</div>' +
+      '</div>';
+    }
+
+    const descText = item.rawDescription || item.description || '';
+    const descHtml = descText
+      ? '<p class="aoc-flyout-desc">' + aocEscapeHtml(descText) + '</p>'
+      : '';
+
+    const relBps = Array.isArray(item.relatedBlueprints) ? item.relatedBlueprints : [];
+    const bpHintHtml = relBps.length > 0
+      ? '<div class="aoc-flyout-bp-hint">' +
+          renderAocIcon('scroll', 12) +
+          '<span>配方记载于：' + aocEscapeHtml(relBps.map((n) => '《' + n + '》').join('、')) + '</span>' +
+        '</div>'
+      : '';
+
+    return '<div class="aoc-flyout-head">' +
+        renderMaterialThumb(profile, true) +
+        '<div class="aoc-flyout-title-wrap">' +
+          '<div class="aoc-flyout-name-row">' +
+            '<span class="aoc-flyout-name">' + aocEscapeHtml(item.displayName || profile.name) + '</span>' +
+            '<span class="aoc-badge aoc-badge-accent">' + aocEscapeHtml(item.quality || '普通') + '</span>' +
+            '<span class="aoc-badge aoc-tabular">余 ' + alloc.remainingCount + '/' + alloc.totalCount + '</span>' +
+          '</div>' +
+          '<div class="aoc-flyout-stars">' +
+            renderAocIcon(starIconKey, 12) +
+            '<span>' + aocEscapeHtml(starHeaderText) + '</span>' +
+          '</div>' +
+        '</div>' +
+        '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost aoc-flyout-close" data-aoc-action="close-flyout" aria-label="关闭材料速览">' +
+          renderAocIcon('close', 12) +
+        '</button>' +
+      '</div>' +
+      (tagChips.length > 0 ? '<div class="aoc-flyout-tags" data-aoc-role="flyout-tags">' + tagChips.join('') + '</div>' : '') +
+      '<div class="aoc-flyout-occult">' +
+        '<div class="aoc-flyout-occult-line"><span class="aoc-flyout-occult-head">' + aocEscapeHtml(profile.essenceHead || '定性') + '</span>' +
+          (kwText ? ' · ' + aocEscapeHtml(kwText) : '') +
+        '</div>' +
+        metricsLine +
+      '</div>' +
+      effectsHtml +
+      descHtml +
+      bpHintHtml;
+  }
+
+  function positionItemFlyout(anchorEl) {
+    const vw = win.innerWidth || 1280;
+    const vh = win.innerHeight || 800;
+    if (vw <= 959 || !anchorEl || typeof anchorEl.getBoundingClientRect !== 'function') {
+      $flyout.style.left = '';
+      $flyout.style.top = '';
+      return;
+    }
+    const rect = anchorEl.getBoundingClientRect();
+    const fw = Math.round($flyout.offsetWidth || 304);
+    const fh = Math.round(Math.min($flyout.offsetHeight || 240, vh - 24));
+    let left = Math.round(rect.right + 10);
+    if (left + fw > vw - 12) {
+      left = Math.round(rect.left - fw - 10);
+    }
+    left = Math.round(Math.max(12, Math.min(left, vw - fw - 12)));
+    const top = Math.round(Math.max(12, Math.min(rect.top, vh - fh - 12)));
+    $flyout.style.left = left + 'px';
+    $flyout.style.top = top + 'px';
+  }
+
+  function showItemFlyout(item, anchorEl, pinned) {
+    if (!item || !item.profile) return;
+    clearFlyoutTimers();
+    state.flyoutItemKey = item.stackId || item.displayName;
+    state.flyoutPinned = Boolean(pinned);
+    $flyout.innerHTML = renderItemFlyoutMarkup(item);
+    $flyout.classList.add('aoc-flyout-visible');
+    $flyout.classList.toggle('aoc-flyout-pinned', Boolean(pinned));
+    $flyout.setAttribute('aria-hidden', 'false');
+    positionItemFlyout(anchorEl);
+  }
+
+  function scheduleHoverFlyout(item, anchorEl) {
+    if (!item || (win.innerWidth || 1280) <= 959) return;
+    if (state.flyoutPinned) return;
+    clearFlyoutTimers();
+    // Instant seamless swap when flyout is already visible; gentle 130ms intent delay on initial entry
+    if ($flyout.classList.contains('aoc-flyout-visible')) {
+      showItemFlyout(item, anchorEl, false);
+      return;
+    }
+    state.flyoutOpenTimer = setTimeout(() => {
+      state.flyoutOpenTimer = null;
+      if (state.open && !state.flyoutPinned) {
+        showItemFlyout(item, anchorEl, false);
+      }
+    }, 130);
+  }
+
+  function scheduleHideHoverFlyout() {
+    if (state.flyoutPinned) return;
+    if (state.flyoutOpenTimer) {
+      clearTimeout(state.flyoutOpenTimer);
+      state.flyoutOpenTimer = null;
+    }
+    if (state.flyoutCloseTimer) clearTimeout(state.flyoutCloseTimer);
+    state.flyoutCloseTimer = setTimeout(() => {
+      state.flyoutCloseTimer = null;
+      if (!state.flyoutPinned) {
+        hideItemFlyout(false);
+      }
+    }, 90);
   }
 
   function computeCurrentReaction() {
@@ -6817,17 +7927,80 @@ function createCraftingWorkbench(options) {
     return { skyContext, reaction, composed, actionText };
   }
 
-  function triggerDropPulse() {
+  function triggerDropPulse(slotKey, itemEntry) {
     const wrap = overlay.querySelector('.aoc-stage-wrap');
     if (!wrap) return;
     wrap.classList.remove('aoc-stage-drop-pulse');
     void wrap.offsetWidth;
     wrap.classList.add('aoc-stage-drop-pulse');
+
+    // Surge the corresponding energy tether conduit
+    if (slotKey) {
+      const tether = wrap.querySelector('.aoc-tether[data-aoc-tether="' + slotKey + '"]');
+      if (tether) {
+        tether.classList.remove('aoc-tether-surge');
+        void tether.getBoundingClientRect();
+        tether.classList.add('aoc-tether-surge');
+      }
+    }
+
+    // Spawn a transient monochrome luminary crest echo over the center stage
+    const stars = itemEntry && itemEntry.profile && Array.isArray(itemEntry.profile.stars) ? itemEntry.profile.stars : [];
+    const lumId = stars[0] && LUMINARIES[stars[0].luminary] ? stars[0].luminary : null;
+    if (lumId) {
+      const staleEcho = wrap.querySelector('.aoc-stage-luminary-echo');
+      if (staleEcho && staleEcho.parentNode) staleEcho.parentNode.removeChild(staleEcho);
+      const echo = doc.createElement('span');
+      echo.className = 'aoc-stage-luminary-echo';
+      echo.setAttribute('aria-hidden', 'true');
+      echo.innerHTML = renderAocIcon(lumId, 16);
+      wrap.appendChild(echo);
+      setTimeout(() => {
+        if (echo.parentNode) echo.parentNode.removeChild(echo);
+      }, 500);
+    }
+
     if (state.dropPulseTimer) clearTimeout(state.dropPulseTimer);
     state.dropPulseTimer = setTimeout(() => {
       wrap.classList.remove('aoc-stage-drop-pulse');
+      const activeSurges = wrap.querySelectorAll('.aoc-tether-surge');
+      for (let i = 0; i < activeSurges.length; i++) {
+        activeSurges[i].classList.remove('aoc-tether-surge');
+      }
       state.dropPulseTimer = null;
-    }, 340);
+    }, 450);
+  }
+
+  function renderInlineMiniTags(item, maxTags) {
+    const hasDcBadge = Boolean(item.materialDcNote && item.materialDcNote !== 'DC+0' && item.materialDcNote !== 'DC-0');
+    const limit = maxTags != null ? maxTags : (hasDcBadge ? 1 : 2);
+    const chips = [];
+    const qualityName = String(item.quality || '').trim();
+    const rawTags = Array.isArray(item.tags) ? item.tags : [];
+    let added = 0;
+    for (let i = 0; i < rawTags.length && added < limit; i++) {
+      const t = String(rawTags[i] || '').trim();
+      if (!t || t === qualityName) continue;
+      chips.push('<span class="aoc-mini-tag">' + aocEscapeHtml(t) + '</span>');
+      added++;
+    }
+    if (added === 0 && item.profile) {
+      const stars = Array.isArray(item.profile.stars) ? item.profile.stars : [];
+      const lum = stars[0] && LUMINARIES[stars[0].luminary] ? LUMINARIES[stars[0].luminary].name : '';
+      const fallbackTag = lum
+        ? lum + (item.profile.essenceHead ? '·' + item.profile.essenceHead : '')
+        : (item.profile.domain === 'plain' ? '常规原料' : (item.profile.essenceHead || ''));
+      if (fallbackTag) {
+        chips.push('<span class="aoc-mini-tag">' + aocEscapeHtml(fallbackTag) + '</span>');
+      }
+    }
+    if (hasDcBadge) {
+      chips.push('<span class="aoc-mini-tag aoc-mini-tag-dc">' + aocEscapeHtml(item.materialDcNote) + '</span>');
+    }
+    if (Array.isArray(item.relatedBlueprints) && item.relatedBlueprints.length > 0) {
+      chips.push('<span class="aoc-mini-tag aoc-mini-tag-bp" title="关联背包图纸">' + renderAocIcon('scroll', 10) + '</span>');
+    }
+    return chips.join('');
   }
 
   function renderHeader(skyContext, reaction) {
@@ -6984,6 +8157,8 @@ function createCraftingWorkbench(options) {
         item.displayName,
         item.rawName,
         item.quality,
+        (item.tags || []).join(' '),
+        item.effectText || '',
         item.profile.occultRaw,
         (item.profile.aliases || []).join(' '),
         (item.profile.stars || []).map((s) => s.starName + (LUMINARIES[s.luminary] ? LUMINARIES[s.luminary].name : '')).join(' ')
@@ -7038,17 +8213,24 @@ function createCraftingWorkbench(options) {
 
       const tooltip = [
         item.displayName + ' (' + item.quality + ' 剩余 ' + alloc.remainingCount + '/' + alloc.totalCount + ')',
+        Array.isArray(item.tags) && item.tags.length > 0 ? '标签：' + item.tags.join(' / ') : '',
         isExhausted ? '该材料当前可用余量为 0（已全部上槽）' : '',
         item.profile.occultRaw || item.profile.essenceHead
       ].filter(Boolean).join('\n');
 
-      return '<div class="' + cardCls + '" draggable="' + (isExhausted ? 'false' : 'true') + '" aria-disabled="' + (isExhausted ? 'true' : 'false') + '" data-aoc-item="' + aocEscapeHtml(item.displayName) + '" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" data-aoc-remaining="' + alloc.remainingCount + '" data-aoc-total="' + alloc.totalCount + '" data-aoc-allocated="' + alloc.allocatedCount + '" data-aoc-exhausted="' + (isExhausted ? 'true' : 'false') + '" title="' + aocEscapeHtml(tooltip) + '">' +
+      const miniTagsHtml = renderInlineMiniTags(item);
+
+      return '<div class="' + cardCls + '" draggable="' + (isExhausted ? 'false' : 'true') + '" aria-disabled="' + (isExhausted ? 'true' : 'false') + '" tabindex="0" data-aoc-item="' + aocEscapeHtml(item.displayName) + '" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" data-aoc-remaining="' + alloc.remainingCount + '" data-aoc-total="' + alloc.totalCount + '" data-aoc-allocated="' + alloc.allocatedCount + '" data-aoc-exhausted="' + (isExhausted ? 'true' : 'false') + '" title="' + aocEscapeHtml(tooltip) + '">' +
         '<div class="aoc-inv-top-meta">' +
           sourceBadge +
-          '<span class="' + qtyCls + '" data-aoc-role="item-qty">' + aocEscapeHtml(qtyText) + '</span>' +
+          '<span class="aoc-inv-top-right">' +
+            '<span class="' + qtyCls + '" data-aoc-role="item-qty">' + aocEscapeHtml(qtyText) + '</span>' +
+            '<button type="button" class="aoc-peek-btn" data-aoc-action="peek-item" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" aria-label="查看材料档案详情" title="速览标签与效果">' + renderAocIcon('loupe', 11) + '</button>' +
+          '</span>' +
         '</div>' +
         renderMaterialThumb(item.profile, false) +
         '<div class="aoc-inv-name">' + aocEscapeHtml(item.displayName) + '</div>' +
+        '<div class="aoc-inv-tag-strip" data-aoc-role="card-tags">' + miniTagsHtml + '</div>' +
         '<div class="aoc-tile-actions">' +
           '<button type="button" class="aoc-micro-btn' + (prepOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (prepOk ? 'false' : 'true') + '" data-aoc-action="to-preprocess" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="送入前道基础加工">研</button>' +
           '<button type="button" class="aoc-micro-btn' + (pOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (pOk ? 'false' : 'true') + '" data-aoc-action="assign-slot" data-aoc-slot="primary" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 A">主</button>' +
@@ -7164,11 +8346,15 @@ function createCraftingWorkbench(options) {
     const prepBadge = item.preprocessMeta && item.preprocessMeta.applied
       ? '<span class="aoc-badge aoc-badge-good">前道</span>'
       : '';
+    const slotMiniTags = renderInlineMiniTags(item, 1);
 
-    return '<div class="' + cls + '" data-aoc-slot="' + key + '" data-aoc-action="pick-slot">' +
+    return '<div class="' + cls + '" data-aoc-slot="' + key + '" data-aoc-action="pick-slot" data-aoc-slot-item="' + aocEscapeHtml(item.displayName) + '">' +
       '<div class="aoc-slot-head">' +
         '<span class="aoc-slot-title">' + aocEscapeHtml(slotDef.title) + '</span>' +
-        '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-slot" data-aoc-slot="' + key + '" aria-label="清空槽位" style="min-height:20px;padding:0 4px;">' + renderAocIcon('close', 11) + '</button>' +
+        '<span class="aoc-inv-top-right">' +
+          '<button type="button" class="aoc-peek-btn" data-aoc-action="peek-slot" data-aoc-slot="' + key + '" aria-label="查看槽位材料详情" title="速览标签与效果">' + renderAocIcon('loupe', 11) + '</button>' +
+          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-slot" data-aoc-slot="' + key + '" aria-label="清空槽位" style="min-height:20px;padding:0 4px;">' + renderAocIcon('close', 11) + '</button>' +
+        '</span>' +
       '</div>' +
       '<div class="aoc-slot-filled-body">' +
         renderMaterialThumb(item.profile, true) +
@@ -7177,10 +8363,48 @@ function createCraftingWorkbench(options) {
           '<div class="aoc-slot-sub">' +
             '<span class="aoc-badge aoc-tabular">' + aocEscapeHtml(item.quality) + ' ×' + (item.useQty || 1) + '</span>' +
             prepBadge +
+            slotMiniTags +
           '</div>' +
         '</div>' +
       '</div>' +
     '</div>';
+  }
+
+  function renderBlueprintPopover() {
+    const bps = Array.isArray(state.blueprints) ? state.blueprints : [];
+    if (bps.length > 0) {
+      $bpPillSlot.innerHTML =
+        '<button type="button" class="aoc-btn aoc-btn-sm aoc-bp-pill" data-aoc-action="toggle-bp-popover" title="查看背包已持有的生产图纸">' +
+          renderAocIcon('scroll', 12) + ' 图纸库(' + bps.length + ')' +
+        '</button>';
+    } else {
+      $bpPillSlot.innerHTML = '';
+      state.blueprintPopoverOpen = false;
+    }
+
+    $bpPopover.classList.toggle('aoc-visible', Boolean(state.blueprintPopoverOpen && bps.length > 0));
+    if (!state.blueprintPopoverOpen || bps.length === 0) return;
+
+    const cardsHtml = bps.map((bp, idx) => {
+      const matHint = bp.mentionedMaterials && bp.mentionedMaterials.length > 0
+        ? '<div class="aoc-muted">提及原料：' + aocEscapeHtml(bp.mentionedMaterials.join(' · ')) + '</div>'
+        : '';
+      return '<div class="aoc-bp-card">' +
+        '<div class="aoc-bp-card-head">' +
+          '<span class="aoc-bp-card-title">' + aocEscapeHtml(bp.name) + ' <span class="aoc-badge aoc-badge-accent">' + aocEscapeHtml(bp.quality) + '</span></span>' +
+          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-active" data-aoc-action="apply-blueprint" data-aoc-value="' + idx + '">套用目标</button>' +
+        '</div>' +
+        (bp.summary ? '<div class="aoc-bp-card-summary">' + aocEscapeHtml(bp.summary) + '</div>' : '') +
+        matHint +
+      '</div>';
+    }).join('');
+
+    $bpPopover.innerHTML =
+      '<div class="aoc-inv-title-row">' +
+        '<span class="aoc-section-label">' + renderAocIcon('scroll', 14) + ' 背包已持有图纸（只读识别）</span>' +
+        '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="close-popovers">' + renderAocIcon('close', 12) + '</button>' +
+      '</div>' +
+      cardsHtml;
   }
 
   function renderArenaAndTargetBar(reaction, composed) {
@@ -7426,6 +8650,7 @@ function createCraftingWorkbench(options) {
     renderStepper(reaction);
     renderPreprocessPopover();
     renderArenaAndTargetBar(reaction, composed);
+    renderBlueprintPopover();
     renderPreviewRail(reaction, composed);
     renderInspectorDrawer(reaction, composed, actionText);
     renderFooter(reaction, composed);
@@ -7468,13 +8693,15 @@ function createCraftingWorkbench(options) {
     state.drawerOpen = false;
     state.pendingConfirm = null;
     state.statusMessage = '';
+    hideItemFlyout(true);
     renderAll();
-    triggerDropPulse();
+    triggerDropPulse(slotKey, itemEntry);
     return true;
   }
 
   async function dispatchActionText(actionText, mode, sourceLabel) {
     if (!actionText) return;
+    hideItemFlyout(true);
     const res = await writeTextToChatInput(actionText, { mode: mode || 'auto', win });
     if (res.status === 'needs-confirm') {
       state.pendingConfirm = {
@@ -7490,7 +8717,19 @@ function createCraftingWorkbench(options) {
     if (res.status === 'written') {
       state.statusMessage = '已将' + (sourceLabel || '生产行动文本') + '填入聊天输入框。';
       renderAll();
-      close();
+      const wrap = overlay.querySelector('.aoc-stage-wrap');
+      const prefersReduced = typeof win.matchMedia === 'function' &&
+        win.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (wrap && !prefersReduced) {
+        wrap.classList.add('aoc-stage-sealing');
+        if (state.sealCloseTimer) clearTimeout(state.sealCloseTimer);
+        state.sealCloseTimer = setTimeout(() => {
+          state.sealCloseTimer = null;
+          close();
+        }, 210);
+      } else {
+        close();
+      }
       return;
     }
     if (res.status === 'copied' || res.status === 'copied-no-textarea') {
@@ -7522,6 +8761,7 @@ function createCraftingWorkbench(options) {
         close();
       } else if (action === 'close-popovers') {
         state.skyPopoverOpen = false;
+        state.blueprintPopoverOpen = false;
         if (state.preprocessOpen) {
           state.preprocessOpen = false;
           state.preprocessItem = null;
@@ -7529,11 +8769,62 @@ function createCraftingWorkbench(options) {
         renderAll();
       } else if (action === 'toggle-sky-popover') {
         state.skyPopoverOpen = !state.skyPopoverOpen;
+        state.blueprintPopoverOpen = false;
         if (state.preprocessOpen) {
           state.preprocessOpen = false;
           state.preprocessItem = null;
         }
         renderAll();
+      } else if (action === 'toggle-bp-popover') {
+        state.blueprintPopoverOpen = !state.blueprintPopoverOpen;
+        state.skyPopoverOpen = false;
+        renderAll();
+      } else if (action === 'apply-blueprint') {
+        const bpIdx = parseInt(val, 10);
+        const bp = Number.isFinite(bpIdx) ? state.blueprints[bpIdx] : null;
+        if (bp) {
+          state.targetName = bp.targetProductName || bp.name;
+          $targetNameInput.value = state.targetName;
+          if (bp.quality && QUALITY_TIERS.some((q) => q.id === bp.quality)) {
+            state.targetQuality = bp.quality;
+            $targetQualitySelect.value = state.targetQuality;
+          }
+          if (bp.disciplineHint && CRAFT_DISCIPLINES[bp.disciplineHint]) {
+            state.discipline = bp.disciplineHint;
+          }
+          state.craftTier = 'final';
+          state.hasBlueprint = true;
+          state.blueprintPopoverOpen = false;
+          state.statusMessage = '已套用背包图纸《' + bp.name + '》并开启持图纸批量开关。';
+          renderAll();
+        }
+      } else if (action === 'peek-item') {
+        ev.stopPropagation();
+        const found = findInventoryByStackId(stackId);
+        const anchor = actionEl.closest('.aoc-inv-card') || actionEl;
+        if (found) {
+          const samePinned = state.flyoutPinned && state.flyoutItemKey === found.stackId;
+          if (samePinned) {
+            hideItemFlyout(true);
+          } else {
+            showItemFlyout(found, anchor, true);
+          }
+        }
+      } else if (action === 'peek-slot' && slotKey) {
+        ev.stopPropagation();
+        const item = state.slots[slotKey];
+        const anchor = actionEl.closest('.aoc-slot') || actionEl;
+        if (item) {
+          const key = item.stackId || item.displayName;
+          if (state.flyoutPinned && state.flyoutItemKey === key) {
+            hideItemFlyout(true);
+          } else {
+            showItemFlyout(item, anchor, true);
+          }
+        }
+      } else if (action === 'close-flyout') {
+        ev.stopPropagation();
+        hideItemFlyout(true);
       } else if (action === 'toggle-inspector') {
         state.inspectorOpen = !state.inspectorOpen;
         renderAll();
@@ -7559,6 +8850,13 @@ function createCraftingWorkbench(options) {
         state.revealMode = val === 'open' ? 'open' : 'blackbox';
         saveAocPrefs({ revealMode: state.revealMode }, win);
         renderAll();
+        if (state.flyoutItemKey && $flyout.classList.contains('aoc-flyout-visible')) {
+          const activeItem = findInventoryByStackId(state.flyoutItemKey) ||
+            Object.values(state.slots).find((s) => s && (s.stackId === state.flyoutItemKey || s.displayName === state.flyoutItemKey));
+          if (activeItem) {
+            $flyout.innerHTML = renderItemFlyoutMarkup(activeItem);
+          }
+        }
       } else if (action === 'set-inv-scope') {
         state.invScope = val === 'occult' ? 'occult' : 'all';
         saveAocPrefs({ invScope: state.invScope }, win);
@@ -7613,6 +8911,7 @@ function createCraftingWorkbench(options) {
         state.slots[slotKey] = null;
         state.pendingConfirm = null;
         state.statusMessage = '';
+        hideItemFlyout(true);
         renderAll();
       } else if (action === 'clear-all-slots') {
         state.slots = { primary: null, secondary: null, medium: null, catalyst: null };
@@ -7620,6 +8919,7 @@ function createCraftingWorkbench(options) {
         state.preprocessOpen = false;
         state.pendingConfirm = null;
         state.statusMessage = '已清空全槽，材料余量已全部归还。';
+        hideItemFlyout(true);
         renderAll();
       } else if (action === 'to-preprocess') {
         ev.stopPropagation();
@@ -7700,6 +9000,12 @@ function createCraftingWorkbench(options) {
       return;
     }
 
+    // Suppress click right after mobile long-press peek
+    if (state.longPressHandled) {
+      state.longPressHandled = false;
+      return;
+    }
+
     // Direct click on a material tile assigns to active/next empty slot
     const cardEl = ev.target && ev.target.closest ? ev.target.closest('.aoc-inv-card[data-aoc-stack]') : null;
     if (cardEl) {
@@ -7710,8 +9016,84 @@ function createCraftingWorkbench(options) {
     }
   });
 
+  // Desktop hover / keyboard focus flyout triggers (auto-flipping integer-pixel Top-Portal card)
+  function resolveFlyoutTargetFromEvent(target) {
+    if (!target || !target.closest) return null;
+    const invCard = target.closest('.aoc-inv-card[data-aoc-stack]');
+    if (invCard) {
+      const found = findInventoryByStackId(invCard.getAttribute('data-aoc-stack'));
+      return found ? { item: found, anchor: invCard } : null;
+    }
+    const filledSlot = target.closest('.aoc-slot-filled[data-aoc-slot]');
+    if (filledSlot) {
+      const slotKey = filledSlot.getAttribute('data-aoc-slot');
+      const item = slotKey ? state.slots[slotKey] : null;
+      return item ? { item, anchor: filledSlot } : null;
+    }
+    return null;
+  }
+
+  overlay.addEventListener('mouseover', (ev) => {
+    const resolved = resolveFlyoutTargetFromEvent(ev.target);
+    if (!resolved) return;
+    if (ev.relatedTarget && resolved.anchor.contains(ev.relatedTarget)) return;
+    scheduleHoverFlyout(resolved.item, resolved.anchor);
+  });
+
+  overlay.addEventListener('mouseout', (ev) => {
+    const resolved = resolveFlyoutTargetFromEvent(ev.target);
+    if (!resolved) return;
+    if (ev.relatedTarget && resolved.anchor.contains(ev.relatedTarget)) return;
+    scheduleHideHoverFlyout();
+  });
+
+  overlay.addEventListener('focusin', (ev) => {
+    const resolved = resolveFlyoutTargetFromEvent(ev.target);
+    if (!resolved || (win.innerWidth || 1280) <= 959) return;
+    if (!state.flyoutPinned) {
+      showItemFlyout(resolved.item, resolved.anchor, false);
+    }
+  });
+
+  // Mobile long-press (380ms with <8px movement) safely peeks without breaking scroll or tap-to-assign
+  overlay.addEventListener('touchstart', (ev) => {
+    if (!ev.touches || ev.touches.length !== 1) return;
+    const resolved = resolveFlyoutTargetFromEvent(ev.target);
+    if (!resolved) return;
+    if (ev.target && ev.target.closest && ev.target.closest('button')) return;
+    state.longPressHandled = false;
+    state.longPressStartX = ev.touches[0].clientX;
+    state.longPressStartY = ev.touches[0].clientY;
+    if (state.longPressTimer) clearTimeout(state.longPressTimer);
+    state.longPressTimer = setTimeout(() => {
+      state.longPressTimer = null;
+      state.longPressHandled = true;
+      showItemFlyout(resolved.item, resolved.anchor, true);
+    }, 380);
+  }, { passive: true });
+
+  overlay.addEventListener('touchmove', (ev) => {
+    if (!state.longPressTimer || !ev.touches || ev.touches.length !== 1) return;
+    const dx = Math.abs(ev.touches[0].clientX - state.longPressStartX);
+    const dy = Math.abs(ev.touches[0].clientY - state.longPressStartY);
+    if (dx >= 8 || dy >= 8) {
+      clearTimeout(state.longPressTimer);
+      state.longPressTimer = null;
+    }
+  }, { passive: true });
+
+  function cancelLongPressTimer() {
+    if (state.longPressTimer) {
+      clearTimeout(state.longPressTimer);
+      state.longPressTimer = null;
+    }
+  }
+  overlay.addEventListener('touchend', cancelLongPressTimer, { passive: true });
+  overlay.addEventListener('touchcancel', cancelLongPressTimer, { passive: true });
+
   // HTML5 Drag & Drop from Inventory Tile onto Any Satellite Crystal Slot
   overlay.addEventListener('dragstart', (ev) => {
+    hideItemFlyout(true);
     const cardEl = ev.target && ev.target.closest ? ev.target.closest('.aoc-inv-card[data-aoc-stack]') : null;
     if (!cardEl || !ev.dataTransfer) return;
     if (cardEl.getAttribute('draggable') !== 'true' || cardEl.getAttribute('data-aoc-exhausted') === 'true') {
@@ -7785,8 +9167,13 @@ function createCraftingWorkbench(options) {
 
   function onKeyDown(ev) {
     if (!state.open || ev.key !== 'Escape') return;
-    if (state.skyPopoverOpen || state.preprocessOpen || state.inspectorOpen) {
+    if ($flyout.classList.contains('aoc-flyout-visible')) {
+      hideItemFlyout(true);
+      return;
+    }
+    if (state.skyPopoverOpen || state.preprocessOpen || state.inspectorOpen || state.blueprintPopoverOpen) {
       state.skyPopoverOpen = false;
+      state.blueprintPopoverOpen = false;
       if (state.preprocessOpen) {
         state.preprocessOpen = false;
         state.preprocessItem = null;
@@ -7813,16 +9200,25 @@ function createCraftingWorkbench(options) {
     state.open = true;
     state.pendingConfirm = null;
     state.skyPopoverOpen = false;
+    state.blueprintPopoverOpen = false;
     state.preprocessOpen = false;
     state.preprocessItem = null;
     state.inspectorOpen = false;
+    hideItemFlyout(true);
     renderAll();
   }
 
   function close() {
+    if (state.sealCloseTimer) {
+      clearTimeout(state.sealCloseTimer);
+      state.sealCloseTimer = null;
+    }
+    cancelLongPressTimer();
+    hideItemFlyout(true);
     state.open = false;
     state.drawerOpen = false;
     state.skyPopoverOpen = false;
+    state.blueprintPopoverOpen = false;
     state.preprocessOpen = false;
     state.preprocessItem = null;
     state.inspectorOpen = false;
@@ -7855,6 +9251,8 @@ function createCraftingWorkbench(options) {
         invScope: state.invScope,
         craftTier: state.craftTier,
         inventoryCount: state.inventory.length,
+        blueprintsCount: state.blueprints.length,
+        blueprints: state.blueprints,
         plainCount: state.plainCount,
         filteredCount: state.filteredCount,
         sourceShape: state.sourceShape,
@@ -7867,6 +9265,9 @@ function createCraftingWorkbench(options) {
     },
     destroy() {
       if (state.dropPulseTimer) clearTimeout(state.dropPulseTimer);
+      if (state.sealCloseTimer) clearTimeout(state.sealCloseTimer);
+      clearFlyoutTimers();
+      cancelLongPressTimer();
       overlay.removeEventListener('load', onThumbImgLoad, true);
       overlay.removeEventListener('error', onThumbImgError, true);
       win.removeEventListener('keydown', onKeyDown);

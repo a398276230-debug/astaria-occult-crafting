@@ -83,6 +83,65 @@ async function runScenario(browser, config) {
             描述: '虹冠圣鸟掠过虹桥时飘落的七色尾羽，触之温润如初阳，永不褪色',
             _隐藏: false
           },
+          '晨露白银草': {
+            品质: '优良',
+            类型: '材料',
+            数量: 4,
+            标签: ['草药', '炼金主材'],
+            效果: {
+              性质与神秘学定性: '芬芳 · 晨露、初绽与苏醒（对应金曜·潜日星·梅亨与金曜次级·破晓星·格尼尔科）',
+              晨曦灵汞: '材料DC修正+1；富含清冽的柔润之汞，适宜作为恢复法力与提神药剂的主材。'
+            },
+            描述: '产自瓦伦蒂亚城外迎光坡地的银边草本植物，唯有在破晓星尚亮、晨露未干时连根采收，叶脉才会留存淡淡的白银光泽。',
+            _隐藏: false
+          },
+          '赤月硫晶粉': {
+            品质: '优良',
+            类型: '材料',
+            数量: 4,
+            标签: ['矿物', '炼金副材'],
+            效果: {
+              性质与神秘学定性: '暴烈 · 燥热、炉火与炽运（对应火曜·炽炬星·诺瑞基尔与火曜次级·赤月）',
+              赤火活性: '材料DC修正+2；蕴含高纯度的狂暴之硫，可在黑化阶段迅速烧穿药草的死寂之盐。'
+            },
+            描述: '由赤月满月之夜开采的浅层火脉硫矿研磨而成，粉末呈砖红琥珀色，遇热后会散发出微辛的矿物焦香。',
+            _隐藏: false
+          },
+          '钟摆调和泉水': {
+            品质: '普通',
+            类型: '材料',
+            数量: 6,
+            标签: ['液体', '炼金辅料'],
+            效果: {
+              性质与神秘学定性: '精准 · 节律、潮信与药性调和（对应水曜·时钟星·克洛妮亚与伊奥妮亚与水曜次级·钟摆星·凯莉娅）',
+              恒律澄澈: '材料DC修正+0；性质温和的调和之汞载体，常用于中和药性冲突与稀释基底。'
+            },
+            描述: '西部学者区炼金公会统一供应的过滤深井泉水，在双星汇合的零点时分封瓶，水质清冽甘甜。',
+            _隐藏: false
+          },
+          '霜辉凝血花': {
+            品质: '稀有',
+            类型: '材料',
+            数量: 2,
+            标签: ['草药', '高阶主材'],
+            效果: {
+              性质与神秘学定性: '沉静 · 霜辉、封冻与归途（对应土曜·守望星·提尔露因与土曜次级·银月）',
+              霜盐固血: '材料DC修正+4；蕴含恒定之盐，具备收敛创口与凝固狂暴魔力的特性。'
+            },
+            描述: '仅在银月绽放弓与翼奇观时于高寒山麓盛开的冰蓝色花朵，花蕊间常年覆着细霜，是调配稀有止血与定神灵药的紧俏主材。',
+            _隐藏: false
+          },
+          '翠玉澄明药剂图纸': {
+            品质: '优良',
+            类型: '消耗品',
+            数量: 1,
+            标签: ['图纸', '炼金'],
+            效果: {
+              标准仪轨: '记录了以晨露白银草为主材、赤月硫晶粉为副材、钟摆调和泉水为辅料炼制优良品质翠玉澄明药剂的完整四步大秘仪次序，持有该图纸允许进行批量炼制。'
+            },
+            描述: '加盖了艾瑟嘉德炼金公会注册印章的羊皮卷轴，边缘留有前任工坊主瑞吉用鹅毛笔写下的控温批注。',
+            _隐藏: false
+          },
           '精铁锭': { 数量: 3, 品质: '普通', 类型: '矿石材料' },
           '制式铁剑': { 数量: 1, 类型: '武器', 描述: '普通长剑' },
           '银币': { 数量: 120, 类型: '货币' }
@@ -227,16 +286,16 @@ async function runScenario(browser, config) {
     await page.locator('[data-aoc-section="inventory"].aoc-drawer-open').waitFor({ state: 'visible' });
   }
 
-  // Verify inventory scope switch: default 'all' shows 7 (6 occult incl. 虹冠羽 + 1 plain 精铁锭); 'occult' shows 6
-  assert.equal(await page.locator('.aoc-inv-card').count(), 7, name + ': expected 7 craft items in default all scope');
+  // Verify inventory scope switch: default 'all' shows 11 (10 occult + 1 plain 精铁锭, blueprint excluded); 'occult' shows 10
+  assert.equal(await page.locator('.aoc-inv-card').count(), 11, name + ': expected 11 craft items in default all scope');
   await page.locator('[data-aoc-action="set-inv-scope"][data-aoc-value="occult"]').click();
-  assert.equal(await page.locator('.aoc-inv-card').count(), 6, name + ': expected 6 occult items in occult scope');
+  assert.equal(await page.locator('.aoc-inv-card').count(), 10, name + ': expected 10 occult items in occult scope');
   const rainbowCardInOccult = page.locator('.aoc-inv-card[data-aoc-item="虹冠羽"]');
   assert.equal(await rainbowCardInOccult.count(), 1, name + ': 虹冠羽 must appear in occult scope');
   assert.match(await rainbowCardInOccult.textContent(), /蓝灯自解/);
   assert.doesNotMatch(await rainbowCardInOccult.getAttribute('title'), /\[object Object\]/);
   await page.locator('[data-aoc-action="set-inv-scope"][data-aoc-value="all"]').click();
-  assert.equal(await page.locator('.aoc-inv-card').count(), 7, name + ': expected 7 craft items restored');
+  assert.equal(await page.locator('.aoc-inv-card').count(), 11, name + ': expected 11 craft items restored');
 
   const hasWildBadge = await page.locator('.aoc-inv-card[data-aoc-item="霜语兽骨"]').textContent();
   assert.match(hasWildBadge, /蓝灯自解/);
@@ -319,6 +378,84 @@ async function runScenario(browser, config) {
     await page.locator('[data-aoc-action="open-drawer"]').click();
   }
 
+  // Step 0.2: Verify blueprint separation + inline floating tag chips + Top-Portal flyout (desktop hover vs mobile peek)
+  assert.equal(
+    await page.locator('.aoc-inv-card[data-aoc-item="翠玉澄明药剂图纸"]').count(),
+    0,
+    name + ': blueprint must NEVER appear inside craftable material list'
+  );
+  const herbCard = page.locator('.aoc-inv-card[data-aoc-item="晨露白银草"]');
+  assert.equal(await herbCard.count(), 1, name + ': 晨露白银草 must be present in inventory');
+  const herbTagText = await herbCard.locator('[data-aoc-role="card-tags"]').textContent();
+  assert.match(herbTagText, /草药/, name + ': inline mini tag must include 草药');
+  assert.match(herbTagText, /DC\+1/, name + ': inline mini tag must include DC+1');
+
+  const flyoutEl = page.locator('[data-aoc-role="item-flyout"]');
+  if (!isMobile) {
+    // Desktop: hover material card triggers integer-pixel bounded flyout
+    await herbCard.hover();
+    await flyoutEl.waitFor({ state: 'visible', timeout: 2000 });
+    const flyoutTextBlackbox = await flyoutEl.textContent();
+    assert.match(flyoutTextBlackbox, /晨露白银草/);
+    assert.match(flyoutTextBlackbox, /草药/);
+    assert.match(flyoutTextBlackbox, /炼金主材/);
+    assert.match(flyoutTextBlackbox, /金曜/);
+    assert.match(flyoutTextBlackbox, /晨曦灵汞/);
+    assert.match(flyoutTextBlackbox, /材料DC修正\+1/);
+    assert.match(flyoutTextBlackbox, /瓦伦蒂亚城外迎光坡地/);
+    assert.match(flyoutTextBlackbox, /翠玉澄明药剂图纸/);
+    // Blackbox mode MUST NOT leak S/M/L numeric readouts in flyout
+    assert.doesNotMatch(flyoutTextBlackbox, /S\s*0\.85/, name + ': blackbox flyout must not leak numeric TriPrima');
+
+    const flyoutGeom = await page.evaluate(() => {
+      const el = document.querySelector('[data-aoc-role="item-flyout"]');
+      const r = el.getBoundingClientRect();
+      return {
+        left: r.left,
+        right: r.right,
+        top: r.top,
+        bottom: r.bottom,
+        styleLeft: el.style.left,
+        styleTop: el.style.top,
+        vw: window.innerWidth,
+        vh: window.innerHeight
+      };
+    });
+    assert.ok(flyoutGeom.left >= 0 && flyoutGeom.right <= flyoutGeom.vw + 1, name + ': desktop flyout overflowed horizontally');
+    assert.ok(flyoutGeom.top >= 0 && flyoutGeom.bottom <= flyoutGeom.vh + 1, name + ': desktop flyout overflowed vertically');
+    assert.match(flyoutGeom.styleLeft, /^\d+px$/, name + ': desktop flyout left must be integer px');
+    assert.match(flyoutGeom.styleTop, /^\d+px$/, name + ': desktop flyout top must be integer px');
+
+    // Pin flyout via peek button, switch to open mode and verify S 0.85 becomes visible, then switch back to blackbox
+    await herbCard.locator('[data-aoc-action="peek-item"]').click();
+    await page.locator('[data-aoc-action="set-reveal"][data-aoc-value="open"]').click();
+    const flyoutTextOpen = await flyoutEl.textContent();
+    assert.match(flyoutTextOpen, /S\s*0\.85/, name + ': open-mode flyout should show numeric TriPrima');
+    await page.locator('[data-aoc-action="set-reveal"][data-aoc-value="blackbox"]').click();
+    await flyoutEl.locator('[data-aoc-action="close-flyout"]').click();
+  } else {
+    // Mobile: tap peek icon inside bottom drawer -> flyout appears ABOVE drawer (z-index > 2147483265) without horizontal overflow
+    await herbCard.locator('[data-aoc-action="peek-item"]').click();
+    await flyoutEl.waitFor({ state: 'visible', timeout: 2000 });
+    const mobFlyoutInfo = await page.evaluate(() => {
+      const el = document.querySelector('[data-aoc-role="item-flyout"]');
+      const cs = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      return {
+        zIndex: parseInt(cs.zIndex, 10),
+        left: r.left,
+        right: r.right,
+        vw: window.innerWidth,
+        text: el.textContent
+      };
+    });
+    assert.ok(mobFlyoutInfo.zIndex > 2147483265, name + ': mobile flyout must sit above bottom drawer');
+    assert.ok(mobFlyoutInfo.left >= 0 && mobFlyoutInfo.right <= mobFlyoutInfo.vw + 1, name + ': mobile flyout overflowed 390px viewport');
+    assert.match(mobFlyoutInfo.text, /晨曦灵汞/);
+    assert.match(mobFlyoutInfo.text, /翠玉澄明药剂图纸/);
+    await flyoutEl.locator('[data-aoc-action="close-flyout"]').click();
+  }
+
   // Step 1: Send 望他莲 to preprocess floating popover, pick 冷浸提露, commit to secondary slot
   await page.locator('.aoc-inv-card[data-aoc-item="望他莲"] [data-aoc-action="to-preprocess"]').click();
   await page.locator('[data-aoc-section="preprocess"].aoc-visible').waitFor({ state: 'visible' });
@@ -342,6 +479,17 @@ async function runScenario(browser, config) {
     await page.locator('[data-aoc-action="open-drawer"]').click();
   }
   await page.locator('.aoc-inv-card[data-aoc-item="山泉活水"] [data-aoc-action="assign-slot"][data-aoc-slot="medium"]').click();
+
+  // Verify blueprint library pill detects 翠玉澄明药剂图纸 and one-click applies target + blueprint switch
+  const bpPill = page.locator('[data-aoc-action="toggle-bp-popover"]');
+  assert.equal(await bpPill.count(), 1, name + ': blueprint pill must appear when backpack has blueprints');
+  await bpPill.click();
+  await page.locator('[data-aoc-section="bp-popover"].aoc-visible').waitFor({ state: 'visible' });
+  await page.locator('[data-aoc-action="apply-blueprint"][data-aoc-value="0"]').click();
+  assert.equal(await page.locator('[data-aoc-input="target-name"]').inputValue(), '翠玉澄明药剂');
+  assert.equal(await page.locator('[data-aoc-input="blueprint"]').getAttribute('aria-checked'), 'true');
+  // Toggle blueprint switch off and restore 镜霜隐息露 to continue existing switch & batch assertions
+  await page.locator('[data-aoc-input="blueprint"]').click();
 
   // Fill product name & verify modern role="switch" blueprint pill toggle unlocks final batch quantity
   await page.locator('[data-aoc-input="target-name"]').fill('镜霜隐息露');
@@ -416,6 +564,10 @@ async function runScenario(browser, config) {
   assert.match(finalTextareaVal, /前道处理：先将\[望他莲×1\]/);
   assert.match(finalTextareaVal, /原版基准DC：保持不变/);
   assert.match(finalTextareaVal, /神秘学调剂检定加值：\+\d+/);
+  assert.match(finalTextareaVal, /秘仪演进脉络：/);
+  assert.match(finalTextareaVal, /感官与成器意象种子：/);
+  assert.match(finalTextareaVal, /严禁在正文或物品描述中直接照抄/);
+  assert.doesNotMatch(finalTextareaVal, /气机向【/);
   assert.doesNotMatch(finalTextareaVal, /神秘学调剂DC修正|修正后等效|DC\s*-\d+/);
   assert.doesNotMatch(finalTextareaVal, /<action_info>/i);
 

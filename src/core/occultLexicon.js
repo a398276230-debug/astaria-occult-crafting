@@ -223,8 +223,11 @@ function extractStarsFromText(text) {
             continue;
           }
         }
-        if (token === '钟摆' && !parenMatch && seg[idx + token.length] === '草') {
-          continue;
+        if (token === '钟摆' && !parenMatch) {
+          const afterPendulum = seg.slice(idx + token.length, idx + token.length + 2);
+          if (afterPendulum.startsWith('草') || afterPendulum === '调和') {
+            continue;
+          }
         }
         if (token === '赤月' || token === '银月' || token === '青月' || token === '月坠') {
           // Exact moon/star names are unambiguous
@@ -325,6 +328,37 @@ function computeTriPrimaFromStars(stars) {
   };
 }
 
+const COMPOUND_HE_WORD_RE = /(?:调和|温和|柔和|亲和|中和|饱和|谐和|附和|平和|融和|混和|和煦|和谐|和缓|和平|和风|和鸣)/;
+
+function splitOccultAspectKeywords(parts) {
+  const out = [];
+  const rawJoined = parts.join('、');
+  const commaChunks = rawJoined.split(/[、，,\/]+/);
+  for (let i = 0; i < commaChunks.length; i++) {
+    const chunk = commaChunks[i].trim();
+    if (!chunk) continue;
+    const yuParts = chunk.split(/与+/);
+    for (let j = 0; j < yuParts.length; j++) {
+      const piece = yuParts[j].trim();
+      if (!piece) continue;
+      // Split on conjunction "和" ONLY when it is not part of a compound word like "药性调和" / "温和"
+      if (piece.indexOf('和') > 0 && piece.indexOf('和') < piece.length - 1 && !COMPOUND_HE_WORD_RE.test(piece)) {
+        const heParts = piece.split('和').map((s) => s.trim()).filter(Boolean);
+        if (heParts.length >= 2 && heParts.every((s) => s.length >= 2)) {
+          for (let k = 0; k < heParts.length; k++) {
+            if (heParts[k].length <= 12) out.push(heParts[k]);
+          }
+          continue;
+        }
+      }
+      if (piece.length <= 12) {
+        out.push(piece);
+      }
+    }
+  }
+  return out;
+}
+
 function parseOccultClause(occultRaw) {
   const text = String(occultRaw || '').trim();
   let essenceHead = '';
@@ -334,12 +368,7 @@ function parseOccultClause(occultRaw) {
   const dotParts = mainClause.split(/[·・•]/).map((p) => p.trim()).filter(Boolean);
   if (dotParts.length >= 2) {
     essenceHead = dotParts[0];
-    aspectKeywords = dotParts
-      .slice(1)
-      .join('与')
-      .split(/[与和、，,\/]+/)
-      .map((k) => k.trim())
-      .filter((k) => k.length > 0 && k.length <= 12);
+    aspectKeywords = splitOccultAspectKeywords(dotParts.slice(1));
   } else if (dotParts.length === 1 && dotParts[0].length <= 12) {
     essenceHead = dotParts[0];
   }

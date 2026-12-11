@@ -297,3 +297,54 @@ test('AstariaProvider merges creature/plant/material catalogs, sanitizes https?:
   assert.equal(lotus.imageUrl, 'https://cdn.example.com/lotus.webp');
   assert.equal(scale.imageUrl, 'https://cdn.example.com/serpent.webp');
 });
+
+test('Anti-parroting directive & 4-phase opus progression across all 4 disciplines, plus plain craft fallback', () => {
+  const { buildPlainMaterialProfile } = require('../src/core/itemMatcher.js');
+
+  const expectedArcs = [
+    { disc: 'alchemy', re: /黑化剥离.*白化澄洗.*黄化启明.*红化凝成/ },
+    { disc: 'forging', re: /炽熔破杂.*叠锻塑骨.*媒淬定魂.*锋成鸣啸/ },
+    { disc: 'cooking', re: /净材醒味.*猛火催香.*文汤融韵.*收汁封味/ },
+    { disc: 'tailoring', re: /理丝定经.*引梭交纬.*浸媒固色.*收针敛芒/ }
+  ];
+
+  for (const item of expectedArcs) {
+    const reaction = evaluateCraftingReaction({
+      discipline: item.disc,
+      craftTier: 'final',
+      targetQuality: '优良',
+      slots: {
+        primary: slotOf('熔岩火岩', '优良'),
+        secondary: slotOf('六角霜花', '优良'),
+        medium: slotOf('山泉活水', '普通')
+      }
+    });
+    const composed = composeBlackboxAndRiddle(reaction);
+    const text = buildReactionActionText({ reaction, composed, targetName: '测试秘器' });
+
+    assert.match(text, /秘仪演进脉络：/, item.disc + ' missing opus arc line');
+    assert.match(text, item.re, item.disc + ' missing 4-phase progression');
+    assert.match(text, /感官与成器意象种子：/, item.disc + ' missing sensory seeds line');
+    assert.match(text, /叙事表现与禁复读要求：/, item.disc + ' missing anti-parroting line');
+    assert.match(text, /严禁在正文或物品描述中直接照抄/, item.disc + ' missing explicit anti-parroting guard');
+    assert.doesNotMatch(text, /气机向【/, item.disc + ' must not emit old bracket keyword dump');
+    assert.doesNotMatch(text, /<action_info>/i, item.disc + ' must not emit <action_info>');
+    assert.doesNotMatch(composed.directive.sensorySeedsText, /[+-]\s*\d+\s*[%％点]/);
+  }
+
+  // Pure plain crafting degrades cleanly to honest craftsmanship without mystical/ancient-script flair
+  const plainA = { displayName: '精铁锭', quality: '普通', useQty: 1, profile: buildPlainMaterialProfile('精铁锭', { type: '矿石材料' }, '普通') };
+  const plainB = { displayName: '粗木炭', quality: '普通', useQty: 1, profile: buildPlainMaterialProfile('粗木炭', { type: '燃料材料' }, '普通') };
+  const plainReaction = evaluateCraftingReaction({
+    discipline: 'forging',
+    craftTier: 'final',
+    targetQuality: '普通',
+    slots: { primary: plainA, secondary: plainB }
+  });
+  const plainComposed = composeBlackboxAndRiddle(plainReaction);
+  const plainText = buildReactionActionText({ reaction: plainReaction, composed: plainComposed, targetName: '熟铁短刀' });
+  assert.equal(plainComposed.directive.isAllPlain, true);
+  assert.match(plainText, /烧红脱渣.*叠打塑形.*浸水淬火.*磨砺收锋/);
+  assert.match(plainText, /不强行添加神秘学异象或古文字铭文/);
+  assert.doesNotMatch(plainText, /卢恩符文|希伯来文|天城文|突厥/);
+});

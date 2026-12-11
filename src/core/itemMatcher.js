@@ -13,17 +13,22 @@ const QUALITY_NAMES_LIST = ['神话', '传说', '史诗', '稀有', '优良', '�
 const DISQUALIFIED_TYPE_KEYWORDS = [
   '武器', '兵器', '长剑', '短剑', '法杖', '弓箭', '防具', '护甲', '头盔', '靴子', '盾牌',
   '装备', '饰品', '戒指', '项链', '货币', '金币', '银币', '铜币', '钱币', '金钱',
-  '钥匙', '信物', '任务物品', '任务道具', '证件', '许可', '图纸', '配方书', '卷轴成品',
-  '药水', '药剂成品', '料理成品', '餐食成品', '时装', '消耗品成品',
+  '钥匙', '信物', '任务物品', '任务道具', '证件', '许可', '图纸', '配方', '配方书', '图谱', '设计图', '卷轴成品',
+  '药水', '药剂成品', '料理成品', '餐食成品', '时装', '消耗品成品', '消耗品',
   '地图', '书信', '信件', '日记', '笔记', '书籍', '古籍', '杂物', '垃圾', '损坏', '腐烂', '发霉'
 ];
 
 const DISQUALIFIED_NAME_SUFFIXES = [
   '铁剑', '长剑', '短剑', '长弓', '战斧', '匕首', '法杖', '盾牌', '胸甲', '头盔', '战靴',
   '金币', '银币', '铜币', '通行证', '许可证', '介绍信', '门钥匙', '密室钥匙', '药水', '汤药',
+  '图纸', '配方', '配方书', '设计图', '图谱', '卷轴',
   '地图', '海图', '信件', '手札', '日记', '账本', '徽章', '勋章', '戒指', '项链', '耳环', '手镯',
   '法袍', '长袍', '斗篷', '披风', '皮靴', '布鞋', '护手', '面包'
 ];
+
+const BLUEPRINT_TAG_RE = /图纸|配方|图谱|设计图|制法|仪轨卷/;
+const BLUEPRINT_NAME_SUFFIX_RE = /(?:图纸|配方书|配方|设计图|图谱|秘方卷轴)$/;
+const DISQUALIFIED_TAG_RE = /^(?:武器|兵器|防具|护甲|装备|成品装备|饰品|货币|任务道具|钥匙|杂物)$/;
 
 const DISQUALIFIED_NAME_PREFIXES_RE = /^(?:发霉的?|腐烂的?|破损的?|废弃的?|残破的?)/;
 
@@ -104,6 +109,37 @@ function isDisqualifiedByType(typeText) {
   }
   for (let i = 0; i < DISQUALIFIED_TYPE_KEYWORDS.length; i++) {
     if (text.indexOf(DISQUALIFIED_TYPE_KEYWORDS[i]) >= 0) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isBlueprintRawItem(rawItem, cleanedBaseName) {
+  if (!rawItem) return false;
+  const tags = Array.isArray(rawItem.tags) ? rawItem.tags : [];
+  for (let i = 0; i < tags.length; i++) {
+    if (BLUEPRINT_TAG_RE.test(String(tags[i] || ''))) {
+      return true;
+    }
+  }
+  const typeText = String(rawItem.type || rawItem.category || '').trim();
+  if (typeText && BLUEPRINT_TAG_RE.test(typeText)) {
+    return true;
+  }
+  const base = cleanedBaseName != null ? String(cleanedBaseName).trim() : cleanItemName(rawItem.rawName || '').baseName;
+  if (base && BLUEPRINT_NAME_SUFFIX_RE.test(base)) {
+    return true;
+  }
+  return false;
+}
+
+function isDisqualifiedByTags(tags) {
+  if (!Array.isArray(tags) || tags.length === 0) return false;
+  for (let i = 0; i < tags.length; i++) {
+    const t = String(tags[i] || '').trim();
+    if (!t) continue;
+    if (BLUEPRINT_TAG_RE.test(t) || DISQUALIFIED_TAG_RE.test(t)) {
       return true;
     }
   }
@@ -366,7 +402,10 @@ function matchInventoryItem(rawItem, matcherIndex, options) {
   const cleaned = cleanItemName(rawItem.rawName);
   if (!cleaned.baseName) return null;
 
-  // Hard filter explicitly disqualified types (weapons/armor/currency/keys)
+  // Hard filter blueprints & explicitly disqualified tags/types before any catalog/wild parsing
+  if (isBlueprintRawItem(rawItem, cleaned.baseName) || isDisqualifiedByTags(rawItem.tags)) {
+    return null;
+  }
   if (isDisqualifiedByType(rawItem.type || rawItem.category)) {
     return null;
   }
@@ -465,6 +504,8 @@ module.exports = {
   QUALITY_NAMES_LIST,
   normalizeMatchKey,
   cleanItemName,
+  isBlueprintRawItem,
+  isDisqualifiedByTags,
   isDisqualifiedByType,
   isDisqualifiedByName,
   isPlainCraftableMaterial,

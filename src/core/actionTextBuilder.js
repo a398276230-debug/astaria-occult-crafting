@@ -93,7 +93,7 @@ function buildReactionActionText(params) {
   lines.push('- 天时与配伍：' + summary);
 
   lines.push(
-    '- 原版基准DC：保持不变（' + reaction.effectiveQuality + '品质基准 DC ' + reaction.baseDc + '）'
+    '- 原版基准DC：保持不变（' + reaction.effectiveQuality + '品质基准 DC ' + reaction.baseDc + '）；各材料/工坊器具/专长自带的原版DC修正按原版协议另计'
   );
   lines.push(
     '- 神秘学调剂检定加值：' + formatCheckBonus(reaction.checkBonus) +
@@ -107,14 +107,22 @@ function buildReactionActionText(params) {
     lines.push('- 管制许可提示：' + reaction.controlledLicenseWarning);
   }
 
-  const riddleText = composed && composed.riddle && composed.riddle.fullText
-    ? sanitizeNoStatNumbers(composed.riddle.fullText)
-    : '「器中气机平稳流转，成器之韵静待揭晓。」';
-
   lines.push(
     '- ' + shell.riddleHeading + '（仅作过程异象与检定成功/精益求精时的词条延伸方向，具体成败、损耗与数值区间严格服从d20检定与<品质效果限定规则>）：'
   );
-  lines.push('  ' + riddleText);
+
+  const directive = composed && composed.directive;
+  if (directive && directive.opusArcText) {
+    lines.push('  · 秘仪演进脉络：' + sanitizeNoStatNumbers(directive.opusArcText));
+    lines.push('  · 感官与成器意象种子：' + sanitizeNoStatNumbers(directive.sensorySeedsText));
+    lines.push('  · 叙事表现与禁复读要求：' + sanitizeNoStatNumbers(directive.antiParrotRuleText));
+  } else {
+    const riddleText = composed && composed.riddle && composed.riddle.fullText
+      ? sanitizeNoStatNumbers(composed.riddle.fullText)
+      : '器中气机平稳流转，成器之韵静待揭晓。';
+    lines.push('  · 感官与成器意象种子：' + riddleText);
+    lines.push('  · 叙事表现与禁复读要求：严禁在正文或物品描述中直接照抄提示原词原句；请将其转译为具体的工匠手法与感官细节，严禁越权自行设定规则外数值。');
+  }
 
   return lines.join('\n');
 }
