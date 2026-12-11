@@ -383,7 +383,9 @@ async function runScenario(browser, config) {
     name + ': 虹冠羽 parsed stars mismatch'
   );
   assert.ok(featherDiag.reaction.triPrima.sulfur > 0, name + ': 虹冠羽 must contribute sulfur triPrima');
-  await page.locator('.aoc-slot[data-aoc-slot="catalyst"] [data-aoc-action="clear-slot"]').click();
+  await page.locator('.aoc-slot-orb[data-aoc-slot="catalyst"]').click();
+  await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="clear-slot"][data-aoc-slot="catalyst"]').click();
+  await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="collapse-slot"]').first().click();
   if (isMobile) {
     await page.locator('[data-aoc-action="open-drawer"]').click();
   }
@@ -421,8 +423,8 @@ async function runScenario(browser, config) {
     slotEl.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
   }, mithrilStackId);
   assert.equal(
-    await page.locator('.aoc-slot[data-aoc-slot="secondary"] .aoc-slot-item-name').count(),
-    0,
+    await page.locator('.aoc-slot-orb[data-aoc-slot="secondary"]').getAttribute('data-aoc-slot-item'),
+    null,
     name + ': secondary slot must remain empty after blocked click & drop'
   );
 
@@ -430,7 +432,9 @@ async function runScenario(browser, config) {
   if (isMobile) {
     await page.locator('[data-aoc-action="close-drawer"]').click();
   }
-  await page.locator('.aoc-slot[data-aoc-slot="primary"] [data-aoc-action="clear-slot"]').click();
+  await page.locator('.aoc-slot-orb[data-aoc-slot="primary"]').click();
+  await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="clear-slot"][data-aoc-slot="primary"]').click();
+  await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="collapse-slot"]').first().click();
   if (isMobile) {
     await page.locator('[data-aoc-action="open-drawer"]').click();
   }
@@ -439,12 +443,14 @@ async function runScenario(browser, config) {
   assert.equal(await mithrilCard.getAttribute('draggable'), 'true', name + ': mithril draggable must restore to true');
   await mithrilCard.locator('[data-aoc-action="assign-slot"][data-aoc-slot="secondary"]').click();
   assert.equal(
-    await page.locator('.aoc-slot[data-aoc-slot="secondary"] .aoc-slot-item-name').textContent(),
+    await page.locator('.aoc-slot-orb[data-aoc-slot="secondary"]').getAttribute('data-aoc-slot-item'),
     '秘银',
     name + ': mithril must be assignable to secondary after primary is cleared'
   );
   // Clear secondary to proceed with main crafting scenario
-  await page.locator('.aoc-slot[data-aoc-slot="secondary"] [data-aoc-action="clear-slot"]').click();
+  await page.locator('.aoc-slot-orb[data-aoc-slot="secondary"]').click();
+  await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="clear-slot"][data-aoc-slot="secondary"]').click();
+  await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="collapse-slot"]').first().click();
   if (isMobile) {
     await page.locator('[data-aoc-action="open-drawer"]').click();
   }
@@ -527,11 +533,11 @@ async function runScenario(browser, config) {
     assert.match(flyoutGeom.styleLeft, /^\d+px$/, name + ': desktop flyout left must be integer px');
     assert.match(flyoutGeom.styleTop, /^\d+px$/, name + ': desktop flyout top must be integer px');
 
-    // Pin flyout via peek button, switch to open mode and verify S 0.85 becomes visible, then switch back to blackbox
+    // Pin flyout via peek button, switch to open mode and verify v0.4 numeric TriPrima becomes visible, then switch back to blackbox
     await herbCard.locator('[data-aoc-action="peek-item"]').click();
     await page.locator('[data-aoc-action="set-reveal"][data-aoc-value="open"]').click();
     const flyoutTextOpen = await flyoutEl.textContent();
-    assert.match(flyoutTextOpen, /S\s*0\.85/, name + ': open-mode flyout should show numeric TriPrima');
+    assert.match(flyoutTextOpen, /S\s*0\.98/, name + ': open-mode flyout should show v0.4 numeric TriPrima');
     await page.locator('[data-aoc-action="set-reveal"][data-aoc-value="blackbox"]').click();
     await flyoutEl.locator('[data-aoc-action="close-flyout"]').click();
   } else {
@@ -572,7 +578,10 @@ async function runScenario(browser, config) {
   assert.equal(await page.locator('[data-aoc-warning="same-quality"]').count(), 1, name + ': expected same-quality warning');
   assert.equal(await page.locator('[data-aoc-warning="controlled"]').count(), 1, name + ': expected controlled license warning');
 
-  // Step 3: Replace primary with 六角霜花(优良) and add 山泉活水(普通) as medium
+  // Step 3: Clear primary via orb expand -> clear -> collapse, then add 六角霜花(优良) and 山泉活水(普通)
+  await page.locator('.aoc-slot-orb[data-aoc-slot="primary"]').click();
+  await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="clear-slot"][data-aoc-slot="primary"]').click();
+  await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="collapse-slot"]').first().click();
   if (isMobile) {
     await page.locator('[data-aoc-action="open-drawer"]').click();
   }
@@ -581,6 +590,38 @@ async function runScenario(browser, config) {
     await page.locator('[data-aoc-action="open-drawer"]').click();
   }
   await page.locator('.aoc-inv-card[data-aoc-item="山泉活水"] [data-aoc-action="assign-slot"][data-aoc-slot="medium"]').click();
+
+  // v0.4.0 Floating Orb -> Expanded Glass Stage Panel multi-item check
+  if (isMobile) {
+    await page.locator('[data-aoc-action="open-drawer"]').click();
+  }
+  await page.locator('.aoc-inv-card[data-aoc-item="晨露白银草"] [data-aoc-action="assign-slot"][data-aoc-slot="primary"]').click();
+  await page.locator('.aoc-slot-orb[data-aoc-slot="primary"]').click();
+  await page.locator('[data-aoc-role="slot-stage-panel"]').waitFor({ state: 'visible' });
+  assert.equal(
+    await page.locator('[data-aoc-role="slot-stage-panel"] .aoc-slot-chip[data-aoc-slot="primary"]').count(),
+    2,
+    name + ': expanded primary panel must display 2 full material rows'
+  );
+  await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="remove-slot-item"][data-aoc-slot="primary"]').last().click();
+  assert.equal(
+    await page.locator('[data-aoc-role="slot-stage-panel"] .aoc-slot-chip[data-aoc-slot="primary"]').count(),
+    1,
+    name + ': removing one row from primary panel must leave 1 item'
+  );
+  await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="collapse-slot"]').first().click();
+  assert.equal(
+    await page.locator('[data-aoc-role="slot-stage-panel"]').count(),
+    0,
+    name + ': collapsing panel must return to floating orbs'
+  );
+
+  // v0.4.0 Blueprint + Self-Recipe Grimoire tabs inside bp-popover
+  await page.locator('[data-aoc-action="toggle-bp-popover"]').click();
+  await page.locator('[data-aoc-section="bp-popover"].aoc-visible').waitFor({ state: 'visible' });
+  await page.locator('[data-aoc-action="set-grimoire-tab"][data-aoc-value="recipes"]').click();
+  await page.locator('[data-aoc-action="set-grimoire-tab"][data-aoc-value="blueprints"]').click();
+  await page.locator('[data-aoc-section="bp-popover"] [data-aoc-action="close-popovers"]').click();
 
   // Verify blueprint library pill detects 翠玉澄明药剂图纸 and one-click applies target + blueprint switch
   const bpPill = page.locator('[data-aoc-action="toggle-bp-popover"]');
@@ -611,10 +652,10 @@ async function runScenario(browser, config) {
   assert.equal(await bpSwitch.getAttribute('aria-checked'), 'false', name + ': blueprint switch must toggle back to false');
   await page.locator('[data-aoc-input="target-qty"]').fill('1');
 
-  // Verify default mode is Pure Blackbox (no checkBonus or DC +/- number in preview rail)
+  // Verify default mode is Pure Blackbox (no dcMod or lossScore numbers in preview rail)
   const previewBlackbox = await page.locator('[data-aoc-section="preview"]').textContent();
   assert.match(previewBlackbox, /炉内黑箱感官视窗/);
-  assert.doesNotMatch(previewBlackbox, /(?:DC|检定)\s*[+-]\d+/);
+  assert.doesNotMatch(previewBlackbox, /(?:DC|检定|损耗)\s*[+-]\d+/);
 
   // Check zero horizontal overflow in both desktop and mobile viewports
   const overflowBlackbox = await page.evaluate(() => ({
@@ -627,29 +668,28 @@ async function runScenario(browser, config) {
   assert.equal(overflowBlackbox.docOverflow, false, name + ': document horizontal overflow detected');
   assert.equal(overflowBlackbox.shellOverflow, false, name + ': workbench shell horizontal overflow detected');
 
-  // Toggle to Open Mode and verify vertical TriPrima tubes + checkBonus card + slide-over inspector drawer
+  // Toggle to Open Mode and verify vertical TriPrima tubes + dcMod card + slide-over inspector drawer
   await page.locator('[data-aoc-action="set-reveal"][data-aoc-value="open"]').click();
   const previewOpen = await page.locator('[data-aoc-section="preview"]').textContent();
-  assert.match(previewOpen, /明牌算子与检定加值解析/);
-  assert.match(previewOpen, /原版基准 DC 保持不变/);
+  assert.match(previewOpen, /明牌算子与\s*DC\s*修正解析/);
   assert.match(previewOpen, /硫 S/);
   assert.match(previewOpen, /汞 M/);
   assert.match(previewOpen, /盐 L/);
-  assert.match(previewOpen, /检定(?:加成|减值)?\s*[+-±]\d+/);
+  assert.match(previewOpen, /DC\s*(?:[+-±]\d+|\d+)/);
 
   // Open slide-over inspector drawer and verify operators + action preview render cleanly
   await page.locator('[data-aoc-section="footer"] [data-aoc-action="toggle-inspector"]').click();
   await page.locator('[data-aoc-section="inspector"].aoc-visible').waitFor({ state: 'visible' });
   const inspectorText = await page.locator('[data-aoc-section="inspector"]').textContent();
   assert.match(inspectorText, /镜霜隐息露/);
-  assert.match(inspectorText, /原版基准DC：保持不变/);
+  assert.match(inspectorText, /原版品质基准DC/);
   await page.locator('[data-aoc-section="inspector"] [data-aoc-action="toggle-inspector"]').click();
 
   // Verify custom prompt settings popover (modern role="switch" + localStorage persistence)
   await page.locator('[data-aoc-action="toggle-settings-popover"]').click();
   await page.locator('[data-aoc-section="settings-popover"].aoc-visible').waitFor({ state: 'visible' });
-  assert.match(await page.locator('.aoc-version-number').textContent(), /v0\.3\.2/, name + ': version card must show current build version');
-  assert.match(await page.locator('.aoc-version-meta').textContent(), /规范 v0\.3/, name + ': version card must show spec baseline');
+  assert.match(await page.locator('.aoc-version-number').textContent(), /v0\.4\.0/, name + ': version card must show current build version');
+  assert.match(await page.locator('.aoc-version-meta').textContent(), /规范 v0\.4/, name + ': version card must show spec baseline');
   await page.locator('[data-aoc-action="adjust-font-scale"][data-aoc-value="1"]').click();
   assert.equal(await page.locator('[data-aoc-role="font-scale-value"]').textContent(), '105%');
   assert.equal(await page.locator('[data-aoc-role="workbench-overlay"]').evaluate((el) => el.style.getPropertyValue('--aoc-font-scale')), '1.05');
@@ -768,12 +808,11 @@ async function runScenario(browser, config) {
   assert.match(finalTextareaVal, /^我轻拭坩埚沿口，开始调剂。\n\n【发起生产制作】/);
   assert.match(finalTextareaVal, /镜霜隐息露/);
   assert.match(finalTextareaVal, /前道处理：先将\[望他莲×1\]/);
-  assert.match(finalTextareaVal, /原版基准DC：保持不变/);
+  assert.match(finalTextareaVal, /原版品质基准DC：/);
   assert.match(finalTextareaVal, /炼金溶媒：油相（秘油 \/ 脂膏溶媒）/);
-  assert.match(finalTextareaVal, /神秘学调剂检定加值：\+\d+/);
+  assert.match(finalTextareaVal, /神秘学配伍DC修正：DC\s*(?:-\d+|±0|\+\d+)/);
   assert.match(finalTextareaVal, /釜中征兆与成器叙事方向：\n  请保持克制隐喻风格（镜霜隐息露）/);
-  assert.doesNotMatch(finalTextareaVal, /秘仪演进脉络|感官与成器意象种子/);
-  assert.doesNotMatch(finalTextareaVal, /神秘学调剂DC修正|修正后等效|DC\s*-\d+/);
+  assert.doesNotMatch(finalTextareaVal, /秘仪演进脉络|感官与成器意象种子|lossScore/i);
   assert.doesNotMatch(finalTextareaVal, /<action_info>/i);
 
   const dispatchedEvents = await page.evaluate(() => window.__INPUT_EVENTS__);
@@ -784,8 +823,8 @@ async function runScenario(browser, config) {
 
   // Real production hot-update wiring: custom manifest -> download -> validate -> destroy -> eval -> new API
   const updatedBundle = bundleCode
-    .replace('// @version v0.3.2', '// @version v0.3.3')
-    .replace("const AOC_VERSION = '0.3.2';", "const AOC_VERSION = '0.3.3';");
+    .replace('// @version v0.4.0', '// @version v0.4.1')
+    .replace("const AOC_VERSION = '0.4.0';", "const AOC_VERSION = '0.4.1';");
   assert.notEqual(updatedBundle, bundleCode, name + ': failed to create hot-update fixture');
   await page.waitForTimeout(420);
   if (!await page.locator('#aoc-workbench-overlay.aoc-open').count()) {
@@ -796,7 +835,7 @@ async function runScenario(browser, config) {
     window.fetch = async (input, init) => {
       const url = String(input);
       if (url === 'https://updates.example/aoc.json') {
-        return new Response(JSON.stringify({ version: 'v0.3.3', url: 'https://updates.example/aoc.js', notes: 'E2E hot update' }), { status: 200 });
+        return new Response(JSON.stringify({ version: 'v0.4.1', url: 'https://updates.example/aoc.js', notes: 'E2E hot update' }), { status: 200 });
       }
       if (url === 'https://updates.example/aoc.js') return new Response(source, { status: 200 });
       return originalFetch(input, init);
@@ -806,9 +845,9 @@ async function runScenario(browser, config) {
   await page.locator('[data-aoc-action="set-update-channel"][data-aoc-value="custom"]').click();
   await page.locator('[data-aoc-input="update-manifest"]').fill('https://updates.example/aoc.json');
   await page.locator('[data-aoc-action="check-updates"]').click();
-  await page.locator('[data-aoc-role="update-badge"]').filter({ hasText: '可更新 v0.3.3' }).waitFor({ state: 'visible' });
+  await page.locator('[data-aoc-role="update-badge"]').filter({ hasText: '可更新 v0.4.1' }).waitFor({ state: 'visible' });
   await page.locator('[data-aoc-action="apply-update"]').click();
-  await page.waitForFunction(() => window.__AOC_API__ && window.__AOC_API__.version === '0.3.3');
+  await page.waitForFunction(() => window.__AOC_API__ && window.__AOC_API__.version === '0.4.1');
   assert.equal(await page.locator('#aoc-floating-launcher').count(), 1, name + ': hot update must leave exactly one launcher');
   assert.equal(await page.locator('#aoc-workbench-overlay').count(), 1, name + ': hot update must leave exactly one workbench overlay');
 

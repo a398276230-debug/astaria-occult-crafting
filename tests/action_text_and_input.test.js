@@ -55,22 +55,23 @@ test('Action text conforms to Template A & B, forbids fabricated <action_info> a
   assert.match(textA, /^【发起生产制作】/);
   assert.match(textA, /炼金（智力） · 成品/);
   assert.match(textA, /前道处理：先将\[望他莲×1\]/);
-  assert.match(textA, /原版基准DC：保持不变（优良品质基准 DC 10）/);
-  assert.match(textA, /神秘学调剂检定加值：\+\d+/);
-  assert.doesNotMatch(textA, /修正后等效|神秘学调剂DC修正|DC\s*-\d+/);
+  assert.match(textA, /原版品质基准DC：优良品质基准值 10（保持原值/);
+  assert.match(textA, /神秘学配伍DC修正：DC (?:-?\d+|±0|\+\d+)/);
+  assert.match(textA, /保底不低于 5/);
   assert.match(textA, /釜中征兆与成器叙事方向/);
   // Must NEVER fabricate <action_info> or concrete stat numbers
   assert.doesNotMatch(textA, /<action_info>/i);
   assert.doesNotMatch(composed.riddle.fullText, /[+-]\s*\d+\s*[%％点]/);
   assert.doesNotMatch(composed.riddle.fullText, /\b\d*d\d+\b/i);
-  // Blackbox sensory text must NOT expose numeric checkBonus or DC deltas
+  // Blackbox sensory text must NOT expose numeric checkBonus or DC deltas or lossScore
   const bbBlob = [
     composed.blackbox.sensoryVisual,
     composed.blackbox.balanceHint,
     composed.blackbox.skyWhisper,
+    composed.blackbox.lossSensory,
     ...composed.blackbox.fragments
   ].join(' ');
-  assert.doesNotMatch(bbBlob, /(?:DC|检定)\s*[+-]?\d+/i);
+  assert.doesNotMatch(bbBlob, /(?:DC|检定|损耗)\s*[+-]?\d+/i);
   assert.match(composed.blackbox.skyWhisper, /顺服/);
 
   // Template B: Pure basic preprocessing
@@ -327,17 +328,17 @@ test('Classic restrained riddle is default and optional customPrompt supports ap
   assert.match(editableDefault, /「柔润灵媒化作桥梁托住冰火两极/);
   assert.match(editableDefault, /d20检定与<品质效果限定规则>/);
 
-  // Append mode with placeholders
+  // Append mode with placeholders (both {{加值}} legacy alias and {{DC修正}} map to DC -n)
   const appended = buildReactionActionText({
     reaction,
     composed,
     targetName: '冰火调和露',
     customPromptEnabled: true,
     customPromptMode: 'append',
-    customPromptText: '侧重{{行业}}的静默留白感，目标《{{目标}}》（{{品质}}，{{加值}}）'
+    customPromptText: '侧重{{行业}}的静默留白感，目标《{{目标}}》（{{品质}}，{{加值}} / {{DC修正}}）'
   });
   assert.match(appended, /「柔润灵媒化作桥梁托住冰火两极/);
-  assert.match(appended, /- 自定义叙事提示：侧重炼金的静默留白感，目标《冰火调和露》（优良，\+\d+）/);
+  assert.match(appended, /- 自定义叙事提示：侧重炼金的静默留白感，目标《冰火调和露》（优良，DC -\d+ \/ DC -\d+）/);
 
   // Replace mode with {{征兆}} placeholder
   const replaced = buildReactionActionText({

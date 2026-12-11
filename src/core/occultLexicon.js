@@ -8,7 +8,8 @@ const LUMINARIES = aocDeepFreeze({
     name: '日曜',
     title: '至纯之硫',
     triPrima: { sulfur: 1.0, mercury: 0.0, salt: 0.2 },
-    polarity: { heat: 2, order: 1 },
+    field: { temp: 0.6, flux: -1.5 },
+    polarity: { heat: 0.6, order: 1.5 },
     role: '提纯赋性、驱散腐毒、稳定升华'
   },
   mars: {
@@ -16,7 +17,8 @@ const LUMINARIES = aocDeepFreeze({
     name: '火曜',
     title: '狂暴之硫',
     triPrima: { sulfur: 1.2, mercury: 0.0, salt: 0.0 },
-    polarity: { heat: 3, order: -2 },
+    field: { temp: 1.8, flux: 2.8 },
+    polarity: { heat: 1.8, order: -2.8 },
     role: '猛烈催化、破壁熔炼、高危放大'
   },
   venus: {
@@ -24,7 +26,8 @@ const LUMINARIES = aocDeepFreeze({
     name: '金曜',
     title: '芬芳之硫与柔润之汞',
     triPrima: { sulfur: 0.5, mercury: 0.6, salt: 0.0 },
-    polarity: { heat: 1, order: 0 },
+    field: { temp: -0.6, flux: 0.4 },
+    polarity: { heat: -0.6, order: -0.4 },
     role: '芳香浸提、感官致幻、柔化暴烈'
   },
   moon: {
@@ -32,7 +35,8 @@ const LUMINARIES = aocDeepFreeze({
     name: '月曜',
     title: '流动之汞',
     triPrima: { sulfur: 0.0, mercury: 1.1, salt: 0.0 },
-    polarity: { heat: -1, order: -1 },
+    field: { temp: -1.8, flux: 2.0 },
+    polarity: { heat: -1.8, order: -2.0 },
     role: '灵性溶剂、镜像双相、牵引潮汐'
   },
   mercury: {
@@ -40,7 +44,8 @@ const LUMINARIES = aocDeepFreeze({
     name: '水曜',
     title: '调和之汞',
     triPrima: { sulfur: 0.0, mercury: 1.0, salt: 0.2 },
-    polarity: { heat: 0, order: 2 },
+    field: { temp: 0.9, flux: -2.0 },
+    polarity: { heat: 0.9, order: 2.0 },
     role: '万能中和剂、降噪稳态、精准控时'
   },
   jupiter: {
@@ -48,7 +53,8 @@ const LUMINARIES = aocDeepFreeze({
     name: '木曜',
     title: '生命之汞与温润之盐',
     triPrima: { sulfur: 0.1, mercury: 0.6, salt: 0.6 },
-    polarity: { heat: 1, order: 1 },
+    field: { temp: 1.6, flux: 0.6 },
+    polarity: { heat: 1.6, order: -0.6 },
     role: '有机生发、草木基底、缓冲毒性'
   },
   saturn: {
@@ -56,7 +62,8 @@ const LUMINARIES = aocDeepFreeze({
     name: '土曜',
     title: '恒定与死寂之盐',
     triPrima: { sulfur: 0.0, mercury: 0.0, salt: 1.2 },
-    polarity: { heat: -3, order: 3 },
+    field: { temp: -0.4, flux: -1.8 },
+    polarity: { heat: -0.4, order: 1.8 },
     role: '结晶定型、封存锁咒、极性反转'
   }
 });
@@ -71,40 +78,171 @@ const LUMINARY_BY_CN = aocDeepFreeze({
   '土曜': 'saturn'
 });
 
+// 26 named stars aligned with v5.280.23.3 & worldbook uid:38 — 26/26 unique fingerprints
 const STAR_LEXICON = aocDeepFreeze([
   // 日曜 (2)
-  { starName: '太阳', aliases: ['烈日'], luminary: 'sun', tier: 'primary', weight: 1.0 },
-  { starName: '长明星', aliases: [], luminary: 'sun', tier: 'secondary', weight: 0.7 },
+  {
+    starName: '太阳', aliases: ['烈日'], luminary: 'sun', tier: 'primary', weight: 1.0,
+    dTri: { s: 0.10, m: 0.0, l: 0.0 }, field: { temp: 1.1, flux: -1.6 },
+    phaseBias: 'CONJUNCTION', starTrait: 'sun-sovereign', traitLabel: '祝圣恒光',
+    daytimeVisible: true, orbitAngle: 0
+  },
+  {
+    starName: '长明星', aliases: [], luminary: 'sun', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.05, m: 0.08, l: 0.10 }, field: { temp: -0.4, flux: -2.0 },
+    phaseBias: 'COAGULATION', starTrait: 'sun-longstar-preserve', traitLabel: '余温守恒',
+    lossBonus: -6, orbitAngle: 14
+  },
   // 火曜 (3)
-  { starName: '炽炬星', aliases: ['炽炬'], luminary: 'mars', tier: 'primary', weight: 1.0 },
-  { starName: '赤月', aliases: ['火月'], luminary: 'mars', tier: 'secondary', weight: 0.7 },
-  { starName: '离调星', aliases: ['离调'], luminary: 'mars', tier: 'secondary', weight: 0.7, extraSalt: 0.3 },
+  {
+    starName: '炽炬星', aliases: ['炽炬'], luminary: 'mars', tier: 'primary', weight: 1.0,
+    dTri: { s: 0.15, m: 0.0, l: 0.0 }, field: { temp: 2.6, flux: 2.8 },
+    phaseBias: 'CALCINATION', starTrait: 'mars-torch-furnace', traitLabel: '炽炬破壁',
+    daytimeVisible: true, sundayBoost: true, orbitAngle: 92
+  },
+  {
+    starName: '赤月', aliases: ['火月'], luminary: 'mars', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.08, m: 0.12, l: 0.0 }, field: { temp: 1.8, flux: 2.2 },
+    phaseBias: 'PROJECTION', starTrait: 'mars-redmoon-surge', traitLabel: '赤潮沸血',
+    tideMoon: 'redMoon', orbitAngle: 106
+  },
+  {
+    starName: '离调星', aliases: ['离调'], luminary: 'mars', tier: 'secondary', weight: 0.7, extraSalt: 0.3,
+    dTri: { s: -0.05, m: 0.0, l: 0.30 }, field: { temp: 0.8, flux: -0.4 },
+    phaseBias: 'COAGULATION', starTrait: 'mars-ember-seal', traitLabel: '余烬封锚',
+    emberSeal: true, lossBonus: -10, orbitAngle: 120
+  },
   // 金曜 (3)
-  { starName: '潜日星', aliases: ['潜日'], luminary: 'venus', tier: 'primary', weight: 1.0 },
-  { starName: '破晓星', aliases: ['晓侍星'], luminary: 'venus', tier: 'secondary', weight: 0.7 },
-  { starName: '暮光星', aliases: ['暮侍星'], luminary: 'venus', tier: 'secondary', weight: 0.7 },
+  {
+    starName: '潜日星', aliases: ['潜日'], luminary: 'venus', tier: 'primary', weight: 1.0,
+    dTri: { s: 0.08, m: 0.10, l: 0.0 }, field: { temp: -0.2, flux: 0.6 },
+    phaseBias: 'CONJUNCTION', starTrait: 'venus-subsolar-aura', traitLabel: '金丝芳泽',
+    duskClearBoost: true, orbitAngle: 245
+  },
+  {
+    starName: '破晓星', aliases: ['晓侍星'], luminary: 'venus', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.05, m: 0.10, l: -0.05 }, field: { temp: -0.6, flux: 1.2 },
+    phaseBias: 'FERMENTATION', starTrait: 'venus-dawn-dew', traitLabel: '晨露初绽',
+    morningRainBoost: true, orbitAngle: 259
+  },
+  {
+    starName: '暮光星', aliases: ['暮侍星'], luminary: 'venus', tier: 'secondary', weight: 0.7,
+    dTri: { s: -0.05, m: 0.10, l: 0.05 }, field: { temp: -0.9, flux: -1.2 },
+    phaseBias: 'PROJECTION', starTrait: 'venus-dusk-veil', traitLabel: '晚风安眠',
+    duskFogCalm: true, orbitAngle: 273
+  },
   // 月曜 (4)
-  { starName: '三轮明月', aliases: ['三轮明月总司', '明月总司'], luminary: 'moon', tier: 'primary', weight: 1.0 },
-  { starName: '双子星', aliases: ['双子'], luminary: 'moon', tier: 'primary', weight: 1.0, inversionCapable: true },
-  { starName: '银侍星', aliases: ['银侍'], luminary: 'moon', tier: 'secondary', weight: 0.7 },
-  { starName: '月坠', aliases: [], luminary: 'moon', tier: 'secondary', weight: 0.7 },
+  {
+    starName: '三轮明月', aliases: ['三轮明月总司', '明月总司'], luminary: 'moon', tier: 'primary', weight: 1.0,
+    dTri: { s: 0.0, m: 0.15, l: 0.05 }, field: { temp: -1.8, flux: 1.6 },
+    phaseBias: 'DISSOLUTION', starTrait: 'moon-triad-tide', traitLabel: '三轮引潮',
+    nightClearBoost: true, orbitAngle: 42
+  },
+  {
+    starName: '双子星', aliases: ['双子'], luminary: 'moon', tier: 'primary', weight: 1.0, inversionCapable: true,
+    dTri: { s: 0.05, m: 0.12, l: -0.05 }, field: { temp: -1.6, flux: 2.6 },
+    phaseBias: 'PROJECTION', starTrait: 'moon-gemini-swap', traitLabel: '主客换位',
+    swapABCapable: true, nightFogBoost: true, orbitAngle: 56
+  },
+  {
+    starName: '银侍星', aliases: ['银侍'], luminary: 'moon', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.0, m: 0.10, l: 0.0 }, field: { temp: -1.2, flux: 1.5 },
+    phaseBias: 'PROJECTION', starTrait: 'moon-silver-mirror', traitLabel: '镜像折射',
+    mirrorRefract: true, fogBoost: true, orbitAngle: 70
+  },
+  {
+    starName: '月坠', aliases: [], luminary: 'moon', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.0, m: 0.15, l: 0.05 }, field: { temp: -1.5, flux: -0.6 },
+    phaseBias: 'DISSOLUTION', starTrait: 'moon-drop-dew', traitLabel: '清露涟漪',
+    waterLossBonus: -10, lockEffect: true, orbitAngle: 82
+  },
   // 水曜 (4)
-  { starName: '时钟星', aliases: ['时钟'], luminary: 'mercury', tier: 'primary', weight: 1.0 },
-  { starName: '钟摆星', aliases: ['钟摆'], luminary: 'mercury', tier: 'secondary', weight: 0.7 },
-  { starName: '前刻星', aliases: ['前丝星'], luminary: 'mercury', tier: 'secondary', weight: 0.7 },
-  { starName: '后刻星', aliases: ['后丝星'], luminary: 'mercury', tier: 'secondary', weight: 0.7 },
+  {
+    starName: '时钟星', aliases: ['时钟'], luminary: 'mercury', tier: 'primary', weight: 1.0,
+    dTri: { s: 0.0, m: 0.12, l: 0.08 }, field: { temp: 0.9, flux: -2.4 },
+    phaseBias: 'DISTILLATION', starTrait: 'mercury-clock-precision', traitLabel: '精准控时',
+    clockWindowHarmonize: true, orbitAngle: 142
+  },
+  {
+    starName: '钟摆星', aliases: ['钟摆'], luminary: 'mercury', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.0, m: 0.15, l: 0.0 }, field: { temp: 0.2, flux: -1.8 },
+    phaseBias: 'DISTILLATION', starTrait: 'mercury-pendulum-bridge', traitLabel: '节律宽桥',
+    bridgeToleranceBonus: 0.07, orbitAngle: 156
+  },
+  {
+    starName: '前刻星', aliases: ['前丝星'], luminary: 'mercury', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.10, m: 0.05, l: -0.05 }, field: { temp: 1.1, flux: 1.8 },
+    phaseBias: 'FERMENTATION', starTrait: 'mercury-foretick-haste', traitLabel: '先兆敏锐',
+    firstStrikeFlux: true, orbitAngle: 170
+  },
+  {
+    starName: '后刻星', aliases: ['后丝星'], luminary: 'mercury', tier: 'secondary', weight: 0.7,
+    dTri: { s: -0.05, m: 0.05, l: 0.15 }, field: { temp: 0.5, flux: -1.5 },
+    phaseBias: 'COAGULATION', starTrait: 'mercury-aftertick-echo', traitLabel: '回响锁效',
+    emberSeal: true, lockEffect: true, lossBonus: -12, orbitAngle: 184
+  },
   // 木曜 (4)
-  { starName: '苍帝星', aliases: ['苍帝'], luminary: 'jupiter', tier: 'primary', weight: 1.0 },
-  { starName: '天帷星', aliases: ['天帷'], luminary: 'jupiter', tier: 'primary', weight: 1.0 },
-  { starName: '青月', aliases: ['风月'], luminary: 'jupiter', tier: 'secondary', weight: 0.7 },
-  { starName: '苍冕星', aliases: ['苍冕'], luminary: 'jupiter', tier: 'secondary', weight: 0.7 },
+  {
+    starName: '苍帝星', aliases: ['苍帝'], luminary: 'jupiter', tier: 'primary', weight: 1.0,
+    dTri: { s: 0.0, m: 0.10, l: 0.15 }, field: { temp: 1.6, flux: -0.8 },
+    phaseBias: 'FERMENTATION', starTrait: 'jupiter-azure-anchor', traitLabel: '皇权稳底',
+    daytimeVisible: true, primaryAnchorCalm: true, orbitAngle: 198
+  },
+  {
+    starName: '天帷星', aliases: ['天帷'], luminary: 'jupiter', tier: 'primary', weight: 1.0,
+    dTri: { s: 0.20, m: 0.10, l: -0.10 }, field: { temp: 2.0, flux: 2.4 },
+    phaseBias: 'CALCINATION', starTrait: 'jupiter-comet-veil', traitLabel: '彗尾流星',
+    meteorShowerSeason: true, orbitAngle: 212
+  },
+  {
+    starName: '青月', aliases: ['风月'], luminary: 'jupiter', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.0, m: 0.15, l: 0.05 }, field: { temp: 1.4, flux: 1.0 },
+    phaseBias: 'FERMENTATION', starTrait: 'jupiter-cyanmoon-flora', traitLabel: '林风草木',
+    tideMoon: 'cyanMoon', plantBoost: true, orbitAngle: 224
+  },
+  {
+    starName: '苍冕星', aliases: ['苍冕'], luminary: 'jupiter', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.0, m: 0.05, l: 0.20 }, field: { temp: 1.3, flux: -1.4 },
+    phaseBias: 'CONJUNCTION', starTrait: 'jupiter-crown-buffer', traitLabel: '醇熟庇护',
+    thermalBuffer: true, lockEffect: true, orbitAngle: 235
+  },
   // 土曜 (6)
-  { starName: '守望星', aliases: ['守望'], luminary: 'saturn', tier: 'primary', weight: 1.0 },
-  { starName: '白极星', aliases: ['白极'], luminary: 'saturn', tier: 'primary', weight: 1.0 },
-  { starName: '渊瞳星', aliases: ['渊瞳'], luminary: 'saturn', tier: 'primary', weight: 1.0, inversionCapable: true, tabooInCooking: true },
-  { starName: '银月', aliases: ['霜月'], luminary: 'saturn', tier: 'secondary', weight: 0.7 },
-  { starName: '紫魄星', aliases: ['紫魄'], luminary: 'saturn', tier: 'secondary', weight: 0.7, inversionCapable: true, tabooInCooking: true },
-  { starName: '老银色星环', aliases: ['银色星环'], luminary: 'saturn', tier: 'secondary', weight: 0.7 }
+  {
+    starName: '守望星', aliases: ['守望'], luminary: 'saturn', tier: 'primary', weight: 1.0,
+    dTri: { s: 0.0, m: 0.05, l: 0.20 }, field: { temp: -1.1, flux: -2.2 },
+    phaseBias: 'COAGULATION', starTrait: 'saturn-watch-suppress', traitLabel: '界限镇火',
+    wedThuBoost: true, marsSuppress: true, lockEffect: true, orbitAngle: 288
+  },
+  {
+    starName: '白极星', aliases: ['白极'], luminary: 'saturn', tier: 'primary', weight: 1.0,
+    dTri: { s: 0.05, m: -0.10, l: 0.25 }, field: { temp: -2.8, flux: -1.0 },
+    phaseBias: 'SUBLIMATION', starTrait: 'saturn-whitepole-edge', traitLabel: '极寒凛杀',
+    daytimeVisible: true, daytimeColdEdge: true, orbitAngle: 300
+  },
+  {
+    starName: '渊瞳星', aliases: ['渊瞳'], luminary: 'saturn', tier: 'primary', weight: 1.0, inversionCapable: true, tabooInCooking: true,
+    dTri: { s: 0.10, m: 0.0, l: 0.18 }, field: { temp: 0.8, flux: 1.6 },
+    phaseBias: 'PROJECTION', starTrait: 'saturn-abyss-invert', traitLabel: '渊瞳镜翻',
+    daytimeVisible: true, abyssMirror: true, orbitAngle: 312
+  },
+  {
+    starName: '银月', aliases: ['霜月'], luminary: 'saturn', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.0, m: 0.10, l: 0.10 }, field: { temp: -2.2, flux: -0.5 },
+    phaseBias: 'DISSOLUTION', starTrait: 'saturn-silvermoon-wings', traitLabel: '弓翼霜辉',
+    tideMoon: 'silverMoon', bowAndWings: true, orbitAngle: 324
+  },
+  {
+    starName: '紫魄星', aliases: ['紫魄'], luminary: 'saturn', tier: 'secondary', weight: 0.7, inversionCapable: true, tabooInCooking: true,
+    dTri: { s: 0.08, m: 0.0, l: 0.12 }, field: { temp: 1.6, flux: 2.5 },
+    phaseBias: 'PROJECTION', starTrait: 'saturn-violet-storm', traitLabel: '织电阻瘴',
+    abyssMirror: true, thunderBoost: true, orbitAngle: 336
+  },
+  {
+    starName: '老银色星环', aliases: ['银色星环'], luminary: 'saturn', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.0, m: -0.05, l: 0.25 }, field: { temp: -0.5, flux: -2.5 },
+    phaseBias: 'COAGULATION', starTrait: 'saturn-ring-anchor', traitLabel: '磁脉定锚',
+    emberSeal: true, lockEffect: true, mineralForgeLock: true, lossBonus: -10, orbitAngle: 348
+  }
 ]);
 
 // Build alias lookup (exact star names & aliases, longest first for text scanning)
@@ -290,14 +428,15 @@ function computeTriPrimaFromStars(stars) {
   if (!Array.isArray(stars) || stars.length === 0) {
     return {
       triPrima: { sulfur: 0.3, mercury: 0.4, salt: 0.3 },
+      field: { temp: 0, flux: 0 },
       polarity: { heat: 0, order: 0 }
     };
   }
   let s = 0;
   let m = 0;
   let l = 0;
-  let heatSum = 0;
-  let orderSum = 0;
+  let tempSum = 0;
+  let fluxSum = 0;
   let weightSum = 0;
 
   for (let i = 0; i < stars.length; i++) {
@@ -306,24 +445,34 @@ function computeTriPrimaFromStars(stars) {
     const lum = LUMINARIES[anchor.luminary || (info && info.luminary)];
     if (!lum) continue;
     const w = info ? info.weight : (anchor.tier === 'secondary' ? 0.7 : 1.0);
-    s += lum.triPrima.sulfur * w;
-    m += lum.triPrima.mercury * w;
-    l += lum.triPrima.salt * w + (info && info.extraSalt ? info.extraSalt : 0);
-    heatSum += lum.polarity.heat * w;
-    orderSum += lum.polarity.order * w;
+    const dTri = (info && info.dTri) || { s: 0, m: 0, l: 0 };
+    s += Math.max(0, lum.triPrima.sulfur * w + dTri.s);
+    m += Math.max(0, lum.triPrima.mercury * w + dTri.m);
+    // extraSalt is already folded into dTri.l for 离调星; keep guard if custom star omits dTri
+    const extraL = (info && info.dTri) ? dTri.l : (info && info.extraSalt ? info.extraSalt : 0);
+    l += Math.max(0, lum.triPrima.salt * w + extraL);
+    const starField = (info && info.field) || lum.field || { temp: 0, flux: 0 };
+    tempSum += starField.temp * w;
+    fluxSum += starField.flux * w;
     weightSum += w;
   }
 
   const normWeight = weightSum > 0 ? weightSum : 1;
+  const avgTemp = aocRound2(tempSum / normWeight);
+  const avgFlux = aocRound2(fluxSum / normWeight);
   return {
     triPrima: {
       sulfur: aocRound2(s),
       mercury: aocRound2(m),
       salt: aocRound2(l)
     },
+    field: {
+      temp: avgTemp,
+      flux: avgFlux
+    },
     polarity: {
-      heat: aocRound2(heatSum / normWeight),
-      order: aocRound2(orderSum / normWeight)
+      heat: avgTemp,
+      order: aocRound2(-avgFlux) || 0
     }
   };
 }
@@ -374,7 +523,7 @@ function parseOccultClause(occultRaw) {
   }
 
   const stars = extractStarsFromText(text);
-  const { triPrima, polarity } = computeTriPrimaFromStars(stars);
+  const { triPrima, field, polarity } = computeTriPrimaFromStars(stars);
 
   return {
     occultRaw: text,
@@ -382,6 +531,7 @@ function parseOccultClause(occultRaw) {
     aspectKeywords,
     stars,
     triPrima,
+    field,
     polarity
   };
 }
@@ -444,6 +594,7 @@ function buildCatalogProfile(raw) {
     stars: parsed.stars,
     imageUrl: raw.imageUrl || null,
     triPrima: parsed.triPrima,
+    field: parsed.field,
     polarity: parsed.polarity
   };
 }

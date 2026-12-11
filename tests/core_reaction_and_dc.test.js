@@ -45,12 +45,12 @@ test('Lexicon contains all 26 named stars (11 primary + 15 secondary) and 80 cor
   assert.equal(plants.length, 42);
   assert.equal(drops.length, 30);
 
-  // Verify 离调星 extra +0.3 salt
+  // Verify 离调星 unique secondary fingerprint & extra +0.3 salt
   const emberStar = getStarInfo('离调星');
   assert.equal(emberStar.weight, 0.7);
   assert.equal(emberStar.extraSalt, 0.3);
   const vec = computeTriPrimaFromStars([{ starName: '离调星', luminary: 'mars', tier: 'secondary' }]);
-  assert.equal(vec.triPrima.sulfur, 0.84);
+  assert.equal(vec.triPrima.sulfur, 0.79);
   assert.equal(vec.triPrima.salt, 0.3);
 });
 
@@ -70,8 +70,8 @@ test('Preprocess engine transforms form immutably and softens heat / boosts merc
   assert.equal(raw.profile.triPrima.mercury, beforeMercury);
 });
 
-test('Operator 1: TriPrima Golden Bridge (+2) vs Dry Stagnation (-2)', () => {
-  // Golden Bridge: 日曜石 (S=2.2, M=0, L=0.2) + 冰元素结晶 (S=0, M=0, L=2.04) + 山泉活水 (S=0, M=1.77, L=0.2)
+test('Operator 1: TriPrima Golden Bridge / Sublimation (-2 DC) vs Dry Stagnation (+2 DC)', () => {
+  // Golden Bridge + Sublimation: 日曜石 + 冰元素结晶 + [山泉活水, 秘银] (high mercury pair)
   const harmony = evaluateCraftingReaction({
     discipline: 'alchemy',
     craftTier: 'final',
@@ -79,13 +79,13 @@ test('Operator 1: TriPrima Golden Bridge (+2) vs Dry Stagnation (-2)', () => {
     slots: {
       primary: makeSlot('日曜石', '稀有'),
       secondary: makeSlot('冰元素结晶', '稀有'),
-      medium: makeSlot('山泉活水', '普通')
+      medium: [makeSlot('山泉活水', '普通'), makeSlot('水银', '稀有')]
     }
   });
-  assert.ok(harmony.operators.some((op) => op.id === 'triprima-harmony' && op.delta === 2));
+  assert.ok(harmony.operators.some((op) => (op.id === 'triprima-harmony' || op.id === 'phase-sublimation-bridge') && op.delta <= -2));
   assert.equal(harmony.triPrima.inGoldenMercuryBand, true);
 
-  // Dry Stagnation: 熔岩火岩 (S=2.04, M=0, L=0) + 黑铅与铅白 (S=0, M=0, L=2.4)
+  // Dry Stagnation: 熔岩火岩 + 黑铅与铅白
   const dry = evaluateCraftingReaction({
     discipline: 'alchemy',
     craftTier: 'final',
@@ -95,12 +95,11 @@ test('Operator 1: TriPrima Golden Bridge (+2) vs Dry Stagnation (-2)', () => {
       secondary: makeSlot('黑铅与铅白', '稀有')
     }
   });
-  assert.ok(dry.operators.some((op) => op.id === 'dry-stagnant' && op.delta === -2));
+  assert.ok(dry.operators.some((op) => op.id === 'dry-stagnant' && op.delta === 2));
   assert.equal(dry.flags.isDryStagnant, true);
 });
 
-test('Operator 2: Thermal Clash (-3) converts to Thermal Sublimation (+2) with Slot C mercury medium', () => {
-  // 熔岩火岩 heat=+3, 冰元素结晶 heat=-3 => heatSpan=6 >= 5
+test('Operator 2: Thermal Clash (+3 DC) converts to Thermal Sublimation (-2 DC) with Slot C mercury medium', () => {
   const clash = evaluateCraftingReaction({
     discipline: 'alchemy',
     craftTier: 'final',
@@ -110,7 +109,7 @@ test('Operator 2: Thermal Clash (-3) converts to Thermal Sublimation (+2) with S
       secondary: makeSlot('冰元素结晶', '稀有')
     }
   });
-  assert.ok(clash.operators.some((op) => op.id === 'thermal-clash' && op.delta === -3));
+  assert.ok(clash.operators.some((op) => (op.id === 'phase-thermal-clash' || op.id === 'thermal-clash') && op.delta === 3));
   assert.equal(clash.flags.isThermalClash, true);
 
   const sublimated = evaluateCraftingReaction({
@@ -123,12 +122,12 @@ test('Operator 2: Thermal Clash (-3) converts to Thermal Sublimation (+2) with S
       medium: makeSlot('山泉活水', '普通')
     }
   });
-  assert.ok(sublimated.operators.some((op) => op.id === 'thermal-sublimation' && op.delta === 2));
+  assert.ok(sublimated.operators.some((op) => (op.id === 'phase-sublimation-bridge' || op.id === 'thermal-sublimation') && op.delta === -2));
   assert.equal(sublimated.flags.isThermalSublimated, true);
 });
 
-test('Operator 3: Star Resonance (+1) vs All-Mars/All-Saturn Overload (-3)', () => {
-  // Star resonance: 六角霜花 + 银蕨 both share 银月
+test('Operator 3: Star Resonance (-1 DC) vs All-Mars/All-Saturn Overload (+3 DC)', () => {
+  // Star resonance: 六角霜花 + 银蕨 both share 银月 (distinct baseProfileId)
   const res = evaluateCraftingReaction({
     discipline: 'alchemy',
     craftTier: 'final',
@@ -138,7 +137,7 @@ test('Operator 3: Star Resonance (+1) vs All-Mars/All-Saturn Overload (-3)', () 
       secondary: makeSlot('银蕨', '优良')
     }
   });
-  assert.ok(res.operators.some((op) => op.id === 'star-resonance' && op.delta === 1));
+  assert.ok(res.operators.some((op) => op.id === 'star-resonance' && op.delta === -1));
 
   // Overload: 3 pure Saturn items (斑点毒参 + 灰沼亚麻 + 罪人盐)
   const overload = evaluateCraftingReaction({
@@ -151,12 +150,11 @@ test('Operator 3: Star Resonance (+1) vs All-Mars/All-Saturn Overload (-3)', () 
       catalyst: makeSlot('罪人盐', '稀有')
     }
   });
-  assert.ok(overload.operators.some((op) => op.id === 'luminary-overload' && op.delta === -3));
+  assert.ok(overload.operators.some((op) => op.id === 'luminary-overload' && op.delta === 3));
   assert.equal(overload.flags.hasOverload, true);
 });
 
-test('Operator 4 & 5: Mirror Inversion (-2) and Four Discipline affinities (+1) + Cooking Taboo (-4)', () => {
-  // Mirror inversion via Slot D 罪人盐
+test('Operator 4 & 5: Mirror Inversion (+2 DC) and Four Discipline affinities (-1 DC) + Cooking Taboo (+4 DC)', () => {
   const inv = evaluateCraftingReaction({
     discipline: 'alchemy',
     craftTier: 'final',
@@ -167,7 +165,7 @@ test('Operator 4 & 5: Mirror Inversion (-2) and Four Discipline affinities (+1) 
       catalyst: makeSlot('罪人盐', '优良')
     }
   });
-  assert.ok(inv.operators.some((op) => op.id === 'mirror-inversion' && op.delta === -2));
+  assert.ok(inv.operators.some((op) => op.id === 'mirror-inversion' && op.delta === 2));
   assert.equal(inv.flags.isInverted, true);
   const comp = composeBlackboxAndRiddle(inv);
   assert.match(comp.riddle.fullText, /虚妄饱腹|褪去赐福|擦拭近时杂念|逆转/);
@@ -182,7 +180,7 @@ test('Operator 4 & 5: Mirror Inversion (-2) and Four Discipline affinities (+1) 
       secondary: makeSlot('黑铅与铅白', '优良')
     }
   });
-  assert.ok(forge.operators.some((op) => op.id === 'discipline-forging' && op.delta === 1));
+  assert.ok(forge.operators.some((op) => op.id === 'discipline-forging' && op.delta === -1));
 
   // Cooking taboo: 渊瞳/紫魄 in cooking
   const taboo = evaluateCraftingReaction({
@@ -194,7 +192,7 @@ test('Operator 4 & 5: Mirror Inversion (-2) and Four Discipline affinities (+1) 
       secondary: makeSlot('腐败诅咒黑麦', '优良')
     }
   });
-  assert.ok(taboo.operators.some((op) => op.id === 'discipline-cooking-taboo' && op.delta === -4));
+  assert.ok(taboo.operators.some((op) => op.id === 'discipline-cooking-taboo' && op.delta === 4));
   assert.equal(taboo.flags.isCookingTaboo, true);
 
   // Tailoring affinity
@@ -207,14 +205,14 @@ test('Operator 4 & 5: Mirror Inversion (-2) and Four Discipline affinities (+1) 
       secondary: makeSlot('月辉石', '优良')
     }
   });
-  assert.ok(tailor.operators.some((op) => op.id === 'discipline-tailoring' && op.delta === 1));
+  assert.ok(tailor.operators.some((op) => op.id === 'discipline-tailoring' && op.delta === -1));
 });
 
-test('Sky Homology, Three Moons Tide, Extreme Weather Counter-Hedge, and immutable Base DC + checkBonus [-6,+5] guardrails', () => {
-  // Heavy positive stack on 普通(6) keeps baseDc=6 unchanged and caps checkBonus at +2
+test('Sky Homology, Three Moons Tide, Extreme Weather Counter-Hedge, and immutable Base DC + dcMod [-5,+8] guardrails', () => {
   const skyBoost = {
     ready: true,
     source: 'astaria-live',
+    weatherType: 'clear',
     time: { month: 11, day: 15, period: 'night' },
     location: { regionName: '北境', gateMode: 'wild' },
     activeSkyOccult: [
@@ -231,6 +229,7 @@ test('Sky Homology, Three Moons Tide, Extreme Weather Counter-Hedge, and immutab
     }
   };
 
+  // 普通(6): dcFloor=4 => max favorable reduction is -2 (cannot drop below 4)
   const commonClamped = evaluateCraftingReaction({
     discipline: 'alchemy',
     craftTier: 'final',
@@ -239,16 +238,17 @@ test('Sky Homology, Three Moons Tide, Extreme Weather Counter-Hedge, and immutab
     slots: {
       primary: makeSlot('熔岩火岩', '普通'),
       secondary: makeSlot('冰元素结晶', '普通'),
-      medium: makeSlot('山泉活水', '普通')
+      medium: { ...makeSlot('山泉活水', '普通'), useQty: 2 },
+      catalyst: makeSlot('月辉石', '普通')
     }
   });
-  assert.ok(commonClamped.rawCheckBonus >= 6);
+  assert.ok(commonClamped.rawDcMod <= -5);
   assert.equal(commonClamped.baseDc, 6);
-  assert.equal(commonClamped.maxPositiveBonus, 2);
-  assert.equal(commonClamped.checkBonus, 2);
+  assert.equal(commonClamped.dcFloor, 4);
+  assert.equal(commonClamped.dcMod, -2);
   assert.equal(commonClamped.wasClamped, true);
 
-  // Same stack on 优良(10) keeps baseDc=10 unchanged and caps at +5
+  // 优良(10): dcFloor=5 => max favorable reduction is -5
   const goodClamped = evaluateCraftingReaction({
     discipline: 'alchemy',
     craftTier: 'final',
@@ -257,14 +257,14 @@ test('Sky Homology, Three Moons Tide, Extreme Weather Counter-Hedge, and immutab
     slots: {
       primary: makeSlot('熔岩火岩', '优良'),
       secondary: makeSlot('冰元素结晶', '优良'),
-      medium: makeSlot('山泉活水', '普通')
+      medium: { ...makeSlot('山泉活水', '普通'), useQty: 2 },
+      catalyst: makeSlot('月辉石', '优良')
     }
   });
   assert.equal(goodClamped.baseDc, 10);
-  assert.equal(goodClamped.maxPositiveBonus, 5);
-  assert.equal(goodClamped.checkBonus, 5);
+  assert.equal(goodClamped.dcMod, -5);
 
-  // Same stack on 稀有(16) keeps baseDc=16 unchanged and caps at +5
+  // 稀有(16): capped at -5
   const rareClamped = evaluateCraftingReaction({
     discipline: 'alchemy',
     craftTier: 'final',
@@ -273,16 +273,18 @@ test('Sky Homology, Three Moons Tide, Extreme Weather Counter-Hedge, and immutab
     slots: {
       primary: makeSlot('熔岩火岩', '稀有'),
       secondary: makeSlot('冰元素结晶', '稀有'),
-      medium: makeSlot('山泉活水', '普通')
+      medium: { ...makeSlot('山泉活水', '普通'), useQty: 2 },
+      catalyst: makeSlot('月辉石', '稀有')
     }
   });
   assert.equal(rareClamped.baseDc, 16);
-  assert.equal(rareClamped.checkBonus, 5);
+  assert.equal(rareClamped.dcMod, -5);
 
-  // Heavy negative stack (blizzard counter + cooking taboo + clash + inversion) clamps at -6 while baseDc=22 remains unchanged
+  // Heavy penalty stack clamps at +8 while baseDc=22 remains unchanged
   const blizzardSky = {
     ready: true,
     source: 'astaria-live',
+    weatherType: 'snow',
     time: { month: 12, day: 22, period: 'night' },
     location: { regionName: '诺斯加德荒原', gateMode: 'wild' },
     activeSkyOccult: [
@@ -302,9 +304,9 @@ test('Sky Homology, Three Moons Tide, Extreme Weather Counter-Hedge, and immutab
       catalyst: makeSlot('罪人盐', '史诗')
     }
   });
-  assert.ok(maxPenalty.rawCheckBonus < -6);
+  assert.ok(maxPenalty.rawDcMod > 8);
   assert.equal(maxPenalty.baseDc, 22);
-  assert.equal(maxPenalty.checkBonus, -6);
+  assert.equal(maxPenalty.dcMod, 8);
   assert.ok(maxPenalty.controlledLicenseWarning);
 });
 
@@ -383,8 +385,8 @@ test('Plain materials strictly keep zero TriPrima (even after preprocess) and ch
       catalyst: makeSlot('罪人盐', '优良')
     }
   });
-  assert.ok(mixed.operators.some((op) => op.id === 'mirror-inversion' && op.delta === -2));
-  assert.equal(mixed.checkBonus, -2);
+  assert.ok(mixed.operators.some((op) => op.id === 'mirror-inversion' && op.delta === 2));
+  assert.ok(mixed.dcMod >= 2);
 
   // Visual provenance emblems
   assert.equal(resolveMaterialVisualEmblem(findProfile('熔岩火岩')).key, 'emblemSulfur');

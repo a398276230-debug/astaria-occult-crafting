@@ -553,6 +553,228 @@ function extractBlueprintSummary(raw, index, candidateMaterialNames) {
   };
 }
 
+const CRAFT_CREDENTIAL_TIER_LABELS = Object.freeze({
+  0: '0阶外行',
+  1: '一阶学徒',
+  2: '二阶正式',
+  3: '三阶专家',
+  4: '四阶大师',
+  5: '五阶宗师',
+  6: '六阶圣匠'
+});
+
+const DISCIPLINE_ROLE_PATTERNS = Object.freeze({
+  alchemy: /炼金|药剂师|魔药师|调剂师|炼丹|坩埚/,
+  forging: /锻造|铁匠|铸剑|铸甲|冶金|打铁|锻炉|铁砧/,
+  cooking: /烹饪|厨师|料理师|主厨|调膳|烹调|食谱/,
+  tailoring: /裁缝|织造|缝纫|绣娘|织女|制衣|纺纱/
+});
+
+const QUALITY_TO_CRAFT_TIER = Object.freeze({
+  '普通': 1,
+  '优良': 2,
+  '稀有': 3,
+  '史诗': 4,
+  '传说': 5,
+  '神话': 6
+});
+
+function parseExplicitCraftTierFromText(text) {
+  const s = String(text || '');
+  if (/大宗师|圣匠|传奇|六阶|6阶|神话/.test(s)) return 6;
+  if (/宗师|五阶|5阶|传说/.test(s)) return 5;
+  if (/大师|首席|四阶|4阶|史诗/.test(s)) return 4;
+  if (/专家|高阶|资深|三阶|3阶|稀有/.test(s)) return 3;
+  if (/正式|熟手|中阶|二阶|2阶|优良/.test(s)) return 2;
+  if (/学徒|见习|初阶|一阶|1阶|普通/.test(s)) return 1;
+  return null;
+}
+
+function collectHeroStringList(rawVal) {
+  const out = [];
+  const leaf = unwrapMvuObjectOrLeaf(rawVal);
+  if (typeof leaf === 'string') {
+    const parts = leaf.split(/[、，,\/；;\n]+/).map((x) => x.trim()).filter(Boolean);
+    out.push(...parts);
+  } else if (Array.isArray(leaf)) {
+    for (let i = 0; i < leaf.length; i++) {
+      const sub = unwrapMvuLeaf(leaf[i]);
+      if (typeof sub === 'string' && sub.trim()) out.push(sub.trim());
+    }
+  } else if (leaf && typeof leaf === 'object') {
+    const keys = Object.keys(leaf);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (!k || k.startsWith('$') || k.startsWith('_')) continue;
+      const v = unwrapMvuLeaf(leaf[k]);
+      if (typeof v === 'string' && v.trim()) out.push(k + ' ' + v.trim());
+      else out.push(k);
+    }
+  }
+  return out;
+}
+
+function collectHeroRecordObjects(rawVal, depth) {
+  const d = typeof depth === 'number' ? depth : 3;
+  const out = [];
+  if (!rawVal || d <= 0) return out;
+  const val = unwrapMvuObjectOrLeaf(rawVal);
+  if (Array.isArray(val)) {
+    for (let i = 0; i < val.length; i++) {
+      const it = unwrapMvuObjectOrLeaf(val[i]);
+      if (it && typeof it === 'object' && !Array.isArray(it)) {
+        out.push({ name: String(unwrapMvuLeaf(it.名称 || it.名字 || it.name) || ''), obj: it });
+      }
+    }
+  } else if (val && typeof val === 'object') {
+    const keys = Object.keys(val);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (!k || k.startsWith('$') || k.startsWith('_')) continue;
+      const entry = unwrapMvuObjectOrLeaf(val[k]);
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        const hasLeafShape = entry.品质 || entry.类型 || entry.效果 || entry.描述 || entry.标签;
+        if (hasLeafShape) {
+          out.push({ name: String(unwrapMvuLeaf(entry.名称 || entry.name) || k), obj: entry });
+        } else if (k === '内部资产' || k === '工坊' || k === '设施' || k === '固定资产') {
+          out.push(...collectHeroRecordObjects(entry, d - 1));
+        } else {
+          out.push({ name: k, obj: entry });
+        }
+      } else if (typeof entry === 'string' && entry.trim()) {
+        out.push({ name: k, obj: { 描述: entry.trim() } });
+      }
+    }
+  }
+  return out;
+}
+
+function extractCraftCredentials(statData) {
+  const disciplines = ['alchemy', 'forging', 'cooking', 'tailoring'];
+  const byDiscipline = {};
+  for (let i = 0; i < disciplines.length; i++) {
+    byDiscipline[disciplines[i]] = {
+      discipline: disciplines[i],
+      tier: 0,
+      tierLabel: CRAFT_CREDENTIAL_TIER_LABELS[0],
+      sources: [],
+      recognizedBonuses: []
+    };
+  }
+  if (!statData || typeof statData !== 'object') {
+    return { actorName: '主角', lifeTier: null, byDiscipline };
+  }
+  const hero = statData.主角 || statData.角色 || statData;
+  if (!hero || typeof hero !== 'object') {
+    return { actorName: '主角', lifeTier: null, byDiscipline };
+  }
+
+  const actorStats = extractActorStats(statData);
+  const lifeTier = (actorStats && Number.isFinite(actorStats.lifeTier)) ? actorStats.lifeTier : 1;
+  const actorName = (actorStats && actorStats.name) || String(unwrapMvuLeaf(hero.姓名 || hero.名称 || hero.名字) || '主角');
+
+  const pushBonus = (discId, label, note) => {
+    const bucket = byDiscipline[discId];
+    if (!bucket) return;
+    const key = label + ' ' + note;
+    if (!bucket.recognizedBonuses.some((b) => (b.label + ' ' + b.note) === key)) {
+      bucket.recognizedBonuses.push({ label, note });
+    }
+  };
+
+  // 1) Scan 主角.技能 (read-only)
+  const skills = collectHeroRecordObjects(hero.技能 || hero.特长 || hero.专长, 2);
+  for (let i = 0; i < skills.length; i++) {
+    const sk = skills[i];
+    const tags = extractMvuTags(sk.obj.标签 || sk.obj.tags);
+    const eff = flattenEffectField(sk.obj.效果 || sk.obj.效果说明);
+    const desc = String(unwrapMvuLeaf(sk.obj.描述 || sk.obj.简介) || '');
+    const blob = [sk.name, tags.join(' '), eff.text, desc].join(' ');
+    const qRaw = String(unwrapMvuLeaf(sk.obj.品质 || sk.obj.品阶) || '').trim();
+    const qTier = QUALITY_TO_CRAFT_TIER[qRaw] || parseExplicitCraftTierFromText(blob) || 1;
+
+    const dcMatch = blob.match(/(?:生产|制作|炼金|锻造|烹饪|裁缝)?\s*DC\s*([+-]\s*\d+)/i);
+    const bonusMatch = blob.match(/(?:生产|制作|炼金|锻造|烹饪|裁缝)(?:检定)?\s*([+-]\s*\d+)/);
+
+    for (let d = 0; d < disciplines.length; d++) {
+      const discId = disciplines[d];
+      if (DISCIPLINE_ROLE_PATTERNS[discId].test(blob)) {
+        const entry = byDiscipline[discId];
+        if (qTier > entry.tier) entry.tier = qTier;
+        if (entry.sources.indexOf('技能:' + sk.name) < 0) entry.sources.push('技能:' + sk.name);
+        if (dcMatch) {
+          pushBonus(discId, sk.name, 'DC' + dcMatch[1].replace(/\s+/g, ''));
+        } else if (bonusMatch) {
+          pushBonus(discId, sk.name, '检定' + bonusMatch[1].replace(/\s+/g, ''));
+        }
+      }
+    }
+  }
+
+  // 2) Scan 主角.身份 & 主角.职业 (bridges opening persona like "三阶炼金魔女" or "炼金魔女")
+  const roleTexts = [
+    ...collectHeroStringList(hero.身份),
+    ...collectHeroStringList(hero.职业),
+    ...collectHeroStringList(hero.头衔)
+  ];
+  for (let i = 0; i < roleTexts.length; i++) {
+    const rt = roleTexts[i];
+    const explicitTier = parseExplicitCraftTierFromText(rt);
+    for (let d = 0; d < disciplines.length; d++) {
+      const discId = disciplines[d];
+      if (DISCIPLINE_ROLE_PATTERNS[discId].test(rt)) {
+        const entry = byDiscipline[discId];
+        const derivedTier = explicitTier != null ? explicitTier : lifeTier;
+        if (derivedTier > entry.tier) entry.tier = derivedTier;
+        if (entry.sources.indexOf('人设:' + rt) < 0) entry.sources.push('人设:' + rt);
+      }
+    }
+  }
+
+  // 3) Scan 主角.装备 & 主角.资产 (read-only display of workshop / tool DC-N or check+N; NEVER folded into dcMod!)
+  const gearAndAssets = [
+    ...collectHeroRecordObjects(hero.装备, 2),
+    ...collectHeroRecordObjects(hero.资产, 3)
+  ];
+  for (let i = 0; i < gearAndAssets.length; i++) {
+    const item = gearAndAssets[i];
+    const eff = flattenEffectField(item.obj.效果 || item.obj.效果说明);
+    const desc = String(unwrapMvuLeaf(item.obj.描述 || item.obj.简介 || item.obj.说明) || '');
+    const tags = extractMvuTags(item.obj.标签 || item.obj.tags);
+    const blob = [item.name, tags.join(' '), eff.text, desc].join(' ');
+    const dcMatch = blob.match(/DC\s*(-\s*\d+)/i);
+    const checkMatch = blob.match(/(?:生产|制作|炼金|锻造|烹饪|裁缝)[^\n，。,;；]{0,12}?([+]\s*\d+)/);
+    if (!dcMatch && !checkMatch) continue;
+
+    const note = dcMatch ? ('DC' + dcMatch[1].replace(/\s+/g, '')) : ('检定' + checkMatch[1].replace(/\s+/g, ''));
+    let matchedAny = false;
+    for (let d = 0; d < disciplines.length; d++) {
+      const discId = disciplines[d];
+      if (DISCIPLINE_ROLE_PATTERNS[discId].test(blob)) {
+        pushBonus(discId, item.name, note);
+        matchedAny = true;
+      }
+    }
+    if (!matchedAny && /工坊|制作|生产/.test(blob)) {
+      for (let d = 0; d < disciplines.length; d++) {
+        pushBonus(disciplines[d], item.name, note);
+      }
+    }
+  }
+
+  for (let d = 0; d < disciplines.length; d++) {
+    const entry = byDiscipline[disciplines[d]];
+    entry.tier = Math.max(0, Math.min(6, entry.tier));
+    entry.tierLabel = CRAFT_CREDENTIAL_TIER_LABELS[entry.tier] || CRAFT_CREDENTIAL_TIER_LABELS[0];
+  }
+
+  return {
+    actorName,
+    lifeTier,
+    byDiscipline
+  };
+}
+
 function scanInventoryForCrafting(statData, catalog, options) {
   const rawInv = locateInventorySource(statData);
   const extracted = extractRawInventoryItems(rawInv);
@@ -622,11 +844,13 @@ function scanInventoryForCrafting(statData, catalog, options) {
   return {
     items: matched,
     blueprints,
+    rawItems: extracted.items,
     filteredCount,
     plainCount,
     totalRawCount: extracted.items.length,
     sourceShape: extracted.sourceShape,
-    actorStats: extractActorStats(statData)
+    actorStats: extractActorStats(statData),
+    craftCredentials: extractCraftCredentials(statData)
   };
 }
 
@@ -637,5 +861,6 @@ module.exports = {
   locateInventorySource,
   extractRawInventoryItems,
   extractActorStats,
+  extractCraftCredentials,
   scanInventoryForCrafting
 };

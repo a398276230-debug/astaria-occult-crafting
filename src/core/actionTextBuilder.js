@@ -6,6 +6,18 @@ const { sanitizeNoStatNumbers } = require('./riddleComposer.js');
 const DEFAULT_CUSTOM_PROMPT_TEMPLATE =
   '{{征兆}}\n（仅作过程异象与检定成功/精益求精时的词条延伸方向，具体成败、损耗与数值区间严格服从d20检定与<品质效果限定规则>）';
 
+function formatDcMod(dcMod) {
+  const n = Number(dcMod) || 0;
+  if (n < 0) return 'DC ' + n;
+  if (n > 0) return 'DC +' + n;
+  return 'DC ±0';
+}
+
+function formatDcModLabel(dcMod) {
+  return formatDcMod(dcMod);
+}
+
+// Transitional aliases preserved for callers still referencing checkBonus wording
 function formatCheckBonus(bonus) {
   const n = Number(bonus) || 0;
   if (n > 0) return '+' + n;
@@ -22,17 +34,17 @@ function formatCheckBonusLabel(bonus) {
 
 function buildSkyAndOperatorSummary(reaction, skyContext) {
   const parts = [];
-  if (skyContext && skyContext.ready && skyContext.source === 'astaria-live') {
+  if (reaction.skyMatrixLabel) {
+    parts.push(reaction.skyMatrixLabel);
+  } else if (skyContext && skyContext.ready && skyContext.source === 'astaria-live') {
     const periodMap = { morning: '晨间', noon: '正午', dusk: '黄昏', night: '夜晚' };
     const pText = skyContext.time && periodMap[skyContext.time.period] ? periodMap[skyContext.time.period] : '';
-    const skyNames = (reaction.skyModifiers || []).map((m) => m.name);
-    if (skyNames.length > 0) {
-      parts.push((pText ? pText : '') + skyNames.join('、'));
-    } else if (pText) {
-      parts.push(pText + '常规天时');
-    }
-  } else if (reaction.skyModifiers && reaction.skyModifiers.length > 0) {
-    parts.push(reaction.skyModifiers.map((m) => m.name).join('、'));
+    if (pText) parts.push(pText + '常规天时');
+  }
+
+  const skyNames = (reaction.skyModifiers || []).map((m) => m.name);
+  if (skyNames.length > 0) {
+    parts.push(skyNames.join('、'));
   }
 
   const opNames = (reaction.operators || []).map((op) => op.name);
@@ -59,7 +71,7 @@ function interpolateCustomPrompt(template, ctx) {
     .replace(/\{\{\s*目标\s*\}\}/g, ctx.targetName || '')
     .replace(/\{\{\s*品质\s*\}\}/g, ctx.quality || '')
     .replace(/\{\{\s*征兆\s*\}\}/g, ctx.riddleText || '')
-    .replace(/\{\{\s*加值\s*\}\}/g, ctx.checkBonusText || '');
+    .replace(/\{\{\s*(?:DC修正|加值)\s*\}\}/g, ctx.dcModText || '');
 }
 
 function buildReactionActionText(params) {
@@ -77,9 +89,16 @@ function buildReactionActionText(params) {
   const shell = getDisciplineShell(disc.id);
   const tierLabel = reaction.craftTier === 'semi' ? '半成品' : '成品';
   const qtyText = '×' + reaction.quantity;
-  const blueprintNote = reaction.craftTier === 'final'
-    ? (reaction.hasBlueprint ? '｜持图纸' : '｜无图纸单件')
-    : '';
+  let blueprintNote = '';
+  if (reaction.craftTier === 'final') {
+    if (reaction.hasVerifiedSelfRecipe) {
+      blueprintNote = '｜依本人已验证自研秘方《' + targetName + '》批量投产';
+    } else if (reaction.hasBlueprint) {
+      blueprintNote = '｜持图纸';
+    } else {
+      blueprintNote = '｜无图纸单件';
+    }
+  }
 
   const lines = [];
   lines.push('【发起生产制作】');
@@ -88,7 +107,7 @@ function buildReactionActionText(params) {
     '（目标：' + targetName + ' ' + qtyText + '｜目标品质：' + reaction.effectiveQuality + blueprintNote + '）'
   );
 
-  // Preprocess declarations (if any slot used the preprocess mortar/workbench)
+  // Preprocess declarations
   const preprocessSteps = [];
   for (let i = 0; i < reaction.entries.length; i++) {
     const meta = reaction.entries[i].item.preprocessMeta;
@@ -113,13 +132,49 @@ function buildReactionActionText(params) {
   const summary = buildSkyAndOperatorSummary(reaction, skyContext);
   lines.push('- 天时与配伍：' + summary);
 
+  // Immutable baseDC anchor + unambiguous -DC / +DC contract (Section 1.2)
+  const dcFloor = reaction.dcFloor || Math.max(4, Math.ceil(reaction.baseDc * 0.5));
   lines.push(
-    '- 原版基准DC：保持不变（' + reaction.effectiveQuality + '品质基准 DC ' + reaction.baseDc + '）'
+    '- 原版品质基准DC：' + reaction.effectiveQuality + '品质基准值 ' + reaction.baseDc +
+    '（保持原值，材料固有DC+X与角色技能/设施DC-X按原版协议照常计入）'
   );
-  lines.push(
-    '- 神秘学调剂检定加值：' + formatCheckBonus(reaction.checkBonus) +
-    '（直接加减至本次<生产制作协议>第二阶段 {制作检定} 的 d20 检定结果，原版品质基准 DC 保持不变）'
-  );
+
+  const dcMod = Number(reaction.dcMod) || 0;
+  let dcModExplain = '中性无修正；计入全部修正后最终DC保底不低于 ' + dcFloor + ' [即 max(4, ceil(基准DC×0.5))]';
+  if (dcMod < 0) {
+    dcModExplain = '并入本次<生产制作协议>第二阶段 {制作检定} 的“基础DC”行，使最终DC净降低 ' + Math.abs(dcMod) +
+      ' 点；计入全部修正后最终DC保底不低于 ' + dcFloor + ' [即 max(4, ceil(基准DC×0.5))]';
+  } else if (dcMod > 0) {
+    dcModExplain = '并入本次<生产制作协议>第二阶段 {制作检定} 的“基础DC”行，使最终DC净提高 ' + dcMod +
+      ' 点（切勿作减法抵消）；计入全部修正后最终DC保底不低于 ' + dcFloor + ' [即 max(4, ceil(基准DC×0.5))]';
+  }
+  lines.push('- 神秘学配伍DC修正：' + formatDcMod(dcMod) + '（' + dcModExplain + '）');
+
+  // Extreme Polarization Route (Section 3.2)
+  if (reaction.polarization) {
+    const pol = reaction.polarization;
+    const masteryNote = pol.masteryShift < 0 ? '，精益求精线额外 ' + pol.masteryShift : '';
+    lines.push(
+      '- 极端偏科路线：【' + pol.name + '】（词条倾向：' + pol.flavor +
+      '；若检定成功，建议数值锚定同品质 ' + pol.rangeAdvice + masteryNote + '）'
+    );
+  }
+
+  // Volatility / Explosion Clause (Section 3.3)
+  if (reaction.volatilityProfile && reaction.volatilityProfile.clause) {
+    lines.push('- 炉压风险契约：' + reaction.volatilityProfile.clause);
+  }
+
+  // Silent Loss -> Quality Prefix Anchor (Section 4.2, zero lossScore exposure)
+  if (reaction.silentLoss && reaction.silentLoss.actionNote) {
+    const prefixLabel = reaction.silentLoss.prefix ? ('冠名前缀建议「' + reaction.silentLoss.prefix + '」｜') : '标准正名｜';
+    lines.push('- 成器品相锚定（仅检定成功时生效）：' + prefixLabel + reaction.silentLoss.actionNote);
+  }
+
+  // Proficiency narrative flavor (Section 5.1)
+  if (reaction.proficiencyNarrative) {
+    lines.push('- 手艺临场状态：' + reaction.proficiencyNarrative);
+  }
 
   if (reaction.downgradeWarning) {
     lines.push('- 品质校验提示：' + reaction.downgradeWarning);
@@ -140,7 +195,7 @@ function buildReactionActionText(params) {
         targetName,
         quality: reaction.effectiveQuality,
         riddleText,
-        checkBonusText: formatCheckBonus(reaction.checkBonus)
+        dcModText: formatDcMod(dcMod)
       })
     : '';
 
@@ -183,6 +238,8 @@ function buildPreprocessActionText(params) {
 
 module.exports = {
   DEFAULT_CUSTOM_PROMPT_TEMPLATE,
+  formatDcMod,
+  formatDcModLabel,
   formatCheckBonus,
   formatCheckBonusLabel,
   buildSkyAndOperatorSummary,

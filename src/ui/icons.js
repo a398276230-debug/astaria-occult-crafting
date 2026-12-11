@@ -59,6 +59,11 @@ const AOC_SVG_PATHS = Object.freeze({
   solventWater: '<polygon points="4.5,6.2 19.5,6.2 12,18.8"/><line x1="8.2" y1="10.2" x2="15.8" y2="10.2" opacity=".75"/>',
   solventOil: '<polygon points="12,5.2 19.5,17.8 4.5,17.8"/><circle cx="12" cy="13.6" r="1.9" fill="currentColor" stroke="none"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  windowOpen: '<rect x="3.5" y="4.5" width="17" height="15" rx="1.8"/><path d="M12 4.5v15M3.5 12h17M7.5 8.5l2-1.5M14.5 15.5l2-1.5" opacity=".78"/>',
+  crown: '<path d="M3.5 17.5L5.5 7.5l4.2 4.2L12 6l2.3 5.7 4.2-4.2 2 10H3.5Z"/><path d="M5 20h14" opacity=".7"/>',
+  flame: '<path d="M12 3.5c2.8 3.2 5.5 6 5.5 9.7a5.5 5.5 0 1 1-11 0c0-2.4 1.3-4.6 2.8-6.4.4 1.6 1.4 2.4 2.2 2.4.3-2 .2-3.8.5-5.7Z"/>',
+  book: '<path d="M4.5 5.5A2.5 2.5 0 0 1 7 3h12.5v16.5H7a2.5 2.5 0 0 0-2.5 2.5V5.5Z"/><path d="M4.5 19.5A2.5 2.5 0 0 1 7 17h12.5M9 7.5h6.5M9 11h4.5" opacity=".78"/>',
   resizeGrip: '<path d="M20 10L10 20M20 15.5L15.5 20"/>',
   moveGrip: '<path d="M12 3v18M3 12h18"/><path d="M9.5 5.5L12 3l2.5 2.5M9.5 18.5L12 21l2.5-2.5M5.5 9.5L3 12l2.5 2.5M18.5 9.5L21 12l-2.5 2.5"/>',
   launcher: '<path d="M12 3L19.5 7.5v9L12 21l-7.5-4.5v-9L12 3Z"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6"/>'

@@ -1,6 +1,7 @@
 'use strict';
 
-const { AOC_STORAGE_KEY, AOC_DEFAULT_UPDATE_REPO } = require('../versioning.js');
+const { AOC_STORAGE_KEY, AOC_GRIMOIRE_STORAGE_KEY, AOC_DEFAULT_UPDATE_REPO } = require('../versioning.js');
+const { normalizeActorKey, createEmptyActorGrimoire } = require('../core/grimoireEngine.js');
 
 const DEFAULT_AOC_PREFS = Object.freeze({
   revealMode: 'blackbox',
@@ -14,6 +15,7 @@ const DEFAULT_AOC_PREFS = Object.freeze({
   windowRect: null,
   launcherPos: null,
   manualSkyPreset: 'none',
+  openSkyWindow: false,
   alchemySolvent: 'water',
   customPromptEnabled: false,
   customPromptMode: 'replace',
@@ -188,6 +190,7 @@ function loadAocPrefs(fallbackWin) {
         ? { x: Math.round(parsed.launcherPos.x), y: Math.round(parsed.launcherPos.y) }
         : null,
       manualSkyPreset: typeof parsed.manualSkyPreset === 'string' ? parsed.manualSkyPreset : 'none',
+      openSkyWindow: Boolean(parsed.openSkyWindow),
       alchemySolvent: parsed.alchemySolvent === 'oil' ? 'oil' : 'water',
       customPromptEnabled: Boolean(parsed.customPromptEnabled),
       customPromptMode: parsed.customPromptMode === 'append' ? 'append' : 'replace',
@@ -216,6 +219,70 @@ function saveAocPrefs(patch, fallbackWin) {
   return next;
 }
 
+function loadAllGrimoireBuckets(fallbackWin) {
+  const topWin = resolveTopWindow(fallbackWin);
+  try {
+    const storage = topWin && topWin.localStorage;
+    if (!storage) return { version: 1, buckets: {} };
+    const raw = storage.getItem(AOC_GRIMOIRE_STORAGE_KEY);
+    if (!raw) return { version: 1, buckets: {} };
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.buckets !== 'object') {
+      return { version: 1, buckets: {} };
+    }
+    return { version: 1, buckets: parsed.buckets };
+  } catch (_) {
+    return { version: 1, buckets: {} };
+  }
+}
+
+function loadActorGrimoire(actorName, fallbackWin) {
+  const key = normalizeActorKey(actorName);
+  const store = loadAllGrimoireBuckets(fallbackWin);
+  const bucket = store.buckets && store.buckets[key];
+  if (!bucket || typeof bucket !== 'object') {
+    return createEmptyActorGrimoire(key);
+  }
+  return {
+    actorKey: key,
+    materialCounts: bucket.materialCounts && typeof bucket.materialCounts === 'object' ? { ...bucket.materialCounts } : {},
+    recipes: Array.isArray(bucket.recipes) ? bucket.recipes.map((r) => ({ ...r })) : [],
+    updatedAt: Number(bucket.updatedAt) || 0
+  };
+}
+
+function saveActorGrimoire(actorName, grimoireData, fallbackWin) {
+  const key = normalizeActorKey(actorName || (grimoireData && grimoireData.actorKey));
+  const store = loadAllGrimoireBuckets(fallbackWin);
+  const payload = {
+    actorKey: key,
+    materialCounts: (grimoireData && grimoireData.materialCounts && typeof grimoireData.materialCounts === 'object')
+      ? { ...grimoireData.materialCounts }
+      : {},
+    recipes: (grimoireData && Array.isArray(grimoireData.recipes))
+      ? grimoireData.recipes.slice(0, 80)
+      : [],
+    updatedAt: Date.now()
+  };
+  store.buckets[key] = payload;
+  const topWin = resolveTopWindow(fallbackWin);
+  try {
+    const storage = topWin && topWin.localStorage;
+    if (storage) {
+      storage.setItem(AOC_GRIMOIRE_STORAGE_KEY, JSON.stringify(store));
+    }
+  } catch (_) {
+    // Ignore storage quota / private mode
+  }
+  return payload;
+}
+
+function resetActorGrimoire(actorName, fallbackWin) {
+  const key = normalizeActorKey(actorName);
+  const empty = createEmptyActorGrimoire(key);
+  return saveActorGrimoire(key, empty, fallbackWin);
+}
+
 module.exports = {
   DEFAULT_AOC_PREFS,
   resolveTopWindow,
@@ -223,5 +290,8 @@ module.exports = {
   safeCloneReadOnly,
   readHostStatData,
   loadAocPrefs,
-  saveAocPrefs
+  saveAocPrefs,
+  loadActorGrimoire,
+  saveActorGrimoire,
+  resetActorGrimoire
 };

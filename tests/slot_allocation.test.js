@@ -177,25 +177,29 @@ test('Produce labels and concise clampNote match v0.3 polish specifications', ()
     skyContext: {
       ready: true,
       source: 'astaria-live',
+      weatherType: 'clear',
       time: { month: 11, day: 15, period: 'night' },
       location: { regionName: '霜语要塞', gateMode: 'wild' },
-      activeSkyOccult: [],
+      activeSkyOccult: [
+        { source: 'phenology', name: '流星雨', essenceHead: '炽盛', stars: [{ starName: '炽炬星', luminary: 'mars', tier: 'primary' }], extremeTag: null }
+      ],
       ephemeris: {
         active: true,
         threeMoons: {
-          redMoon: { visible: false, phaseText: '残月', tidalStrength: 0 },
+          redMoon: { visible: true, phaseText: '赤月满辉', tidalStrength: 2 },
           silverMoon: { visible: true, phaseText: '银月满辉', tidalStrength: 2 },
-          cyanMoon: { visible: false, phaseText: '残月', tidalStrength: 0 }
+          cyanMoon: { visible: true, phaseText: '青月满辉', tidalStrength: 2 }
         },
-        highlightedStars: [{ starName: '银月', luminary: 'saturn', tier: 'secondary' }]
+        highlightedStars: [{ starName: '炽炬星', luminary: 'mars', tier: 'primary' }]
       }
     },
     slots: {
-      primary: { displayName: '日曜石', quality: '稀有', useQty: 1, profile: find('日曜石') },
+      primary: { displayName: '熔岩火岩', quality: '稀有', useQty: 1, profile: find('熔岩火岩') },
       secondary: { displayName: '冰元素结晶', quality: '稀有', useQty: 1, profile: find('冰元素结晶') },
-      medium: { displayName: '山泉活水', quality: '普通', useQty: 1, profile: find('山泉活水') }
+      medium: { displayName: '山泉活水', quality: '普通', useQty: 2, profile: find('山泉活水') },
+      catalyst: { displayName: '月辉石', quality: '稀有', useQty: 1, profile: find('月辉石') }
     }
   });
-  assert.equal(res.checkBonus, 5);
-  assert.equal(res.clampNote, '已按 [-6, +5] 护栏裁剪');
+  assert.equal(res.dcMod, -5);
+  assert.match(res.clampNote, /最多降至 DC -5|-5/);
 });

@@ -2,10 +2,30 @@
 
 const ALLOCATION_SLOT_KEYS = Object.freeze(['primary', 'secondary', 'medium', 'catalyst']);
 
+const SLOT_KIND_LIMITS = Object.freeze({
+  primary: 2,
+  secondary: 3,
+  medium: 2,
+  catalyst: 2
+});
+
+const MAX_TOTAL_SLOT_KINDS = 8;
+
+function normalizeSlotItems(rawSlot) {
+  if (!rawSlot) return [];
+  if (Array.isArray(rawSlot)) {
+    return rawSlot.filter((item) => Boolean(item && typeof item === 'object'));
+  }
+  if (typeof rawSlot === 'object') {
+    return [rawSlot];
+  }
+  return [];
+}
+
 function resolveEffectiveBatchQty(state) {
   const craftTier = (state && state.craftTier) || 'final';
   const rawQty = Math.max(1, parseInt((state && state.quantity) || 1, 10) || 1);
-  const hasBlueprint = Boolean(state && state.hasBlueprint);
+  const hasBlueprint = Boolean(state && (state.hasBlueprint || state.hasVerifiedSelfRecipe));
   if (craftTier === 'final' && !hasBlueprint) {
     return 1;
   }
@@ -19,6 +39,24 @@ function resolveItemAllocationKey(item) {
     return String(item.profile.id) + '::' + String(item.quality || '普通');
   }
   return item.displayName ? String(item.displayName) : null;
+}
+
+function resolveItemMergeKey(item) {
+  if (!item) return null;
+  const allocKey = resolveItemAllocationKey(item);
+  const prepId = item.preprocessMeta && item.preprocessMeta.applied
+    ? ('::prep:' + String(item.preprocessMeta.methodId || 'yes'))
+    : '';
+  return allocKey ? (allocKey + prepId) : null;
+}
+
+function countTotalSlotKinds(slots) {
+  const s = slots || {};
+  let total = 0;
+  for (let i = 0; i < ALLOCATION_SLOT_KEYS.length; i++) {
+    total += normalizeSlotItems(s[ALLOCATION_SLOT_KEYS[i]]).length;
+  }
+  return total;
 }
 
 function computeSlotAllocations(inventory, workbenchState) {
@@ -68,22 +106,26 @@ function computeSlotAllocations(inventory, workbenchState) {
     return byStackId[key];
   }
 
-  // 1. Count allocations from all 4 reaction slots (including preprocessed items derived from raw stackId)
+  // 1. Sum allocations across all items in all 4 reaction slots (supports both legacy single-item and v0.4 arrays)
   for (let i = 0; i < ALLOCATION_SLOT_KEYS.length; i++) {
     const slotKey = ALLOCATION_SLOT_KEYS[i];
-    const slotItem = slots[slotKey];
-    if (!slotItem) continue;
-    const key = resolveItemAllocationKey(slotItem);
-    if (!key) continue;
-    const entry = ensureEntry(key, slotItem);
-    const perUnit = Math.max(1, parseInt(slotItem.useQty || 1, 10) || 1);
-    const used = perUnit * batchQty;
-    entry.slotAllocatedCount += used;
-    entry.allocatedCount += used;
-    entry.occupiedBy.push(slotKey);
+    const items = normalizeSlotItems(slots[slotKey]);
+    for (let j = 0; j < items.length; j++) {
+      const slotItem = items[j];
+      const key = resolveItemAllocationKey(slotItem);
+      if (!key) continue;
+      const entry = ensureEntry(key, slotItem);
+      const perUnit = Math.max(1, parseInt(slotItem.useQty || 1, 10) || 1);
+      const used = perUnit * batchQty;
+      entry.slotAllocatedCount += used;
+      entry.allocatedCount += used;
+      if (entry.occupiedBy.indexOf(slotKey) < 0) {
+        entry.occupiedBy.push(slotKey);
+      }
+    }
   }
 
-  // 2. Count active preprocess staging allocation (prevents using the same raw unit in both preprocess and a reaction slot)
+  // 2. Count active preprocess staging allocation
   if (state.preprocessItem) {
     const prepItem = state.preprocessItem;
     const key = resolveItemAllocationKey(prepItem);
@@ -92,7 +134,9 @@ function computeSlotAllocations(inventory, workbenchState) {
       const prepQty = Math.max(1, parseInt(state.preprocessQty || prepItem.useQty || 1, 10) || 1);
       entry.preprocessAllocatedCount += prepQty;
       entry.allocatedCount += prepQty;
-      entry.occupiedBy.push('preprocess');
+      if (entry.occupiedBy.indexOf('preprocess') < 0) {
+        entry.occupiedBy.push('preprocess');
+      }
     }
   }
 
@@ -114,7 +158,8 @@ function computeSlotAllocations(inventory, workbenchState) {
     byStackId,
     overAllocatedItems,
     hasShortage: overAllocatedItems.length > 0,
-    effectiveBatchQty: batchQty
+    effectiveBatchQty: batchQty,
+    totalSlotKinds: countTotalSlotKinds(slots)
   };
 }
 
@@ -129,13 +174,47 @@ function canAllocateToSlot(inventory, workbenchState, targetSlotKey, candidateIt
 
   const state = workbenchState || {};
   const opts = options || {};
+  const rawSlots = state.slots || {};
+  const existingTargetSlot = rawSlots[targetSlotKey];
+  const isLegacySingleSlot = Boolean(existingTargetSlot && !Array.isArray(existingTargetSlot));
+  const mode = opts.mode || (isLegacySingleSlot ? 'replace' : 'add');
+
+  const currentItems = normalizeSlotItems(existingTargetSlot);
+  const candidateMergeKey = resolveItemMergeKey(candidateItem);
+  const existingMergeIdx = currentItems.findIndex((it) => resolveItemMergeKey(it) === candidateMergeKey);
+
+  // Enforce per-slot & global kind limits when adding a brand new entry in array mode
+  if (mode === 'add' && existingMergeIdx < 0) {
+    const slotLimit = SLOT_KIND_LIMITS[targetSlotKey] || 2;
+    if (currentItems.length >= slotLimit) {
+      return {
+        ok: false,
+        needed: 0,
+        available: 0,
+        totalCount: 0,
+        reason: '本槽位已达最大种类上限（' + slotLimit + ' 种），请先移出或调减现有条目。'
+      };
+    }
+    const totalKinds = countTotalSlotKinds(rawSlots);
+    if (totalKinds >= MAX_TOTAL_SLOT_KINDS) {
+      return {
+        ok: false,
+        needed: 0,
+        available: 0,
+        totalCount: 0,
+        reason: '全炉投入物已达最大种类上限（' + MAX_TOTAL_SLOT_KINDS + ' 种），避免药性芜杂。'
+      };
+    }
+  }
+
   const batchQty = resolveEffectiveBatchQty(state);
   const perUnit = Math.max(1, parseInt(opts.neededPerUnit || candidateItem.useQty || 1, 10) || 1);
   const needed = opts.neededQty != null ? Math.max(1, parseInt(opts.neededQty, 10) || 1) : perUnit * batchQty;
 
-  // Simulate releasing the current target slot (and preprocess staging when committing from preprocess)
-  const simulatedSlots = { ...(state.slots || {}) };
-  simulatedSlots[targetSlotKey] = null;
+  const simulatedSlots = { ...rawSlots };
+  if (mode === 'replace') {
+    simulatedSlots[targetSlotKey] = [];
+  }
   const simulatedState = {
     ...state,
     slots: simulatedSlots,
@@ -163,6 +242,8 @@ function canAllocateToSlot(inventory, workbenchState, targetSlotKey, candidateIt
     needed,
     available,
     totalCount,
+    willMerge: mode === 'add' && existingMergeIdx >= 0,
+    mergeIndex: existingMergeIdx,
     reason: null
   };
 }
@@ -178,7 +259,6 @@ function canAllocateToPreprocess(inventory, workbenchState, candidateItem, neede
   const state = workbenchState || {};
   const needed = Math.max(1, parseInt(neededQty || 1, 10) || 1);
 
-  // Release whatever is currently staged in preprocess before evaluating
   const simulatedState = {
     ...state,
     preprocessItem: null
@@ -207,10 +287,18 @@ function canAllocateToPreprocess(inventory, workbenchState, candidateItem, neede
   };
 }
 
+const MAX_ITEMS_PER_SLOT = 3;
+
 module.exports = {
   ALLOCATION_SLOT_KEYS,
+  MAX_ITEMS_PER_SLOT,
+  SLOT_KIND_LIMITS,
+  MAX_TOTAL_SLOT_KINDS,
+  normalizeSlotItems,
   resolveEffectiveBatchQty,
   resolveItemAllocationKey,
+  resolveItemMergeKey,
+  countTotalSlotKinds,
   computeSlotAllocations,
   canAllocateToSlot,
   canAllocateToPreprocess

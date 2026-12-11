@@ -222,8 +222,8 @@ const AOC_WORKBENCH_CSS = `
 
 .aoc-shell {
   position: relative;
-  width: min(1120px, calc(100vw - 32px));
-  height: min(720px, calc(100vh - 32px));
+  width: min(1120px, calc(100vw - 24px));
+  height: min(708px, calc(100vh - 24px));
   max-width: 100%;
   max-height: 100%;
   display: flex;
@@ -298,11 +298,6 @@ const AOC_WORKBENCH_CSS = `
     -webkit-backdrop-filter: blur(14px) saturate(125%);
     backdrop-filter: blur(14px) saturate(125%);
   }
-  .aoc-shell {
-    background: var(--aoc-shell-bg);
-    -webkit-backdrop-filter: blur(16px) saturate(125%);
-    backdrop-filter: blur(16px) saturate(125%);
-  }
   .aoc-popover,
   .aoc-inspector-drawer {
     background: var(--aoc-popover-bg);
@@ -357,16 +352,22 @@ const AOC_WORKBENCH_CSS = `
 }
 
 .aoc-header-left,
-.aoc-header-center,
 .aoc-header-right {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
+  flex-shrink: 0;
 }
 
 .aoc-header-center {
-  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
 }
 
 /* Graphical 4-Discipline Switcher */
@@ -445,7 +446,7 @@ const AOC_WORKBENCH_CSS = `
 
 .aoc-sky-select {
   height: 28px;
-  max-width: 158px;
+  max-width: 102px;
   min-width: 0;
   padding: 0 7px;
   border-radius: 7px;
@@ -641,7 +642,7 @@ const AOC_WORKBENCH_CSS = `
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr) 172px;
+  grid-template-columns: 244px minmax(0, 1fr) 186px;
   overflow: hidden;
   transition: grid-template-columns 220ms ease;
 }
@@ -1198,21 +1199,15 @@ select.aoc-input {
   color: var(--aoc-accent-contrast);
 }
 
-/* Central Interactive Arena: Left Slots | Center Animated Vessel | Right Slots */
+/* Central Interactive Arena: Vast 356px Astrolabe + 4 Orbital Morphing Corner Pods */
 .aoc-arena {
+  position: relative;
   flex: 1 1 auto;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 224px minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-}
-
-.aoc-slot-col {
+  min-height: 364px;
   display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 4px;
 }
 
 .aoc-stage-center {
@@ -1221,13 +1216,13 @@ select.aoc-input {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  z-index: 1;
 }
 
 .aoc-stage-wrap {
   position: relative;
-  width: 232px;
-  height: 232px;
+  width: 356px;
+  height: 356px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1255,10 +1250,10 @@ select.aoc-input {
 }
 
 .aoc-sigil-phantom-layer svg {
-  width: 148px;
-  height: 148px;
+  width: 172px;
+  height: 172px;
   stroke-width: 1.55;
-  filter: drop-shadow(0 0 24px var(--aoc-sigil-color, var(--aoc-vessel-hue)));
+  filter: drop-shadow(0 0 26px var(--aoc-sigil-color, var(--aoc-vessel-hue)));
 }
 
 .aoc-sigil-phantom-main {
@@ -1271,11 +1266,11 @@ select.aoc-input {
 
 .aoc-stage-aura {
   position: absolute;
-  inset: 18px;
+  inset: 28px;
   border-radius: 999px;
   background: radial-gradient(circle, var(--aoc-vessel-glow) 0%, transparent 72%);
-  filter: blur(22px);
-  opacity: 0.72;
+  filter: blur(26px);
+  opacity: 0.78;
   pointer-events: none;
   z-index: 0;
   animation: aocAuraBreathe 8.5s ease-in-out infinite;
@@ -1284,8 +1279,8 @@ select.aoc-input {
 .aoc-stage-svg {
   position: relative;
   z-index: 1;
-  width: 232px;
-  height: 232px;
+  width: 356px;
+  height: 356px;
   color: var(--aoc-ink);
   overflow: visible;
 }
@@ -1293,13 +1288,18 @@ select.aoc-input {
 .aoc-astrolabe-svg .aoc-astrolabe-dial,
 .aoc-astrolabe-svg .aoc-astro-subl-ring-a,
 .aoc-astrolabe-svg .aoc-astro-subl-ring-b,
+.aoc-astrolabe-svg .aoc-astro-polar-ring,
 .aoc-astrolabe-svg .aoc-astro-mist,
 .aoc-astrolabe-svg .aoc-astro-chords {
-  transform-origin: 130px 130px;
+  transform-origin: 180px 180px;
 }
 
 .aoc-astrolabe-svg .aoc-astrolabe-dial {
   transition: transform 680ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.aoc-astrolabe-svg .aoc-astro-polar-ring {
+  animation: aocSpinSlow 24s linear infinite reverse;
 }
 
 .aoc-astrolabe-svg .aoc-mist-orb-a {
@@ -1476,79 +1476,454 @@ select.aoc-input {
   color: #f6d59e;
 }
 
-#aoc-workbench-overlay[data-aoc-theme="parchment"] .aoc-solvent-switch:not(.is-oil) .aoc-solvent-water {
-  color: #1f5c6e;
+.aoc-theme-parchment .aoc-solvent-switch:not(.is-oil) .aoc-solvent-water {
+  color: #164e5e;
 }
 
-#aoc-workbench-overlay[data-aoc-theme="parchment"] .aoc-solvent-switch.is-oil .aoc-solvent-oil {
+.aoc-theme-parchment .aoc-solvent-switch.is-oil .aoc-solvent-oil {
   color: #7c4c12;
 }
 
-/* Satellite Crystal Slots */
-.aoc-slot {
-  position: relative;
-  border: 1px dashed var(--aoc-border-strong);
-  border-radius: 10px;
-  background: var(--aoc-slot-bg);
-  box-shadow: var(--aoc-rim-highlight);
-  padding: 8px 9px;
-  /* Fixed card height: adding tags must never resize the column and recenter the astrolabe */
-  height: 82px;
-  min-height: 82px;
-  display: flex;
+/* Floating Orbital Star-Orbs + Modern Translucent Stage Expansion */
+@keyframes aocOrbPanelIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.aoc-slot-orb {
+  position: absolute;
+  z-index: 5;
+  display: inline-flex;
   flex-direction: column;
-  justify-content: space-between;
+  align-items: center;
   gap: 5px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  color: var(--aoc-ink);
   cursor: pointer;
-  transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease;
+  outline: none;
+  transition: opacity 220ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.aoc-slot:hover,
-.aoc-slot.aoc-slot-dragover {
-  border-color: var(--aoc-accent);
-  background: var(--aoc-card-hover-bg);
+.aoc-slot-orb[data-aoc-corner="tl"] { top: 14px; left: 22px; }
+.aoc-slot-orb[data-aoc-corner="tr"] { top: 14px; right: 22px; }
+.aoc-slot-orb[data-aoc-corner="bl"] { bottom: 14px; left: 22px; }
+.aoc-slot-orb[data-aoc-corner="br"] { bottom: 14px; right: 22px; }
+
+.aoc-arena-has-expanded .aoc-slot-orb {
+  opacity: 0.22;
+  pointer-events: none;
 }
 
-.aoc-slot.aoc-slot-target {
-  border-style: solid;
-  border-color: var(--aoc-accent);
-  box-shadow: 0 0 0 2px var(--aoc-accent-soft), var(--aoc-accent-glow);
+.aoc-orb-sphere {
+  position: relative;
+  width: 60px;
+  height: 60px;
+  border-radius: 999px;
+  border: 1px dashed var(--aoc-border-strong);
+  background: radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.08), rgba(14, 18, 28, 0.72) 70%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 20px rgba(0, 0, 0, 0.32);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 180ms ease, box-shadow 220ms ease, background 220ms ease;
 }
 
-.aoc-slot.aoc-slot-filled {
+.aoc-theme-parchment .aoc-orb-sphere {
+  background: radial-gradient(circle at 32% 28%, rgba(255, 252, 244, 0.92), rgba(235, 224, 204, 0.84) 72%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 6px 16px rgba(68, 46, 20, 0.14);
+}
+
+.aoc-slot-orb.aoc-slot-filled .aoc-orb-sphere {
   border-style: solid;
   border-color: var(--aoc-border-strong);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 18px rgba(212, 169, 98, 0.16), 0 8px 22px rgba(0, 0, 0, 0.36);
 }
 
-.aoc-slot-head {
+.aoc-slot-orb.aoc-slot-filled[data-aoc-prima="sulfur"] .aoc-orb-sphere {
+  border-color: rgba(232, 134, 84, 0.65);
+  box-shadow: inset 0 1px 0 rgba(255, 220, 190, 0.22), 0 0 20px rgba(226, 118, 66, 0.24), 0 8px 22px rgba(0, 0, 0, 0.34);
+}
+
+.aoc-slot-orb.aoc-slot-filled[data-aoc-prima="mercury"] .aoc-orb-sphere {
+  border-color: rgba(114, 202, 214, 0.65);
+  box-shadow: inset 0 1px 0 rgba(210, 248, 255, 0.22), 0 0 20px rgba(96, 188, 204, 0.24), 0 8px 22px rgba(0, 0, 0, 0.34);
+}
+
+.aoc-slot-orb.aoc-slot-filled[data-aoc-prima="salt"] .aoc-orb-sphere {
+  border-color: rgba(178, 158, 226, 0.65);
+  box-shadow: inset 0 1px 0 rgba(236, 226, 255, 0.22), 0 0 20px rgba(154, 132, 212, 0.24), 0 8px 22px rgba(0, 0, 0, 0.34);
+}
+
+.aoc-slot-orb:hover .aoc-orb-sphere,
+.aoc-slot-orb:focus-visible .aoc-orb-sphere,
+.aoc-slot-orb.aoc-slot-dragover .aoc-orb-sphere {
+  border-style: solid;
+  border-color: var(--aoc-accent);
+  box-shadow: 0 0 0 3px var(--aoc-accent-soft), 0 0 24px rgba(212, 169, 98, 0.32), 0 10px 24px rgba(0, 0, 0, 0.38);
+}
+
+.aoc-slot-orb.aoc-slot-target .aoc-orb-sphere {
+  border-style: solid;
+  border-color: var(--aoc-accent);
+}
+
+.aoc-orb-plus {
+  color: var(--aoc-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.aoc-orb-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aoc-ink);
+}
+
+.aoc-orb-glyph[data-aoc-prima="sulfur"] { color: #f2a274; }
+.aoc-orb-glyph[data-aoc-prima="mercury"] { color: #8be0ec; }
+.aoc-orb-glyph[data-aoc-prima="salt"] { color: #c8b6f2; }
+.aoc-theme-parchment .aoc-orb-glyph[data-aoc-prima="sulfur"] { color: #b54d1e; }
+.aoc-theme-parchment .aoc-orb-glyph[data-aoc-prima="mercury"] { color: #1a6d7a; }
+.aoc-theme-parchment .aoc-orb-glyph[data-aoc-prima="salt"] { color: #5b4394; }
+
+.aoc-orb-cluster {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  max-width: 44px;
+}
+
+.aoc-orb-count {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--aoc-accent);
+  color: var(--aoc-accent-contrast);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 19px;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.38);
+}
+
+.aoc-orb-req-dot {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--aoc-accent);
+  opacity: 0.78;
+}
+
+.aoc-orb-label {
+  font-size: calc(10.5px * var(--aoc-font-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--aoc-ink-secondary);
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(10, 14, 22, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  white-space: nowrap;
+}
+
+.aoc-theme-parchment .aoc-orb-label {
+  background: rgba(246, 240, 228, 0.82);
+  border-color: rgba(124, 92, 48, 0.22);
+}
+
+/* Expanded Translucent Stage Panel (shows Astrolabe geometry clearly through light mist glass) */
+.aoc-slot-stage-panel {
+  position: absolute;
+  inset: 6px 8px;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 16px;
+  border: 1px solid rgba(212, 169, 98, 0.30);
+  background: rgba(11, 15, 24, 0.24);
+  backdrop-filter: blur(2px) saturate(110%);
+  -webkit-backdrop-filter: blur(2px) saturate(110%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 12px 30px rgba(0, 0, 0, 0.28);
+}
+
+.aoc-slot-stage-panel.aoc-panel-entering {
+  animation: aocOrbPanelIn 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.aoc-theme-parchment .aoc-slot-stage-panel {
+  border-color: rgba(124, 92, 48, 0.30);
+  background: rgba(248, 242, 230, 0.30);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78), 0 10px 26px rgba(68, 46, 20, 0.14);
+}
+
+.aoc-slot-stage-panel.aoc-slot-dragover {
+  border-color: var(--aoc-accent);
+  box-shadow: 0 0 0 2px var(--aoc-accent-soft), 0 16px 38px rgba(0, 0, 0, 0.44);
+}
+
+.aoc-orb-panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
-.aoc-slot-title {
-  font-size: calc(11px * var(--aoc-font-scale, 1));
-  font-weight: 700;
+.aoc-orb-panel-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.aoc-orb-panel-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--aoc-border);
+  background: rgba(255, 255, 255, 0.04);
   color: var(--aoc-ink-secondary);
+  font-size: calc(11.5px * var(--aoc-font-scale, 1));
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+}
+
+.aoc-orb-panel-tab:hover {
+  border-color: var(--aoc-border-strong);
+  color: var(--aoc-ink);
+}
+
+.aoc-orb-panel-tab.aoc-active {
+  border-color: var(--aoc-accent);
+  background: var(--aoc-accent-soft);
+  color: var(--aoc-ink);
+}
+
+.aoc-orb-tab-num {
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.10);
+  font-size: 10px;
+  line-height: 15px;
+  text-align: center;
+}
+
+.aoc-orb-panel-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.aoc-orb-panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.aoc-orb-panel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aoc-orb-item-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: rgba(13, 18, 30, 0.64);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.aoc-theme-parchment .aoc-orb-item-row {
+  border-color: rgba(124, 92, 48, 0.24);
+  background: rgba(255, 252, 245, 0.76);
+}
+
+.aoc-orb-item-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.aoc-orb-item-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.aoc-orb-item-row .aoc-slot-item-name {
+  font-size: calc(13px * var(--aoc-font-scale, 1));
+  font-weight: 700;
+  color: var(--aoc-ink);
+}
+
+.aoc-orb-item-sub {
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  color: var(--aoc-ink-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.aoc-slot-empty {
+.aoc-orb-panel-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 20px 14px;
+  text-align: center;
+}
+
+.aoc-orb-panel-empty-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 1px dashed var(--aoc-border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aoc-accent);
+}
+
+.aoc-orb-panel-empty-title {
+  font-size: calc(13px * var(--aoc-font-scale, 1));
+  font-weight: 700;
+  color: var(--aoc-ink);
+}
+
+.aoc-orb-panel-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--aoc-border);
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aoc-slot-stage-panel {
+    animation: none;
+  }
+}
+
+.aoc-slot-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 124px;
+  overflow-y: auto;
+}
+
+.aoc-slot-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 6px;
+  border-radius: 7px;
+  border: 1px solid var(--aoc-border);
+  background: rgba(255, 255, 255, 0.03);
+  min-width: 0;
+}
+
+.aoc-slot-chip.aoc-orb-item-row {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(13, 18, 30, 0.54);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+
+.aoc-theme-parchment .aoc-slot-chip.aoc-orb-item-row {
+  border-color: rgba(124, 92, 48, 0.24);
+  background: rgba(255, 252, 245, 0.72);
+}
+
+.aoc-slot-chip-top {
   display: flex;
   align-items: center;
   gap: 5px;
-  color: var(--aoc-ink-muted);
-  font-size: calc(11px * var(--aoc-font-scale, 1));
-  padding: 6px 0 2px;
+  min-width: 0;
+}
+
+.aoc-slot-chip-top .aoc-thumb-sm {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.aoc-slot-chip-top .aoc-slot-item-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: calc(11.5px * var(--aoc-font-scale, 1));
+  font-weight: 600;
+  color: var(--aoc-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aoc-slot-chip-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
 }
 
 .aoc-slot-filled-body {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
 }
 
@@ -1562,7 +1937,7 @@ select.aoc-input {
 
 .aoc-slot-item-name {
   font-weight: 700;
-  font-size: calc(12.5px * var(--aoc-font-scale, 1));
+  font-size: calc(11.5px * var(--aoc-font-scale, 1));
   color: var(--aoc-ink);
   white-space: nowrap;
   overflow: hidden;
@@ -1572,8 +1947,147 @@ select.aoc-input {
 .aoc-slot-sub {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   flex-wrap: wrap;
+}
+
+.aoc-slot-qty-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.aoc-slot-mini-btn {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--aoc-border);
+  background: var(--aoc-btn-bg);
+  color: var(--aoc-ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.aoc-slot-mini-btn:hover {
+  border-color: var(--aoc-accent);
+  color: var(--aoc-ink);
+}
+
+.aoc-slot-qty-num {
+  min-width: 16px;
+  text-align: center;
+  font-size: calc(10.5px * var(--aoc-font-scale, 1));
+  font-weight: 700;
+  color: var(--aoc-ink);
+}
+
+/* v0.4.0 Sky Window Switch, Credentials Pill, Polarization Banner & Volatility Meter */
+.aoc-sky-window-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--aoc-border);
+  background: var(--aoc-btn-bg);
+  color: var(--aoc-ink-secondary);
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.aoc-sky-window-btn.is-open {
+  border-color: var(--aoc-accent);
+  background: var(--aoc-accent-soft);
+  color: var(--aoc-ink);
+}
+
+.aoc-cred-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  max-width: 132px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--aoc-border);
+  background: var(--aoc-panel-bg);
+  color: var(--aoc-ink-secondary);
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aoc-polar-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(226, 152, 74, 0.45);
+  background: rgba(226, 152, 74, 0.12);
+  color: var(--aoc-ink);
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  line-height: 1.35;
+}
+
+.aoc-vol-meter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 7px;
+  border: 1px solid var(--aoc-border);
+  background: var(--aoc-panel-bg);
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  white-space: nowrap;
+}
+
+.aoc-vol-meter > span {
+  white-space: nowrap;
+}
+
+.aoc-vol-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.aoc-vol-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--aoc-border-strong);
+}
+
+.aoc-vol-dot.is-lit { background: var(--aoc-accent); }
+.aoc-vol-dot.is-hot { background: var(--aoc-bad); }
+
+.aoc-grimoire-tabs {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.aoc-prof-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--aoc-border);
+  background: rgba(212, 165, 106, 0.12);
+  color: var(--aoc-accent);
+  font-size: 10px;
+  font-weight: 700;
 }
 
 /* Compact Target Bar under Arena (strictly baseline-leveled against host select/input resets) */
@@ -1732,13 +2246,29 @@ select.aoc-input {
 }
 
 .aoc-warnings-row {
+  position: absolute;
+  left: 96px;
+  right: 96px;
+  top: 60px;
+  z-index: 9;
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 5px;
-  /* Reserve the same alert band before/after filling slots so the centered stage never jumps */
-  height: 58px;
-  min-height: 58px;
+  max-height: 58px;
   overflow-y: auto;
+  pointer-events: none;
+}
+
+.aoc-warnings-row > * {
+  pointer-events: none;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+}
+
+.aoc-warnings-row:empty {
+  display: none;
 }
 
 .aoc-alert {
@@ -2708,15 +3238,18 @@ select.aoc-input {
     height: 19px;
   }
 
-  /* Mobile Arena: Stage (top) + Compact 2x2 Slots below, natural flow with zero overlap */
+  /* Mobile Arena: Astrolabe (top) + 4 Floating Orbs in a single crisp row below + Full-Stage Glass Expansion */
   .aoc-arena {
+    position: relative;
     flex: 0 0 auto;
     height: auto;
-    min-height: auto;
+    min-height: 296px;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     align-items: start;
+    justify-items: center;
     gap: 6px;
+    padding: 4px 2px 6px;
   }
 
   .aoc-stage-tray {
@@ -2726,31 +3259,52 @@ select.aoc-input {
   }
 
   .aoc-stage-center {
-    grid-column: 1 / 3;
+    grid-column: 1 / 5;
     order: -1;
-    padding: 2px 0;
+    padding: 0;
   }
 
   .aoc-stage-wrap,
   .aoc-stage-svg {
-    width: 168px;
-    height: 168px;
+    width: 224px;
+    height: 224px;
   }
 
-  .aoc-slot-col {
-    gap: 6px;
+  .aoc-slot-orb,
+  .aoc-slot-orb[data-aoc-corner="tl"],
+  .aoc-slot-orb[data-aoc-corner="tr"],
+  .aoc-slot-orb[data-aoc-corner="bl"],
+  .aoc-slot-orb[data-aoc-corner="br"] {
+    position: static;
+    top: auto;
+    right: auto;
+    bottom: auto;
+    left: auto;
   }
 
-  .aoc-slot {
-    height: 68px;
-    min-height: 68px;
-    padding: 6px 7px;
+  .aoc-orb-sphere {
+    width: 52px;
+    height: 52px;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .aoc-slot-stage-panel {
+    inset: 2px 0;
+    padding: 10px;
+  }
+
+  .aoc-cred-pill,
+  .aoc-actor-pill,
+  .aoc-sky-window-btn .aoc-desktop-text {
+    display: none;
   }
 
   .aoc-warnings-row {
-    height: auto;
-    min-height: 58px;
-    max-height: 72px;
+    left: 8px;
+    right: 8px;
+    top: 46px;
+    max-height: 54px;
   }
 
   .aoc-col-preview {

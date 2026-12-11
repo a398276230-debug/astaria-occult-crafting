@@ -1,13 +1,14 @@
 // @name 阿斯塔利亚 · 神秘学生产调剂台
-// @version v0.3.2
+// @version v0.4.0
 // @description 独立跨 Mod 可插拔纯前端神秘学生产调剂台（100% 只读 stat_data，点生产直填酒馆输入框）
 (() => {
   'use strict';
 // ---- src/versioning.js ----
-const AOC_VERSION = '0.3.2';
+const AOC_VERSION = '0.4.0';
 const AOC_MOD_ID = 'astaria-occult-crafting';
 const AOC_SCRIPT_NAME = '阿斯塔利亚 · 神秘学生产调剂台';
 const AOC_STORAGE_KEY = 'aoc_prefs_v1';
+const AOC_GRIMOIRE_STORAGE_KEY = 'aoc_grimoire_v1';
 const AOC_DEFAULT_UPDATE_REPO = 'a398276230-debug/astaria-occult-crafting';
 const AOC_SCRIPT_UUID = 'c9d4e7a1-5b82-4f39-9c10-6a2b8e4d7f31';
 
@@ -16,7 +17,8 @@ const AOC_BUILD_META = Object.freeze({
   modId: AOC_MOD_ID,
   scriptName: AOC_SCRIPT_NAME,
   storageKey: AOC_STORAGE_KEY,
-  specVersion: 'v0.3'
+  grimoireStorageKey: AOC_GRIMOIRE_STORAGE_KEY,
+  specVersion: 'v0.4'
 });
 
 function aocClamp(value, min, max) {
@@ -126,7 +128,8 @@ const LUMINARIES = aocDeepFreeze({
     name: '日曜',
     title: '至纯之硫',
     triPrima: { sulfur: 1.0, mercury: 0.0, salt: 0.2 },
-    polarity: { heat: 2, order: 1 },
+    field: { temp: 0.6, flux: -1.5 },
+    polarity: { heat: 0.6, order: 1.5 },
     role: '提纯赋性、驱散腐毒、稳定升华'
   },
   mars: {
@@ -134,7 +137,8 @@ const LUMINARIES = aocDeepFreeze({
     name: '火曜',
     title: '狂暴之硫',
     triPrima: { sulfur: 1.2, mercury: 0.0, salt: 0.0 },
-    polarity: { heat: 3, order: -2 },
+    field: { temp: 1.8, flux: 2.8 },
+    polarity: { heat: 1.8, order: -2.8 },
     role: '猛烈催化、破壁熔炼、高危放大'
   },
   venus: {
@@ -142,7 +146,8 @@ const LUMINARIES = aocDeepFreeze({
     name: '金曜',
     title: '芬芳之硫与柔润之汞',
     triPrima: { sulfur: 0.5, mercury: 0.6, salt: 0.0 },
-    polarity: { heat: 1, order: 0 },
+    field: { temp: -0.6, flux: 0.4 },
+    polarity: { heat: -0.6, order: -0.4 },
     role: '芳香浸提、感官致幻、柔化暴烈'
   },
   moon: {
@@ -150,7 +155,8 @@ const LUMINARIES = aocDeepFreeze({
     name: '月曜',
     title: '流动之汞',
     triPrima: { sulfur: 0.0, mercury: 1.1, salt: 0.0 },
-    polarity: { heat: -1, order: -1 },
+    field: { temp: -1.8, flux: 2.0 },
+    polarity: { heat: -1.8, order: -2.0 },
     role: '灵性溶剂、镜像双相、牵引潮汐'
   },
   mercury: {
@@ -158,7 +164,8 @@ const LUMINARIES = aocDeepFreeze({
     name: '水曜',
     title: '调和之汞',
     triPrima: { sulfur: 0.0, mercury: 1.0, salt: 0.2 },
-    polarity: { heat: 0, order: 2 },
+    field: { temp: 0.9, flux: -2.0 },
+    polarity: { heat: 0.9, order: 2.0 },
     role: '万能中和剂、降噪稳态、精准控时'
   },
   jupiter: {
@@ -166,7 +173,8 @@ const LUMINARIES = aocDeepFreeze({
     name: '木曜',
     title: '生命之汞与温润之盐',
     triPrima: { sulfur: 0.1, mercury: 0.6, salt: 0.6 },
-    polarity: { heat: 1, order: 1 },
+    field: { temp: 1.6, flux: 0.6 },
+    polarity: { heat: 1.6, order: -0.6 },
     role: '有机生发、草木基底、缓冲毒性'
   },
   saturn: {
@@ -174,7 +182,8 @@ const LUMINARIES = aocDeepFreeze({
     name: '土曜',
     title: '恒定与死寂之盐',
     triPrima: { sulfur: 0.0, mercury: 0.0, salt: 1.2 },
-    polarity: { heat: -3, order: 3 },
+    field: { temp: -0.4, flux: -1.8 },
+    polarity: { heat: -0.4, order: 1.8 },
     role: '结晶定型、封存锁咒、极性反转'
   }
 });
@@ -189,40 +198,171 @@ const LUMINARY_BY_CN = aocDeepFreeze({
   '土曜': 'saturn'
 });
 
+// 26 named stars aligned with v5.280.23.3 & worldbook uid:38 — 26/26 unique fingerprints
 const STAR_LEXICON = aocDeepFreeze([
   // 日曜 (2)
-  { starName: '太阳', aliases: ['烈日'], luminary: 'sun', tier: 'primary', weight: 1.0 },
-  { starName: '长明星', aliases: [], luminary: 'sun', tier: 'secondary', weight: 0.7 },
+  {
+    starName: '太阳', aliases: ['烈日'], luminary: 'sun', tier: 'primary', weight: 1.0,
+    dTri: { s: 0.10, m: 0.0, l: 0.0 }, field: { temp: 1.1, flux: -1.6 },
+    phaseBias: 'CONJUNCTION', starTrait: 'sun-sovereign', traitLabel: '祝圣恒光',
+    daytimeVisible: true, orbitAngle: 0
+  },
+  {
+    starName: '长明星', aliases: [], luminary: 'sun', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.05, m: 0.08, l: 0.10 }, field: { temp: -0.4, flux: -2.0 },
+    phaseBias: 'COAGULATION', starTrait: 'sun-longstar-preserve', traitLabel: '余温守恒',
+    lossBonus: -6, orbitAngle: 14
+  },
   // 火曜 (3)
-  { starName: '炽炬星', aliases: ['炽炬'], luminary: 'mars', tier: 'primary', weight: 1.0 },
-  { starName: '赤月', aliases: ['火月'], luminary: 'mars', tier: 'secondary', weight: 0.7 },
-  { starName: '离调星', aliases: ['离调'], luminary: 'mars', tier: 'secondary', weight: 0.7, extraSalt: 0.3 },
+  {
+    starName: '炽炬星', aliases: ['炽炬'], luminary: 'mars', tier: 'primary', weight: 1.0,
+    dTri: { s: 0.15, m: 0.0, l: 0.0 }, field: { temp: 2.6, flux: 2.8 },
+    phaseBias: 'CALCINATION', starTrait: 'mars-torch-furnace', traitLabel: '炽炬破壁',
+    daytimeVisible: true, sundayBoost: true, orbitAngle: 92
+  },
+  {
+    starName: '赤月', aliases: ['火月'], luminary: 'mars', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.08, m: 0.12, l: 0.0 }, field: { temp: 1.8, flux: 2.2 },
+    phaseBias: 'PROJECTION', starTrait: 'mars-redmoon-surge', traitLabel: '赤潮沸血',
+    tideMoon: 'redMoon', orbitAngle: 106
+  },
+  {
+    starName: '离调星', aliases: ['离调'], luminary: 'mars', tier: 'secondary', weight: 0.7, extraSalt: 0.3,
+    dTri: { s: -0.05, m: 0.0, l: 0.30 }, field: { temp: 0.8, flux: -0.4 },
+    phaseBias: 'COAGULATION', starTrait: 'mars-ember-seal', traitLabel: '余烬封锚',
+    emberSeal: true, lossBonus: -10, orbitAngle: 120
+  },
   // 金曜 (3)
-  { starName: '潜日星', aliases: ['潜日'], luminary: 'venus', tier: 'primary', weight: 1.0 },
-  { starName: '破晓星', aliases: ['晓侍星'], luminary: 'venus', tier: 'secondary', weight: 0.7 },
-  { starName: '暮光星', aliases: ['暮侍星'], luminary: 'venus', tier: 'secondary', weight: 0.7 },
+  {
+    starName: '潜日星', aliases: ['潜日'], luminary: 'venus', tier: 'primary', weight: 1.0,
+    dTri: { s: 0.08, m: 0.10, l: 0.0 }, field: { temp: -0.2, flux: 0.6 },
+    phaseBias: 'CONJUNCTION', starTrait: 'venus-subsolar-aura', traitLabel: '金丝芳泽',
+    duskClearBoost: true, orbitAngle: 245
+  },
+  {
+    starName: '破晓星', aliases: ['晓侍星'], luminary: 'venus', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.05, m: 0.10, l: -0.05 }, field: { temp: -0.6, flux: 1.2 },
+    phaseBias: 'FERMENTATION', starTrait: 'venus-dawn-dew', traitLabel: '晨露初绽',
+    morningRainBoost: true, orbitAngle: 259
+  },
+  {
+    starName: '暮光星', aliases: ['暮侍星'], luminary: 'venus', tier: 'secondary', weight: 0.7,
+    dTri: { s: -0.05, m: 0.10, l: 0.05 }, field: { temp: -0.9, flux: -1.2 },
+    phaseBias: 'PROJECTION', starTrait: 'venus-dusk-veil', traitLabel: '晚风安眠',
+    duskFogCalm: true, orbitAngle: 273
+  },
   // 月曜 (4)
-  { starName: '三轮明月', aliases: ['三轮明月总司', '明月总司'], luminary: 'moon', tier: 'primary', weight: 1.0 },
-  { starName: '双子星', aliases: ['双子'], luminary: 'moon', tier: 'primary', weight: 1.0, inversionCapable: true },
-  { starName: '银侍星', aliases: ['银侍'], luminary: 'moon', tier: 'secondary', weight: 0.7 },
-  { starName: '月坠', aliases: [], luminary: 'moon', tier: 'secondary', weight: 0.7 },
+  {
+    starName: '三轮明月', aliases: ['三轮明月总司', '明月总司'], luminary: 'moon', tier: 'primary', weight: 1.0,
+    dTri: { s: 0.0, m: 0.15, l: 0.05 }, field: { temp: -1.8, flux: 1.6 },
+    phaseBias: 'DISSOLUTION', starTrait: 'moon-triad-tide', traitLabel: '三轮引潮',
+    nightClearBoost: true, orbitAngle: 42
+  },
+  {
+    starName: '双子星', aliases: ['双子'], luminary: 'moon', tier: 'primary', weight: 1.0, inversionCapable: true,
+    dTri: { s: 0.05, m: 0.12, l: -0.05 }, field: { temp: -1.6, flux: 2.6 },
+    phaseBias: 'PROJECTION', starTrait: 'moon-gemini-swap', traitLabel: '主客换位',
+    swapABCapable: true, nightFogBoost: true, orbitAngle: 56
+  },
+  {
+    starName: '银侍星', aliases: ['银侍'], luminary: 'moon', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.0, m: 0.10, l: 0.0 }, field: { temp: -1.2, flux: 1.5 },
+    phaseBias: 'PROJECTION', starTrait: 'moon-silver-mirror', traitLabel: '镜像折射',
+    mirrorRefract: true, fogBoost: true, orbitAngle: 70
+  },
+  {
+    starName: '月坠', aliases: [], luminary: 'moon', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.0, m: 0.15, l: 0.05 }, field: { temp: -1.5, flux: -0.6 },
+    phaseBias: 'DISSOLUTION', starTrait: 'moon-drop-dew', traitLabel: '清露涟漪',
+    waterLossBonus: -10, lockEffect: true, orbitAngle: 82
+  },
   // 水曜 (4)
-  { starName: '时钟星', aliases: ['时钟'], luminary: 'mercury', tier: 'primary', weight: 1.0 },
-  { starName: '钟摆星', aliases: ['钟摆'], luminary: 'mercury', tier: 'secondary', weight: 0.7 },
-  { starName: '前刻星', aliases: ['前丝星'], luminary: 'mercury', tier: 'secondary', weight: 0.7 },
-  { starName: '后刻星', aliases: ['后丝星'], luminary: 'mercury', tier: 'secondary', weight: 0.7 },
+  {
+    starName: '时钟星', aliases: ['时钟'], luminary: 'mercury', tier: 'primary', weight: 1.0,
+    dTri: { s: 0.0, m: 0.12, l: 0.08 }, field: { temp: 0.9, flux: -2.4 },
+    phaseBias: 'DISTILLATION', starTrait: 'mercury-clock-precision', traitLabel: '精准控时',
+    clockWindowHarmonize: true, orbitAngle: 142
+  },
+  {
+    starName: '钟摆星', aliases: ['钟摆'], luminary: 'mercury', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.0, m: 0.15, l: 0.0 }, field: { temp: 0.2, flux: -1.8 },
+    phaseBias: 'DISTILLATION', starTrait: 'mercury-pendulum-bridge', traitLabel: '节律宽桥',
+    bridgeToleranceBonus: 0.07, orbitAngle: 156
+  },
+  {
+    starName: '前刻星', aliases: ['前丝星'], luminary: 'mercury', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.10, m: 0.05, l: -0.05 }, field: { temp: 1.1, flux: 1.8 },
+    phaseBias: 'FERMENTATION', starTrait: 'mercury-foretick-haste', traitLabel: '先兆敏锐',
+    firstStrikeFlux: true, orbitAngle: 170
+  },
+  {
+    starName: '后刻星', aliases: ['后丝星'], luminary: 'mercury', tier: 'secondary', weight: 0.7,
+    dTri: { s: -0.05, m: 0.05, l: 0.15 }, field: { temp: 0.5, flux: -1.5 },
+    phaseBias: 'COAGULATION', starTrait: 'mercury-aftertick-echo', traitLabel: '回响锁效',
+    emberSeal: true, lockEffect: true, lossBonus: -12, orbitAngle: 184
+  },
   // 木曜 (4)
-  { starName: '苍帝星', aliases: ['苍帝'], luminary: 'jupiter', tier: 'primary', weight: 1.0 },
-  { starName: '天帷星', aliases: ['天帷'], luminary: 'jupiter', tier: 'primary', weight: 1.0 },
-  { starName: '青月', aliases: ['风月'], luminary: 'jupiter', tier: 'secondary', weight: 0.7 },
-  { starName: '苍冕星', aliases: ['苍冕'], luminary: 'jupiter', tier: 'secondary', weight: 0.7 },
+  {
+    starName: '苍帝星', aliases: ['苍帝'], luminary: 'jupiter', tier: 'primary', weight: 1.0,
+    dTri: { s: 0.0, m: 0.10, l: 0.15 }, field: { temp: 1.6, flux: -0.8 },
+    phaseBias: 'FERMENTATION', starTrait: 'jupiter-azure-anchor', traitLabel: '皇权稳底',
+    daytimeVisible: true, primaryAnchorCalm: true, orbitAngle: 198
+  },
+  {
+    starName: '天帷星', aliases: ['天帷'], luminary: 'jupiter', tier: 'primary', weight: 1.0,
+    dTri: { s: 0.20, m: 0.10, l: -0.10 }, field: { temp: 2.0, flux: 2.4 },
+    phaseBias: 'CALCINATION', starTrait: 'jupiter-comet-veil', traitLabel: '彗尾流星',
+    meteorShowerSeason: true, orbitAngle: 212
+  },
+  {
+    starName: '青月', aliases: ['风月'], luminary: 'jupiter', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.0, m: 0.15, l: 0.05 }, field: { temp: 1.4, flux: 1.0 },
+    phaseBias: 'FERMENTATION', starTrait: 'jupiter-cyanmoon-flora', traitLabel: '林风草木',
+    tideMoon: 'cyanMoon', plantBoost: true, orbitAngle: 224
+  },
+  {
+    starName: '苍冕星', aliases: ['苍冕'], luminary: 'jupiter', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.0, m: 0.05, l: 0.20 }, field: { temp: 1.3, flux: -1.4 },
+    phaseBias: 'CONJUNCTION', starTrait: 'jupiter-crown-buffer', traitLabel: '醇熟庇护',
+    thermalBuffer: true, lockEffect: true, orbitAngle: 235
+  },
   // 土曜 (6)
-  { starName: '守望星', aliases: ['守望'], luminary: 'saturn', tier: 'primary', weight: 1.0 },
-  { starName: '白极星', aliases: ['白极'], luminary: 'saturn', tier: 'primary', weight: 1.0 },
-  { starName: '渊瞳星', aliases: ['渊瞳'], luminary: 'saturn', tier: 'primary', weight: 1.0, inversionCapable: true, tabooInCooking: true },
-  { starName: '银月', aliases: ['霜月'], luminary: 'saturn', tier: 'secondary', weight: 0.7 },
-  { starName: '紫魄星', aliases: ['紫魄'], luminary: 'saturn', tier: 'secondary', weight: 0.7, inversionCapable: true, tabooInCooking: true },
-  { starName: '老银色星环', aliases: ['银色星环'], luminary: 'saturn', tier: 'secondary', weight: 0.7 }
+  {
+    starName: '守望星', aliases: ['守望'], luminary: 'saturn', tier: 'primary', weight: 1.0,
+    dTri: { s: 0.0, m: 0.05, l: 0.20 }, field: { temp: -1.1, flux: -2.2 },
+    phaseBias: 'COAGULATION', starTrait: 'saturn-watch-suppress', traitLabel: '界限镇火',
+    wedThuBoost: true, marsSuppress: true, lockEffect: true, orbitAngle: 288
+  },
+  {
+    starName: '白极星', aliases: ['白极'], luminary: 'saturn', tier: 'primary', weight: 1.0,
+    dTri: { s: 0.05, m: -0.10, l: 0.25 }, field: { temp: -2.8, flux: -1.0 },
+    phaseBias: 'SUBLIMATION', starTrait: 'saturn-whitepole-edge', traitLabel: '极寒凛杀',
+    daytimeVisible: true, daytimeColdEdge: true, orbitAngle: 300
+  },
+  {
+    starName: '渊瞳星', aliases: ['渊瞳'], luminary: 'saturn', tier: 'primary', weight: 1.0, inversionCapable: true, tabooInCooking: true,
+    dTri: { s: 0.10, m: 0.0, l: 0.18 }, field: { temp: 0.8, flux: 1.6 },
+    phaseBias: 'PROJECTION', starTrait: 'saturn-abyss-invert', traitLabel: '渊瞳镜翻',
+    daytimeVisible: true, abyssMirror: true, orbitAngle: 312
+  },
+  {
+    starName: '银月', aliases: ['霜月'], luminary: 'saturn', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.0, m: 0.10, l: 0.10 }, field: { temp: -2.2, flux: -0.5 },
+    phaseBias: 'DISSOLUTION', starTrait: 'saturn-silvermoon-wings', traitLabel: '弓翼霜辉',
+    tideMoon: 'silverMoon', bowAndWings: true, orbitAngle: 324
+  },
+  {
+    starName: '紫魄星', aliases: ['紫魄'], luminary: 'saturn', tier: 'secondary', weight: 0.7, inversionCapable: true, tabooInCooking: true,
+    dTri: { s: 0.08, m: 0.0, l: 0.12 }, field: { temp: 1.6, flux: 2.5 },
+    phaseBias: 'PROJECTION', starTrait: 'saturn-violet-storm', traitLabel: '织电阻瘴',
+    abyssMirror: true, thunderBoost: true, orbitAngle: 336
+  },
+  {
+    starName: '老银色星环', aliases: ['银色星环'], luminary: 'saturn', tier: 'secondary', weight: 0.7,
+    dTri: { s: 0.0, m: -0.05, l: 0.25 }, field: { temp: -0.5, flux: -2.5 },
+    phaseBias: 'COAGULATION', starTrait: 'saturn-ring-anchor', traitLabel: '磁脉定锚',
+    emberSeal: true, lockEffect: true, mineralForgeLock: true, lossBonus: -10, orbitAngle: 348
+  }
 ]);
 
 // Build alias lookup (exact star names & aliases, longest first for text scanning)
@@ -408,14 +548,15 @@ function computeTriPrimaFromStars(stars) {
   if (!Array.isArray(stars) || stars.length === 0) {
     return {
       triPrima: { sulfur: 0.3, mercury: 0.4, salt: 0.3 },
+      field: { temp: 0, flux: 0 },
       polarity: { heat: 0, order: 0 }
     };
   }
   let s = 0;
   let m = 0;
   let l = 0;
-  let heatSum = 0;
-  let orderSum = 0;
+  let tempSum = 0;
+  let fluxSum = 0;
   let weightSum = 0;
 
   for (let i = 0; i < stars.length; i++) {
@@ -424,24 +565,34 @@ function computeTriPrimaFromStars(stars) {
     const lum = LUMINARIES[anchor.luminary || (info && info.luminary)];
     if (!lum) continue;
     const w = info ? info.weight : (anchor.tier === 'secondary' ? 0.7 : 1.0);
-    s += lum.triPrima.sulfur * w;
-    m += lum.triPrima.mercury * w;
-    l += lum.triPrima.salt * w + (info && info.extraSalt ? info.extraSalt : 0);
-    heatSum += lum.polarity.heat * w;
-    orderSum += lum.polarity.order * w;
+    const dTri = (info && info.dTri) || { s: 0, m: 0, l: 0 };
+    s += Math.max(0, lum.triPrima.sulfur * w + dTri.s);
+    m += Math.max(0, lum.triPrima.mercury * w + dTri.m);
+    // extraSalt is already folded into dTri.l for 离调星; keep guard if custom star omits dTri
+    const extraL = (info && info.dTri) ? dTri.l : (info && info.extraSalt ? info.extraSalt : 0);
+    l += Math.max(0, lum.triPrima.salt * w + extraL);
+    const starField = (info && info.field) || lum.field || { temp: 0, flux: 0 };
+    tempSum += starField.temp * w;
+    fluxSum += starField.flux * w;
     weightSum += w;
   }
 
   const normWeight = weightSum > 0 ? weightSum : 1;
+  const avgTemp = aocRound2(tempSum / normWeight);
+  const avgFlux = aocRound2(fluxSum / normWeight);
   return {
     triPrima: {
       sulfur: aocRound2(s),
       mercury: aocRound2(m),
       salt: aocRound2(l)
     },
+    field: {
+      temp: avgTemp,
+      flux: avgFlux
+    },
     polarity: {
-      heat: aocRound2(heatSum / normWeight),
-      order: aocRound2(orderSum / normWeight)
+      heat: avgTemp,
+      order: aocRound2(-avgFlux) || 0
     }
   };
 }
@@ -492,7 +643,7 @@ function parseOccultClause(occultRaw) {
   }
 
   const stars = extractStarsFromText(text);
-  const { triPrima, polarity } = computeTriPrimaFromStars(stars);
+  const { triPrima, field, polarity } = computeTriPrimaFromStars(stars);
 
   return {
     occultRaw: text,
@@ -500,6 +651,7 @@ function parseOccultClause(occultRaw) {
     aspectKeywords,
     stars,
     triPrima,
+    field,
     polarity
   };
 }
@@ -562,6 +714,7 @@ function buildCatalogProfile(raw) {
     stars: parsed.stars,
     imageUrl: raw.imageUrl || null,
     triPrima: parsed.triPrima,
+    field: parsed.field,
     polarity: parsed.polarity
   };
 }
@@ -993,8 +1146,9 @@ function buildPlainMaterialProfile(baseName, rawItem, qualityText) {
     aspectKeywords: ['素朴成器'],
     stars: [],
     imageUrl: null,
-    // Mathematical guardrail: strictly zero TriPrima so pure plain crafting never fakes +2 occult harmony
+    // Mathematical guardrail: strictly zero TriPrima so pure plain crafting never fakes occult harmony
     triPrima: { sulfur: 0, mercury: 0, salt: 0 },
+    field: { temp: 0, flux: 0 },
     polarity: { heat: 0, order: 0 }
   };
 }
@@ -1169,6 +1323,7 @@ function parseWildBlueLampProfile(baseName, descriptionText, categoryText, quali
     stars: finalStars,
     imageUrl: null,
     triPrima: parsed.triPrima,
+    field: parsed.field,
     polarity: parsed.polarity
   };
 }
@@ -1198,6 +1353,7 @@ function applyExplicitOccultOverride(catalogProfile, explicitOccultText) {
       aspectKeywords: parsed.aspectKeywords.length > 0 ? parsed.aspectKeywords : catalogProfile.aspectKeywords,
       stars: parsed.stars,
       triPrima: parsed.triPrima,
+      field: parsed.field,
       polarity: parsed.polarity
     },
     overridden: true
@@ -1449,15 +1605,18 @@ function applyPreprocessTransform(itemEntry, methodId, disciplineId, quantity) {
   const nextM = isPlain ? 0 : aocRound2(Math.max(0, origM + method.triDelta.mercury));
   const nextL = isPlain ? 0 : aocRound2(Math.max(0, origL + method.triDelta.salt));
 
-  // Soften extreme heat/cold toward neutral 0
-  const origHeat = origProfile.polarity ? origProfile.polarity.heat : 0;
-  const origOrder = origProfile.polarity ? origProfile.polarity.order : 0;
-  let nextHeat = isPlain ? 0 : origHeat;
-  if (!isPlain && Math.abs(origHeat) > 0.2) {
-    const sign = origHeat > 0 ? 1 : -1;
-    nextHeat = sign * Math.max(0, Math.abs(origHeat) - method.heatSoften);
+  // Soften extreme temp & flux toward calmer state
+  const origField = origProfile.field || {
+    temp: origProfile.polarity ? origProfile.polarity.heat : 0,
+    flux: origProfile.polarity ? -origProfile.polarity.order : 0
+  };
+  let nextTemp = isPlain ? 0 : origField.temp;
+  if (!isPlain && Math.abs(origField.temp) > 0.2) {
+    const sign = origField.temp > 0 ? 1 : -1;
+    nextTemp = sign * Math.max(0, Math.abs(origField.temp) - method.heatSoften);
   }
-  const nextOrder = isPlain ? 0 : aocRound2(origOrder + method.orderDelta);
+  const nextFlux = isPlain ? 0 : aocRound2(origField.flux - method.orderDelta);
+  const roundedTemp = aocRound2(nextTemp);
 
   const transformedProfile = {
     ...origProfile,
@@ -1466,9 +1625,13 @@ function applyPreprocessTransform(itemEntry, methodId, disciplineId, quantity) {
       mercury: nextM,
       salt: nextL
     },
+    field: {
+      temp: roundedTemp || 0,
+      flux: nextFlux || 0
+    },
     polarity: {
-      heat: aocRound2(nextHeat),
-      order: nextOrder
+      heat: roundedTemp || 0,
+      order: aocRound2(-nextFlux) || 0
     }
   };
 
@@ -1497,10 +1660,30 @@ function applyPreprocessTransform(itemEntry, methodId, disciplineId, quantity) {
 // ---- src/core/slotAllocation.js ----
 const ALLOCATION_SLOT_KEYS = Object.freeze(['primary', 'secondary', 'medium', 'catalyst']);
 
+const SLOT_KIND_LIMITS = Object.freeze({
+  primary: 2,
+  secondary: 3,
+  medium: 2,
+  catalyst: 2
+});
+
+const MAX_TOTAL_SLOT_KINDS = 8;
+
+function normalizeSlotItems(rawSlot) {
+  if (!rawSlot) return [];
+  if (Array.isArray(rawSlot)) {
+    return rawSlot.filter((item) => Boolean(item && typeof item === 'object'));
+  }
+  if (typeof rawSlot === 'object') {
+    return [rawSlot];
+  }
+  return [];
+}
+
 function resolveEffectiveBatchQty(state) {
   const craftTier = (state && state.craftTier) || 'final';
   const rawQty = Math.max(1, parseInt((state && state.quantity) || 1, 10) || 1);
-  const hasBlueprint = Boolean(state && state.hasBlueprint);
+  const hasBlueprint = Boolean(state && (state.hasBlueprint || state.hasVerifiedSelfRecipe));
   if (craftTier === 'final' && !hasBlueprint) {
     return 1;
   }
@@ -1514,6 +1697,24 @@ function resolveItemAllocationKey(item) {
     return String(item.profile.id) + '::' + String(item.quality || '普通');
   }
   return item.displayName ? String(item.displayName) : null;
+}
+
+function resolveItemMergeKey(item) {
+  if (!item) return null;
+  const allocKey = resolveItemAllocationKey(item);
+  const prepId = item.preprocessMeta && item.preprocessMeta.applied
+    ? ('::prep:' + String(item.preprocessMeta.methodId || 'yes'))
+    : '';
+  return allocKey ? (allocKey + prepId) : null;
+}
+
+function countTotalSlotKinds(slots) {
+  const s = slots || {};
+  let total = 0;
+  for (let i = 0; i < ALLOCATION_SLOT_KEYS.length; i++) {
+    total += normalizeSlotItems(s[ALLOCATION_SLOT_KEYS[i]]).length;
+  }
+  return total;
 }
 
 function computeSlotAllocations(inventory, workbenchState) {
@@ -1563,22 +1764,26 @@ function computeSlotAllocations(inventory, workbenchState) {
     return byStackId[key];
   }
 
-  // 1. Count allocations from all 4 reaction slots (including preprocessed items derived from raw stackId)
+  // 1. Sum allocations across all items in all 4 reaction slots (supports both legacy single-item and v0.4 arrays)
   for (let i = 0; i < ALLOCATION_SLOT_KEYS.length; i++) {
     const slotKey = ALLOCATION_SLOT_KEYS[i];
-    const slotItem = slots[slotKey];
-    if (!slotItem) continue;
-    const key = resolveItemAllocationKey(slotItem);
-    if (!key) continue;
-    const entry = ensureEntry(key, slotItem);
-    const perUnit = Math.max(1, parseInt(slotItem.useQty || 1, 10) || 1);
-    const used = perUnit * batchQty;
-    entry.slotAllocatedCount += used;
-    entry.allocatedCount += used;
-    entry.occupiedBy.push(slotKey);
+    const items = normalizeSlotItems(slots[slotKey]);
+    for (let j = 0; j < items.length; j++) {
+      const slotItem = items[j];
+      const key = resolveItemAllocationKey(slotItem);
+      if (!key) continue;
+      const entry = ensureEntry(key, slotItem);
+      const perUnit = Math.max(1, parseInt(slotItem.useQty || 1, 10) || 1);
+      const used = perUnit * batchQty;
+      entry.slotAllocatedCount += used;
+      entry.allocatedCount += used;
+      if (entry.occupiedBy.indexOf(slotKey) < 0) {
+        entry.occupiedBy.push(slotKey);
+      }
+    }
   }
 
-  // 2. Count active preprocess staging allocation (prevents using the same raw unit in both preprocess and a reaction slot)
+  // 2. Count active preprocess staging allocation
   if (state.preprocessItem) {
     const prepItem = state.preprocessItem;
     const key = resolveItemAllocationKey(prepItem);
@@ -1587,7 +1792,9 @@ function computeSlotAllocations(inventory, workbenchState) {
       const prepQty = Math.max(1, parseInt(state.preprocessQty || prepItem.useQty || 1, 10) || 1);
       entry.preprocessAllocatedCount += prepQty;
       entry.allocatedCount += prepQty;
-      entry.occupiedBy.push('preprocess');
+      if (entry.occupiedBy.indexOf('preprocess') < 0) {
+        entry.occupiedBy.push('preprocess');
+      }
     }
   }
 
@@ -1609,7 +1816,8 @@ function computeSlotAllocations(inventory, workbenchState) {
     byStackId,
     overAllocatedItems,
     hasShortage: overAllocatedItems.length > 0,
-    effectiveBatchQty: batchQty
+    effectiveBatchQty: batchQty,
+    totalSlotKinds: countTotalSlotKinds(slots)
   };
 }
 
@@ -1624,13 +1832,47 @@ function canAllocateToSlot(inventory, workbenchState, targetSlotKey, candidateIt
 
   const state = workbenchState || {};
   const opts = options || {};
+  const rawSlots = state.slots || {};
+  const existingTargetSlot = rawSlots[targetSlotKey];
+  const isLegacySingleSlot = Boolean(existingTargetSlot && !Array.isArray(existingTargetSlot));
+  const mode = opts.mode || (isLegacySingleSlot ? 'replace' : 'add');
+
+  const currentItems = normalizeSlotItems(existingTargetSlot);
+  const candidateMergeKey = resolveItemMergeKey(candidateItem);
+  const existingMergeIdx = currentItems.findIndex((it) => resolveItemMergeKey(it) === candidateMergeKey);
+
+  // Enforce per-slot & global kind limits when adding a brand new entry in array mode
+  if (mode === 'add' && existingMergeIdx < 0) {
+    const slotLimit = SLOT_KIND_LIMITS[targetSlotKey] || 2;
+    if (currentItems.length >= slotLimit) {
+      return {
+        ok: false,
+        needed: 0,
+        available: 0,
+        totalCount: 0,
+        reason: '本槽位已达最大种类上限（' + slotLimit + ' 种），请先移出或调减现有条目。'
+      };
+    }
+    const totalKinds = countTotalSlotKinds(rawSlots);
+    if (totalKinds >= MAX_TOTAL_SLOT_KINDS) {
+      return {
+        ok: false,
+        needed: 0,
+        available: 0,
+        totalCount: 0,
+        reason: '全炉投入物已达最大种类上限（' + MAX_TOTAL_SLOT_KINDS + ' 种），避免药性芜杂。'
+      };
+    }
+  }
+
   const batchQty = resolveEffectiveBatchQty(state);
   const perUnit = Math.max(1, parseInt(opts.neededPerUnit || candidateItem.useQty || 1, 10) || 1);
   const needed = opts.neededQty != null ? Math.max(1, parseInt(opts.neededQty, 10) || 1) : perUnit * batchQty;
 
-  // Simulate releasing the current target slot (and preprocess staging when committing from preprocess)
-  const simulatedSlots = { ...(state.slots || {}) };
-  simulatedSlots[targetSlotKey] = null;
+  const simulatedSlots = { ...rawSlots };
+  if (mode === 'replace') {
+    simulatedSlots[targetSlotKey] = [];
+  }
   const simulatedState = {
     ...state,
     slots: simulatedSlots,
@@ -1658,6 +1900,8 @@ function canAllocateToSlot(inventory, workbenchState, targetSlotKey, candidateIt
     needed,
     available,
     totalCount,
+    willMerge: mode === 'add' && existingMergeIdx >= 0,
+    mergeIndex: existingMergeIdx,
     reason: null
   };
 }
@@ -1673,7 +1917,6 @@ function canAllocateToPreprocess(inventory, workbenchState, candidateItem, neede
   const state = workbenchState || {};
   const needed = Math.max(1, parseInt(neededQty || 1, 10) || 1);
 
-  // Release whatever is currently staged in preprocess before evaluating
   const simulatedState = {
     ...state,
     preprocessItem: null
@@ -1702,9 +1945,750 @@ function canAllocateToPreprocess(inventory, workbenchState, candidateItem, neede
   };
 }
 
+const MAX_ITEMS_PER_SLOT = 3;
+
+// ---- src/core/grimoireEngine.js ----
+const ACTIVE_RECIPE_SLOTS_BY_TIER = aocDeepFreeze({
+  0: 0,
+  1: 1,
+  2: 2,
+  3: 4,
+  4: 6,
+  5: 9,
+  6: 12
+});
+
+const PROFICIENCY_LEVELS = aocDeepFreeze([
+  { level: 0, id: 'novice', label: '生疏', lossReduction: 0, minCount: 0 },
+  { level: 1, id: 'familiar', label: '熟稔', lossReduction: 12, minCount: 3 },
+  { level: 2, id: 'mastered', label: '通晓', lossReduction: 22, minCount: 8 }
+]);
+
+function normalizeActorKey(actorName) {
+  const cleaned = String(actorName || '').trim().toLowerCase().replace(/\s+/g, '');
+  return cleaned || 'anon';
+}
+
+function createEmptyActorGrimoire(actorKey) {
+  return {
+    actorKey: normalizeActorKey(actorKey),
+    materialCounts: {},
+    recipes: [],
+    updatedAt: 0
+  };
+}
+
+function getMaxActiveRecipesForTier(craftTier) {
+  const t = Math.max(0, Math.min(6, Math.floor(Number(craftTier) || 0)));
+  return ACTIVE_RECIPE_SLOTS_BY_TIER[t] || 0;
+}
+
+function resolveBaseProfileId(item) {
+  if (!item) return '';
+  if (item.baseProfileId) return String(item.baseProfileId);
+  if (item.profile && item.profile.id) return String(item.profile.id);
+  if (item.profile && item.profile.name) return String(item.profile.domain || 'material') + ':' + String(item.profile.name);
+  return String(item.displayName || '');
+}
+
+function computeMaterialProficiency(itemOrBaseId, qualityName, actorGrimoire, effectiveCraftTier) {
+  const baseId = typeof itemOrBaseId === 'string' ? itemOrBaseId : resolveBaseProfileId(itemOrBaseId);
+  const qName = qualityName || (itemOrBaseId && itemOrBaseId.quality) || '普通';
+  const matTier = getQualityInfo(qName).tier;
+  const craftTier = Math.max(0, Math.min(6, Math.floor(Number(effectiveCraftTier) || 0)));
+  const counts = (actorGrimoire && actorGrimoire.materialCounts) || {};
+  const count = Math.max(0, parseInt(counts[baseId], 10) || 0);
+
+  let level = 0;
+  if (count >= 8) level = 2;
+  else if (count >= 3) level = 1;
+
+  // Innate artisan baseline: when artisan tier exceeds material tier by >= 2, start at Lv.1 (熟稔)
+  const innateApplied = craftTier - matTier >= 2 && level < 1;
+  if (innateApplied) level = 1;
+
+  const meta = PROFICIENCY_LEVELS[level] || PROFICIENCY_LEVELS[0];
+  return {
+    baseId,
+    count,
+    level: meta.level,
+    id: meta.id,
+    label: meta.label,
+    lossReduction: meta.lossReduction,
+    innateApplied
+  };
+}
+
+function buildCraftSignature(disciplineId, slots) {
+  const keys = ['primary', 'secondary', 'medium', 'catalyst'];
+  const segs = [];
+  for (let i = 0; i < keys.length; i++) {
+    const items = normalizeSlotItems(slots && slots[keys[i]]);
+    if (items.length === 0) continue;
+    const ids = items.map((it) => resolveBaseProfileId(it) + '@' + (it.quality || '普通')).sort();
+    segs.push(keys[i] + ':' + ids.join(','));
+  }
+  return String(disciplineId || 'alchemy') + '|' + segs.join('|');
+}
+
+function resolveSelfRecipeMaxQuality(slots, requestedQuality) {
+  const primaryItems = normalizeSlotItems(slots && slots.primary);
+  const secondaryItems = normalizeSlotItems(slots && slots.secondary);
+  const mediumItems = normalizeSlotItems(slots && slots.medium);
+  if (primaryItems.length === 0) return '普通';
+
+  const corePrimaryQuality = primaryItems[0].quality || '普通';
+  const corePrimaryTier = getQualityInfo(corePrimaryQuality).tier;
+
+  // Determine highest quality tier satisfied by at least 2 distinct materials across A/B/C
+  const pool = [...primaryItems, ...secondaryItems, ...mediumItems];
+  const order = ['普通', '优良', '稀有', '史诗', '传说', '神话'];
+  let bestDualTier = 1;
+  for (let t = corePrimaryTier; t >= 1; t--) {
+    const distinctIds = new Set();
+    for (let i = 0; i < pool.length; i++) {
+      if (getQualityInfo(pool[i].quality || '普通').tier >= t) {
+        distinctIds.add(resolveBaseProfileId(pool[i]));
+      }
+    }
+    if (distinctIds.size >= 2) {
+      bestDualTier = t;
+      break;
+    }
+  }
+
+  const reqTier = getQualityInfo(requestedQuality || corePrimaryQuality).tier;
+  const finalTier = Math.max(1, Math.min(corePrimaryTier, bestDualTier, reqTier));
+  return order[finalTier - 1] || '普通';
+}
+
+function serializeSlotSnapshot(slots) {
+  const keys = ['primary', 'secondary', 'medium', 'catalyst'];
+  const out = {};
+  for (let i = 0; i < keys.length; i++) {
+    const items = normalizeSlotItems(slots && slots[keys[i]]);
+    out[keys[i]] = items.map((it) => ({
+      baseProfileId: resolveBaseProfileId(it),
+      name: (it.profile && it.profile.name) || it.displayName || '',
+      displayName: it.displayName || (it.profile && it.profile.name) || '',
+      quality: it.quality || '普通',
+      useQty: Math.max(1, parseInt(it.useQty || 1, 10) || 1)
+    }));
+  }
+  return out;
+}
+
+function countActiveRecipes(actorGrimoire, disciplineId) {
+  const list = (actorGrimoire && Array.isArray(actorGrimoire.recipes)) ? actorGrimoire.recipes : [];
+  let n = 0;
+  for (let i = 0; i < list.length; i++) {
+    const r = list[i];
+    if (r.discipline === disciplineId && !r.archived && r.status === 'verified') {
+      n++;
+    }
+  }
+  return n;
+}
+
+function recordCraftAttempt(actorGrimoire, payload) {
+  const base = actorGrimoire && typeof actorGrimoire === 'object'
+    ? {
+        actorKey: normalizeActorKey(actorGrimoire.actorKey),
+        materialCounts: { ...(actorGrimoire.materialCounts || {}) },
+        recipes: Array.isArray(actorGrimoire.recipes) ? actorGrimoire.recipes.map((r) => ({ ...r })) : [],
+        updatedAt: Date.now()
+      }
+    : createEmptyActorGrimoire(payload && payload.actorKey);
+
+  const disciplineId = (payload && payload.discipline) || 'alchemy';
+  const slots = (payload && payload.slots) || {};
+  const keys = ['primary', 'secondary', 'medium', 'catalyst'];
+
+  // 1. Increment material proficiency count once per distinct baseProfileId used in this production
+  const touchedIds = new Set();
+  for (let i = 0; i < keys.length; i++) {
+    const items = normalizeSlotItems(slots[keys[i]]);
+    for (let j = 0; j < items.length; j++) {
+      const id = resolveBaseProfileId(items[j]);
+      if (id && !touchedIds.has(id)) {
+        touchedIds.add(id);
+        base.materialCounts[id] = (parseInt(base.materialCounts[id], 10) || 0) + 1;
+      }
+    }
+  }
+
+  // 2. Archive/update self-researched recipe when user did not rely on a purchased blueprint and gave a name
+  const targetName = String((payload && payload.targetName) || '').trim();
+  const usedPurchasedBlueprint = Boolean(payload && payload.usedPurchasedBlueprint);
+  const craftTier = (payload && payload.craftTier) || 'final';
+  const artisanTier = Math.max(0, Math.min(6, Math.floor(Number(payload && payload.artisanTier) || 0)));
+
+  if (!usedPurchasedBlueprint && craftTier === 'final' && targetName && normalizeSlotItems(slots.primary).length > 0) {
+    const lockedQuality = resolveSelfRecipeMaxQuality(slots, payload && payload.targetQuality);
+    const sig = buildCraftSignature(disciplineId, slots);
+    const existingIdx = base.recipes.findIndex((r) =>
+      r.discipline === disciplineId && (r.targetName === targetName || r.signature === sig)
+    );
+    const maxSlots = getMaxActiveRecipesForTier(artisanTier);
+
+    if (existingIdx >= 0) {
+      const rec = { ...base.recipes[existingIdx] };
+      rec.attempts = (parseInt(rec.attempts, 10) || 0) + 1;
+      rec.targetName = targetName;
+      rec.quality = lockedQuality;
+      rec.slotsSnapshot = serializeSlotSnapshot(slots);
+      rec.signature = sig;
+      rec.alchemySolvent = disciplineId === 'alchemy' ? (payload.alchemySolvent || 'water') : null;
+      rec.updatedAt = Date.now();
+      // Promote to verified after 2 successful/repeated attempts if artisan tier has active slot headroom
+      if (rec.status !== 'verified' && rec.attempts >= 2) {
+        rec.status = 'verified';
+        rec.verifiedBy = rec.verifiedBy || 'repeat-trial';
+        if (maxSlots <= 0 || countActiveRecipes(base, disciplineId) >= maxSlots) {
+          rec.archived = true;
+        }
+      }
+      base.recipes[existingIdx] = rec;
+    } else {
+      base.recipes.push({
+        id: 'self:' + disciplineId + ':' + Date.now() + ':' + base.recipes.length,
+        source: 'self',
+        discipline: disciplineId,
+        targetName,
+        quality: lockedQuality,
+        status: 'draft',
+        archived: false,
+        attempts: 1,
+        verifiedBy: null,
+        signature: sig,
+        alchemySolvent: disciplineId === 'alchemy' ? (payload.alchemySolvent || 'water') : null,
+        slotsSnapshot: serializeSlotSnapshot(slots),
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      });
+    }
+  }
+
+  return base;
+}
+
+function reconcileVerifiedRecipes(actorGrimoire, rawInventoryItems, artisanTierByDiscipline) {
+  if (!actorGrimoire || !Array.isArray(actorGrimoire.recipes) || actorGrimoire.recipes.length === 0) {
+    return { grimoire: actorGrimoire, newlyVerified: [] };
+  }
+  const rawNames = new Set();
+  if (Array.isArray(rawInventoryItems)) {
+    for (let i = 0; i < rawInventoryItems.length; i++) {
+      const r = rawInventoryItems[i];
+      const n = String((r && (r.rawName || r.name || r.displayName)) || '').trim();
+      if (n) {
+        rawNames.add(n);
+        // Also strip leading quality prefix like "【凝萃·】" or "凝萃·"
+        const stripped = n
+          .replace(/^【[^】]+】/, '')
+          .replace(/^(?:凝萃|澄净|粗砺|残响|满刃|精锻|涩锋|裂纹|绝味|醇厚|焦边|走味|无瑕|密实|毛边|绽线)[·・]/, '')
+          .trim();
+        if (stripped) rawNames.add(stripped);
+      }
+    }
+  }
+
+  const next = {
+    ...actorGrimoire,
+    materialCounts: { ...(actorGrimoire.materialCounts || {}) },
+    recipes: actorGrimoire.recipes.map((r) => ({ ...r }))
+  };
+  const newlyVerified = [];
+
+  for (let i = 0; i < next.recipes.length; i++) {
+    const rec = next.recipes[i];
+    if (rec.status === 'verified') continue;
+    const matched = rawNames.has(rec.targetName) || Array.from(rawNames).some((n) => n.indexOf(rec.targetName) >= 0);
+    if (matched) {
+      const tierMap = artisanTierByDiscipline || {};
+      const artisanTier = tierMap[rec.discipline] != null ? tierMap[rec.discipline] : 1;
+      const maxSlots = getMaxActiveRecipesForTier(artisanTier);
+      const activeCount = countActiveRecipes(next, rec.discipline);
+      rec.status = 'verified';
+      rec.verifiedBy = 'inventory-scan';
+      rec.archived = maxSlots <= 0 || activeCount >= maxSlots;
+      rec.updatedAt = Date.now();
+      newlyVerified.push(rec.targetName);
+    }
+  }
+
+  return { grimoire: next, newlyVerified };
+}
+
+function toggleRecipeArchive(actorGrimoire, recipeId, artisanTier) {
+  if (!actorGrimoire || !Array.isArray(actorGrimoire.recipes)) {
+    return { ok: false, grimoire: actorGrimoire, reason: '手札为空。' };
+  }
+  const next = {
+    ...actorGrimoire,
+    materialCounts: { ...(actorGrimoire.materialCounts || {}) },
+    recipes: actorGrimoire.recipes.map((r) => ({ ...r }))
+  };
+  const target = next.recipes.find((r) => r.id === recipeId);
+  if (!target) {
+    return { ok: false, grimoire: actorGrimoire, reason: '未找到指定秘方。' };
+  }
+  if (!target.archived) {
+    target.archived = true;
+    return { ok: true, grimoire: next, reason: null };
+  }
+  const maxSlots = getMaxActiveRecipesForTier(artisanTier);
+  const activeCount = countActiveRecipes(next, target.discipline);
+  if (target.status === 'verified' && activeCount >= maxSlots) {
+    return {
+      ok: false,
+      grimoire: actorGrimoire,
+      reason: '当前生产阶位活跃自研名额已满（' + activeCount + '/' + maxSlots + ' 席），请先封存一条旧方。'
+    };
+  }
+  target.archived = false;
+  return { ok: true, grimoire: next, reason: null };
+}
+
+function computeRecipeSortKey(entry, context) {
+  const ctx = context || {};
+  const isSelfVerified = entry.source === 'self' && entry.status === 'verified' && !entry.archived;
+  const isSelfDraft = entry.source === 'self' && (entry.status !== 'verified' || entry.archived);
+
+  // Average slot proficiency (0..2)
+  let avgProf = 0;
+  const matIds = Array.isArray(entry.materialBaseIds) ? entry.materialBaseIds : [];
+  if (matIds.length > 0 && ctx.actorGrimoire) {
+    let sum = 0;
+    for (let i = 0; i < matIds.length; i++) {
+      sum += computeMaterialProficiency(matIds[i], entry.quality, ctx.actorGrimoire, ctx.artisanTier).level;
+    }
+    avgProf = sum / matIds.length;
+  }
+
+  // Stock availability check
+  let stockReady = false;
+  const availNames = ctx.availableMaterialNames || new Set();
+  const availBaseIds = ctx.availableBaseIds || new Set();
+  if (matIds.length > 0) {
+    stockReady = matIds.every((id) => availBaseIds.has(id));
+  } else if (Array.isArray(entry.mentionedMaterials) && entry.mentionedMaterials.length > 0) {
+    stockReady = entry.mentionedMaterials.every((name) => availNames.has(name));
+  }
+
+  const qTier = getQualityInfo(entry.quality || '普通').tier;
+  const score =
+    (isSelfVerified ? 10000 : 0) +
+    (isSelfDraft ? 5000 : 0) +
+    Math.round(500 * avgProf) +
+    (stockReady ? 50 : 0) +
+    qTier;
+
+  return {
+    score,
+    stockReady,
+    avgProf
+  };
+}
+
+function buildUnifiedGrimoireList(params) {
+  const disciplineId = (params && params.discipline) || 'alchemy';
+  const actorGrimoire = (params && params.actorGrimoire) || null;
+  const blueprints = Array.isArray(params && params.blueprints) ? params.blueprints : [];
+  const inventory = Array.isArray(params && params.inventory) ? params.inventory : [];
+  const artisanTier = Number(params && params.artisanTier) || 0;
+
+  const availableMaterialNames = new Set();
+  const availableBaseIds = new Set();
+  for (let i = 0; i < inventory.length; i++) {
+    const it = inventory[i];
+    if (!it || (parseInt(it.quantity, 10) || 0) <= 0) continue;
+    if (it.profile && it.profile.name) availableMaterialNames.add(it.profile.name);
+    if (it.displayName) availableMaterialNames.add(it.displayName);
+    const bid = resolveBaseProfileId(it);
+    if (bid) availableBaseIds.add(bid);
+  }
+
+  const unified = [];
+  const selfRecipes = (actorGrimoire && Array.isArray(actorGrimoire.recipes)) ? actorGrimoire.recipes : [];
+  for (let i = 0; i < selfRecipes.length; i++) {
+    const r = selfRecipes[i];
+    if (r.discipline && r.discipline !== disciplineId) continue;
+    const matIds = [];
+    const matNames = [];
+    const snap = r.slotsSnapshot || {};
+    const keys = ['primary', 'secondary', 'medium', 'catalyst'];
+    for (let k = 0; k < keys.length; k++) {
+      const arr = Array.isArray(snap[keys[k]]) ? snap[keys[k]] : [];
+      for (let j = 0; j < arr.length; j++) {
+        if (arr[j].baseProfileId) matIds.push(arr[j].baseProfileId);
+        if (arr[j].name) matNames.push(arr[j].name);
+      }
+    }
+    const item = {
+      id: r.id,
+      source: 'self',
+      status: r.status || 'draft',
+      archived: Boolean(r.archived),
+      targetProductName: r.targetName,
+      name: r.targetName,
+      quality: r.quality || '普通',
+      disciplineHint: r.discipline,
+      attempts: r.attempts || 1,
+      verifiedBy: r.verifiedBy || null,
+      materialBaseIds: matIds,
+      mentionedMaterials: matNames,
+      slotsSnapshot: snap,
+      alchemySolvent: r.alchemySolvent || null,
+      summary: r.status === 'verified'
+        ? (r.archived ? '封存自研旧稿' : '已认证自研秘方（视同持图批量）')
+        : '自研试炼草稿（入包同名成品或再试 1 次转正）'
+    };
+    const sortMeta = computeRecipeSortKey(item, {
+      actorGrimoire,
+      artisanTier,
+      availableMaterialNames,
+      availableBaseIds
+    });
+    unified.push({ ...item, ...sortMeta });
+  }
+
+  for (let i = 0; i < blueprints.length; i++) {
+    const bp = blueprints[i];
+    if (bp.disciplineHint && bp.disciplineHint !== disciplineId) continue;
+    const item = {
+      ...bp,
+      source: 'blueprint',
+      status: 'purchased',
+      archived: false,
+      materialBaseIds: []
+    };
+    const sortMeta = computeRecipeSortKey(item, {
+      actorGrimoire,
+      artisanTier,
+      availableMaterialNames,
+      availableBaseIds
+    });
+    unified.push({ ...item, ...sortMeta });
+  }
+
+  unified.sort((a, b) => b.score - a.score || String(a.targetProductName).localeCompare(String(b.targetProductName)));
+  return unified;
+}
+
+function buildProficiencyNarrative(slotEntries, actorGrimoire, effectiveCraftTier) {
+  if (!Array.isArray(slotEntries) || slotEntries.length === 0) return '';
+  const masteredNames = [];
+  const familiarNames = [];
+  const noviceNames = [];
+  const seen = new Set();
+
+  for (let i = 0; i < slotEntries.length; i++) {
+    const item = slotEntries[i].item;
+    if (!item || !item.profile) continue;
+    const baseId = resolveBaseProfileId(item);
+    if (seen.has(baseId)) continue;
+    seen.add(baseId);
+    const prof = computeMaterialProficiency(item, item.quality, actorGrimoire, effectiveCraftTier);
+    const label = item.profile.name || item.displayName || '素材';
+    if (prof.level >= 2) masteredNames.push(label);
+    else if (prof.level === 1) familiarNames.push(label);
+    else noviceNames.push(label);
+  }
+
+  const knownCount = masteredNames.length + familiarNames.length;
+  if (noviceNames.length === 0 && masteredNames.length > 0 && familiarNames.length === 0) {
+    return '甚至无需频频窥视刻度，仅凭耳畔沸声与鼻端药气转折便在毫厘间掐准火候。';
+  }
+  if (knownCount > 0 && noviceNames.length > 0) {
+    const anchorName = masteredNames[0] || familiarNames[0];
+    const wildName = noviceNames[0];
+    return '凭肌肉记忆利落投下早已烂熟于胸的「' + anchorName + '」稳住炉底气机，腾出全部心神细腻包裹并驯服「' + wildName + '」的陌生躁性。';
+  }
+  if (noviceNames.length > 0 && knownCount === 0) {
+    return '指尖略显紧绷地以量匙反复核对投料分寸，谨慎试探着陌生素材的变色节点。';
+  }
+  return '手势沉稳利落，按部就班地将诸味熟料依次引导入阵。';
+}
+
+function getMaterialProficiency(actorGrimoire, itemOrName, effectiveCraftTier) {
+  if (!actorGrimoire || !itemOrName) return { tier: 0, level: 0, label: '初识', count: 0 };
+  if (typeof itemOrName === 'object') {
+    const res = computeMaterialProficiency(itemOrName, itemOrName.quality, actorGrimoire, effectiveCraftTier);
+    return { ...res, tier: res.level };
+  }
+  const counts = actorGrimoire.materialCounts || {};
+  const nameKey = String(itemOrName).trim();
+  let count = 0;
+  const keys = Object.keys(counts);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    if (k === nameKey || k.endsWith(':' + nameKey)) {
+      count = Math.max(count, parseInt(counts[k], 10) || 0);
+    }
+  }
+  const level = count >= 5 ? 2 : (count >= 2 ? 1 : 0);
+  return {
+    tier: level,
+    level,
+    label: (PROFICIENCY_LEVELS[level] && PROFICIENCY_LEVELS[level].label) || '初识',
+    count
+  };
+}
+
+function syncGrimoireWithBackpack(actorGrimoire, rawInventoryItems, artisanTierByDiscipline) {
+  const res = reconcileVerifiedRecipes(actorGrimoire, rawInventoryItems, artisanTierByDiscipline);
+  const promoted = (res.newlyVerified || []).map((name) => ({ targetName: name }));
+  return {
+    grimoire: res.grimoire,
+    newlyVerified: res.newlyVerified || [],
+    promotedRecipes: promoted
+  };
+}
+
+function findVerifiedSelfRecipe(actorGrimoire, query) {
+  if (!actorGrimoire || !Array.isArray(actorGrimoire.recipes)) return null;
+  const disc = (query && query.discipline) || 'alchemy';
+  const targetName = String((query && query.targetName) || '').trim();
+  const sig = query && query.slots ? buildCraftSignature(disc, query.slots) : '';
+  return actorGrimoire.recipes.find((r) =>
+    r.status === 'verified' && !r.archived && r.discipline === disc &&
+    ((targetName && r.targetName === targetName) || (sig && r.signature === sig))
+  ) || null;
+}
+
+function deleteSelfRecipe(actorGrimoire, recipeId) {
+  if (!actorGrimoire || !Array.isArray(actorGrimoire.recipes)) return actorGrimoire;
+  return {
+    ...actorGrimoire,
+    recipes: actorGrimoire.recipes.filter((r) => r.id !== recipeId),
+    updatedAt: Date.now()
+  };
+}
+
 // ---- src/core/reactionOperators.js ----
 const INVERSION_KEYWORD_RE = /反转|悖论|双相|剥离|颠倒|死寂|镜影|逆转/;
-const TAILORING_KEYWORD_RE = /纤维|亚麻|皮|绒|羽|膜|织|隔绝|轻盈|柔润|庇护|流光|丝|壳/;
+const SLOT_WEIGHTS = aocDeepFreeze({
+  primary: 1.25,
+  secondary: 0.95,
+  medium: 0.75,
+  catalyst: 0.65
+});
+const IN_SLOT_GAMMA = aocDeepFreeze([1.0, 0.55, 0.30]);
+
+const PHASE_MUTATION_META = aocDeepFreeze({
+  CONJUNCTION: {
+    id: 'CONJUNCTION',
+    name: '圣婚合璧',
+    baseDc: -1,
+    baseVol: 0,
+    motif: '阴阳交契、光暗与芳泽无缝圆融'
+  },
+  SUBLIMATION: {
+    id: 'SUBLIMATION',
+    name: '冰火升华',
+    baseDc: 3,
+    bridgedDc: -2,
+    baseVol: 3,
+    bridgedVol: 1,
+    motif: '极寒极热对撞化克为生，双色光环静极生威'
+  },
+  CALCINATION: {
+    id: 'CALCINATION',
+    name: '煅烧破壁',
+    baseDc: 1,
+    baseVol: 2,
+    motif: '猛火焚杂留纯、破甲焚魔、灰烬复燃'
+  },
+  DISSOLUTION: {
+    id: 'DISSOLUTION',
+    name: '潮汐解离',
+    baseDc: -1,
+    baseVol: 1,
+    motif: '化坚为柔、渗透灵脉、洗刷滞涩'
+  },
+  FERMENTATION: {
+    id: 'FERMENTATION',
+    name: '酵化生发',
+    baseDc: -1,
+    baseVol: 0,
+    motif: '草木苏生、生机绵延、醇化回甘'
+  },
+  DISTILLATION: {
+    id: 'DISTILLATION',
+    name: '澄澈精馏',
+    baseDc: -2,
+    baseVol: 0,
+    motif: '降噪提纯、精准控时、澄明守神'
+  },
+  COAGULATION: {
+    id: 'COAGULATION',
+    name: '凝晶封缄',
+    baseDc: 1,
+    baseVol: 1,
+    motif: '结晶锁咒、重甲壁垒、界限隔绝'
+  },
+  PROJECTION: {
+    id: 'PROJECTION',
+    name: '幻变折射',
+    baseDc: 2,
+    baseVol: 2,
+    motif: '迷狂致幻、暗面折射、悖论奇物'
+  },
+  PLAIN: {
+    id: 'PLAIN',
+    name: '素朴匠艺',
+    baseDc: 0,
+    baseVol: 0,
+    motif: '无星曜偏性干涉，全凭本功器艺成型'
+  }
+});
+
+// Complete 28 unordered luminary pairs -> 8 orthogonal mutation kinds
+const LUMINARY_PAIR_PHASE_MAP = aocDeepFreeze({
+  'moon+sun': 'CONJUNCTION',
+  'moon+venus': 'CONJUNCTION',
+  'jupiter+venus': 'CONJUNCTION',
+  'sun+venus': 'CONJUNCTION',
+  'venus+venus': 'CONJUNCTION',
+  'mars+saturn': 'SUBLIMATION',
+  'saturn+sun': 'SUBLIMATION',
+  'mars+mercury': 'SUBLIMATION',
+  'mars+mars': 'CALCINATION',
+  'mars+sun': 'CALCINATION',
+  'jupiter+mars': 'CALCINATION',
+  'sun+sun': 'CALCINATION',
+  'mercury+moon': 'DISSOLUTION',
+  'moon+moon': 'DISSOLUTION',
+  'mercury+saturn': 'DISSOLUTION',
+  'jupiter+mercury': 'FERMENTATION',
+  'jupiter+jupiter': 'FERMENTATION',
+  'jupiter+sun': 'FERMENTATION',
+  'jupiter+moon': 'FERMENTATION',
+  'mercury+mercury': 'DISTILLATION',
+  'mercury+sun': 'DISTILLATION',
+  'mercury+venus': 'DISTILLATION',
+  'saturn+saturn': 'COAGULATION',
+  'jupiter+saturn': 'COAGULATION',
+  'saturn+venus': 'COAGULATION',
+  'moon+saturn': 'PROJECTION',
+  'mars+venus': 'PROJECTION',
+  'mars+moon': 'PROJECTION'
+});
+
+const POLARIZATION_ROUTES = aocDeepFreeze({
+  pure_saint_sulfur: {
+    id: 'pure_saint_sulfur',
+    prima: 'sulfur',
+    name: '至纯圣硫',
+    dcDelta: 2,
+    volDelta: 1,
+    masteryShift: 0,
+    rangeAdvice: '52%–60% 上沿',
+    flavor: '祝圣净火、破邪真实、不熄恒温'
+  },
+  raging_cataclysm_sulfur: {
+    id: 'raging_cataclysm_sulfur',
+    prima: 'sulfur',
+    name: '狂暴劫硫',
+    dcDelta: 3,
+    volDelta: 3,
+    masteryShift: -2,
+    rangeAdvice: '55%–60% 顶段',
+    flavor: '爆裂破甲、焚脉亢奋、高危高伤'
+  },
+  flux_phantom_mercury: {
+    id: 'flux_phantom_mercury',
+    prima: 'mercury',
+    name: '无定流汞',
+    dcDelta: 2,
+    volDelta: 2,
+    masteryShift: 0,
+    rangeAdvice: '52%–58% 灵动区间',
+    flavor: '双相幻影、瞬发无痕、精神共鸣与迷梦'
+  },
+  law_equilibrium_mercury: {
+    id: 'law_equilibrium_mercury',
+    prima: 'mercury',
+    name: '等价律汞',
+    dcDelta: 1,
+    volDelta: 1,
+    masteryShift: 0,
+    rangeAdvice: '50%–56% 精密区间',
+    flavor: '精准控时、冷却缩减、魔力回流与绝对调和'
+  },
+  abyssal_dead_salt: {
+    id: 'abyssal_dead_salt',
+    prima: 'salt',
+    name: '恒定死盐',
+    dcDelta: 3,
+    volDelta: 3,
+    masteryShift: -2,
+    rangeAdvice: '55%–60% 顶段',
+    flavor: '极寒封冻、剧毒沉淀、概念锁死与界限隔绝'
+  },
+  vital_living_salt: {
+    id: 'vital_living_salt',
+    prima: 'salt',
+    name: '温润生盐',
+    dcDelta: 1,
+    volDelta: 1,
+    masteryShift: 0,
+    rangeAdvice: '50%–56% 稳固区间',
+    flavor: '厚重护盾、长效固本、生机结晶与坚韧耐久'
+  }
+});
+
+const SILENT_LOSS_TIERS = aocDeepFreeze([
+  {
+    tier: 'S',
+    maxScore: 14,
+    prefixes: { alchemy: '凝萃·', forging: '满刃·', cooking: '绝味·', tailoring: '无瑕·' },
+    sensory: '器壁澄明不挂一丝残渣，散逸的微光悉数倒卷敛入器心。',
+    rangeHint: '55%–60% 饱满上沿',
+    actionNote: '零损完满品相：建议在<品质效果限定规则>成功区间取 55%–60% 饱满上沿，外观剔透完满'
+  },
+  {
+    tier: 'A',
+    maxScore: 32,
+    prefixes: { alchemy: '澄净·', forging: '精锻·', cooking: '醇厚·', tailoring: '密实·' },
+    sensory: '火候收束利落，仅器沿浮起一圈极薄的白汽清沫。',
+    rangeHint: '50%–55% 中上段',
+    actionNote: '低损上品相：建议在<品质效果限定规则>成功区间取 50%–55% 中上段'
+  },
+  {
+    tier: 'B',
+    maxScore: 54,
+    prefixes: { alchemy: '', forging: '', cooking: '', tailoring: '' },
+    sensory: '沸声与火色循规蹈矩，成色平正稳妥。',
+    rangeHint: '45%–50% 标准中段',
+    actionNote: '常态标准品相：按原版取 45%–50% 中段'
+  },
+  {
+    tier: 'C',
+    maxScore: 74,
+    prefixes: { alchemy: '粗砺·', forging: '涩锋·', cooking: '焦边·', tailoring: '毛边·' },
+    sensory: '釜底结出一层暗褐焦垢，颇多灵韵随杂烟逸散。',
+    rangeHint: '40%–45% 下沿',
+    actionNote: '高损粗犷品相：建议取 40%–45% 下沿，保留核心效果但外观带烟熏、粗锤痕或微苦尾韵'
+  },
+  {
+    tier: 'D',
+    maxScore: 100,
+    prefixes: { alchemy: '残响·', forging: '裂纹·', cooking: '走味·', tailoring: '绽线·' },
+    sensory: '器皿嘶鸣震颤，精华十去其六，唯余一缕险峻残响勉力凝形。',
+    rangeHint: '40% 保底线',
+    actionNote: '极限越阶残响品相：取 40% 保底线，成品冠以残响前缀并附带一件有故事感的瑕疵外观细节'
+  }
+]);
+
+function lookupLuminaryPairPhase(lumA, lumB) {
+  if (!lumA && !lumB) return 'PLAIN';
+  const a = lumA || lumB;
+  const b = lumB || lumA;
+  const key = a <= b ? (a + '+' + b) : (b + '+' + a);
+  return LUMINARY_PAIR_PHASE_MAP[key] || 'CONJUNCTION';
+}
 
 function collectSlotEntries(slots, disciplineId) {
   const ordered = [];
@@ -1712,13 +2696,18 @@ function collectSlotEntries(slots, disciplineId) {
   const keys = ['primary', 'secondary', 'medium', 'catalyst'];
   for (let i = 0; i < keys.length; i++) {
     const key = keys[i];
-    const item = slots && slots[key];
-    if (item && item.profile) {
-      ordered.push({
-        slotKey: key,
-        slotLabel: shell.slots[key].actionPrefix,
-        item
-      });
+    const arr = normalizeSlotItems(slots && slots[key]);
+    for (let idx = 0; idx < arr.length; idx++) {
+      const item = arr[idx];
+      if (item && item.profile) {
+        ordered.push({
+          slotKey: key,
+          slotIndex: idx,
+          slotCount: arr.length,
+          slotLabel: shell.slots[key].actionPrefix,
+          item
+        });
+      }
     }
   }
   return ordered;
@@ -1730,16 +2719,24 @@ function downgradeQualityByOne(qualityId) {
   return QUALITY_TIERS[idx - 1].id;
 }
 
-function getHigherQuality(qA, qB) {
-  const infoA = getQualityInfo(qA);
-  const infoB = getQualityInfo(qB);
-  return infoA.tier >= infoB.tier ? infoA.id : infoB.id;
-}
-
 function getLowerQuality(qA, qB) {
   const infoA = getQualityInfo(qA);
   const infoB = getQualityInfo(qB);
   return infoA.tier <= infoB.tier ? infoA.id : infoB.id;
+}
+
+function getProfileField(profile) {
+  if (!profile || profile.domain === 'plain') {
+    return { temp: 0, flux: 0 };
+  }
+  if (profile.field && Number.isFinite(profile.field.temp) && Number.isFinite(profile.field.flux)) {
+    return { temp: profile.field.temp, flux: profile.field.flux };
+  }
+  const pol = profile.polarity || { heat: 0, order: 0 };
+  return {
+    temp: Number.isFinite(pol.heat) ? pol.heat : 0,
+    flux: Number.isFinite(pol.order) ? -pol.order : 0
+  };
 }
 
 function computeDicePoolAdvice(actorStats, qualityTier) {
@@ -1768,6 +2765,499 @@ function computeDicePoolAdvice(actorStats, qualityTier) {
   };
 }
 
+function resolveVolatilityProfile(volatility) {
+  const v = aocClamp(Math.round(volatility || 0), 0, 6);
+  if (v >= 4) {
+    return {
+      level: v,
+      grade: 'critical',
+      label: '极危躁动',
+      mishapD20Max: 4,
+      clause: '极危炸炉赌约：成器则词条直取同品质 55%–60% 极性巅峰（精益求精需求额外 -2）；一旦检定失败且原始 d20 <= 4，直接触发【炸炉重度反噬】（投入物 100% 销毁 + 资源消耗额外多扣 20% 精力/法力并描写气浪掀翻台面的戏剧场面）'
+    };
+  }
+  if (v >= 2) {
+    return {
+      level: v,
+      grade: 'tense',
+      label: '紧绷险炉',
+      mishapD20Max: 2,
+      clause: '紧绷炉压条款：若检定失败且原始 d20 <= 2，本次失败升级为【炸炉反噬】（按大失败 100% 损毁投入物，并描写浓烟呛人或器皿炸裂）'
+    };
+  }
+  return {
+    level: v,
+    grade: 'calm',
+    label: '平缓可控',
+    mishapD20Max: 1,
+    clause: null
+  };
+}
+
+function computeSilentLossProfile(params) {
+  const disciplineId = (params && params.disciplineId) || 'alchemy';
+  const targetQualityTier = Math.max(1, Math.min(6, Number(params && params.targetQualityTier) || 1));
+  const actorTier = Number.isFinite(params && params.effectiveActorTier)
+    ? Math.max(0, Math.min(6, params.effectiveActorTier))
+    : targetQualityTier;
+  const entries = Array.isArray(params && params.entries) ? params.entries : [];
+  const actorGrimoire = (params && params.actorGrimoire) || null;
+  const skyLossDelta = Number(params && params.skyLossDelta) || 0;
+  const craftLossDelta = Number(params && params.craftLossDelta) || 0;
+
+  // 1. Tier pressure delta
+  let deltaTier = 8;
+  if (targetQualityTier > actorTier) {
+    deltaTier = (targetQualityTier - actorTier) * 24;
+  } else if (targetQualityTier < actorTier) {
+    deltaTier = Math.max(-24, (targetQualityTier - actorTier) * 12);
+  }
+
+  // 2. Weighted proficiency reduction (Slot A 0.45, B 0.30, C+D 0.25)
+  const slotWeightMap = { primary: 0.45, secondary: 0.30, medium: 0.125, catalyst: 0.125 };
+  let profSum = 0;
+  let profWeightSum = 0;
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    const baseW = (slotWeightMap[e.slotKey] || 0.125) / Math.max(1, e.slotCount || 1);
+    const prof = computeMaterialProficiency(e.item, e.item.quality, actorGrimoire, actorTier);
+    profSum += prof.lossReduction * baseW;
+    profWeightSum += baseW;
+  }
+  const deltaProf = profWeightSum > 0 ? Math.round(profSum / profWeightSum) : 0;
+
+  const score = aocClamp(Math.round(32 + deltaTier - deltaProf + skyLossDelta + craftLossDelta), 0, 100);
+  const tierSpec = SILENT_LOSS_TIERS.find((t) => score <= t.maxScore) || SILENT_LOSS_TIERS[SILENT_LOSS_TIERS.length - 1];
+  const prefix = (tierSpec.prefixes && tierSpec.prefixes[disciplineId]) || '';
+
+  return {
+    lossScore: score,
+    tier: tierSpec.tier,
+    prefix,
+    sensory: tierSpec.sensory,
+    rangeHint: tierSpec.rangeHint,
+    actionNote: tierSpec.actionNote,
+    breakdown: {
+      base: 32,
+      deltaTier,
+      deltaProf: -deltaProf,
+      deltaSky: skyLossDelta,
+      deltaCraft: craftLossDelta
+    }
+  };
+}
+
+function evaluateSkyMatrix(params) {
+  const {
+    skyContext,
+    openSkyWindow,
+    luminarySet,
+    starNameSet,
+    primarySecondaryStars,
+    catalystStars,
+    entries,
+    disciplineId,
+    avgTemp,
+    alchemySolvent
+  } = params;
+
+  const mods = [];
+  let skyVolDelta = 0;
+  let skyLossDelta = 0;
+  let clockHarmonize = false;
+
+  if (!skyContext) {
+    return { mods, skyVolDelta, skyLossDelta, clockHarmonize, matrixLabel: null };
+  }
+
+  const gateMode = (skyContext.location && skyContext.location.gateMode) || 'sanctuary';
+  const isSanctuary = gateMode === 'sanctuary';
+  const windowOpen = Boolean(openSkyWindow);
+  const sheltered = isSanctuary && !windowOpen;
+
+  // 1) 7-day Pendulum Weekday Law (works even in standalone mode if stat_data.世界.时间 carries 星期X)
+  const weekday = skyContext.time && Number.isFinite(skyContext.time.weekday) ? skyContext.time.weekday : null;
+  if (weekday === 0 && luminarySet.has('mars')) {
+    mods.push({
+      id: 'sky-pendulum-sunday',
+      name: '周摆·星期日（炽炬掩守望）',
+      delta: -1,
+      category: 'sky',
+      detail: '星期日炽炬星当权，火曜熔炼与破壁顺风'
+    });
+  } else if ((weekday === 3 || weekday === 4) && (luminarySet.has('saturn') || luminarySet.has('mars'))) {
+    if (luminarySet.has('saturn')) {
+      mods.push({
+        id: 'sky-pendulum-wedthu',
+        name: '周摆·守望当权',
+        delta: -1,
+        category: 'sky',
+        detail: '周三/周四守望星掩炽炬，土曜定型与封存顺风'
+      });
+    }
+    if (luminarySet.has('mars')) {
+      skyVolDelta -= 1;
+    }
+  }
+
+  // 2) Clock Star Noon / Midnight Blink Window (11:30-12:30 or 23:30-00:30)
+  const hour = skyContext.time && Number.isFinite(skyContext.time.hour) ? skyContext.time.hour : null;
+  const minute = skyContext.time && Number.isFinite(skyContext.time.minute) ? skyContext.time.minute : 0;
+  if (hour != null) {
+    const mins = hour * 60 + minute;
+    const inNoonWindow = mins >= 11 * 60 + 30 && mins <= 12 * 60 + 30;
+    const inMidnightWindow = mins >= 23 * 60 + 30 || mins <= 30;
+    if ((inNoonWindow || inMidnightWindow) && luminarySet.has('mercury')) {
+      clockHarmonize = true;
+      mods.push({
+        id: 'sky-clock-window',
+        name: '时钟星眨眼窗',
+        delta: -1,
+        category: 'sky',
+        detail: '正午/零点时钟星摆动窗开炉，水曜等价调和额外消解温差冲突'
+      });
+    }
+  }
+
+  if (!skyContext.ready) {
+    return { mods, skyVolDelta, skyLossDelta, clockHarmonize, matrixLabel: null };
+  }
+
+  // 3) 4-Period x 5-Basic-Weather Matrix (active outdoors or when workshop sky window is open)
+  const period = (skyContext.time && skyContext.time.period) || 'night';
+  const weather = (skyContext.weatherType) || 'clear';
+  const hasPlant = entries.some((e) => e.item.profile.domain === 'plant');
+  let matrixLabel = null;
+  const matrixStartIdx = mods.length;
+
+  if (weather === 'clear') {
+    if (period === 'morning') {
+      matrixLabel = '破晓初晴';
+      if (starNameSet.has('破晓星') || luminarySet.has('jupiter')) {
+        mods.push({ id: 'sky-matrix-morning-clear', name: '破晓初晴顺风', delta: -1, category: 'sky', detail: '晨光澄明助益破晓星与草木凝萃' });
+        skyLossDelta -= 10;
+      }
+    } else if (period === 'noon') {
+      matrixLabel = '烈阳当空';
+      const hasDayVisible = starNameSet.has('白极星') || starNameSet.has('渊瞳星') || starNameSet.has('炽炬星') || starNameSet.has('苍帝星');
+      if (luminarySet.has('sun') || luminarySet.has('mars') || hasDayVisible) {
+        mods.push({ id: 'sky-matrix-noon-clear', name: '烈阳直投共鸣', delta: -1, category: 'sky', detail: '白昼烈阳与昼显四极星同源顺风' });
+      } else if (luminarySet.has('moon') && !luminarySet.has('sun') && !luminarySet.has('mars')) {
+        mods.push({ id: 'sky-matrix-noon-moon', name: '昼光抑月', delta: 1, category: 'sky', detail: '烈阳当空压制纯月曜幻梦调剂' });
+      }
+    } else if (period === 'dusk') {
+      matrixLabel = '金丝余晖';
+      if (starNameSet.has('潜日星') || starNameSet.has('暮光星') || luminarySet.has('venus')) {
+        mods.push({ id: 'sky-matrix-dusk-clear', name: '潜日金丝共鸣', delta: -1, category: 'sky', detail: '黄昏潜日气尾助益金曜与双相转化' });
+      }
+    } else {
+      matrixLabel = '星河倒影';
+      if (luminarySet.has('moon') || starNameSet.has('老银色星环')) {
+        mods.push({ id: 'sky-matrix-night-clear', name: '星河倒影映炉', delta: -1, category: 'sky', detail: '澄明夜空放大月曜与星环灵性共鸣' });
+      }
+    }
+  } else if (weather === 'rain') {
+    if (period === 'morning') {
+      matrixLabel = '朝雨润木';
+      if (hasPlant || luminarySet.has('jupiter') || luminarySet.has('mercury') || alchemySolvent === 'water') {
+        mods.push({ id: 'sky-matrix-morning-rain', name: '朝雨润木顺风', delta: -1, category: 'sky', detail: '晨雨涤燥滋润草木与水相提露' });
+        skyLossDelta -= 10;
+      }
+    } else if (period === 'noon') {
+      matrixLabel = '白昼骤雨';
+      if (luminarySet.has('mars')) {
+        skyVolDelta -= 1;
+        if (!sheltered) {
+          mods.push({ id: 'sky-matrix-noon-rain-fire', name: '骤雨压焰', delta: 1, category: 'sky', detail: '露天骤雨压制猛火煅烧' });
+          skyLossDelta += 16;
+        }
+      }
+    } else if (period === 'dusk') {
+      matrixLabel = '暮雨潇潇';
+      if (starNameSet.has('后刻星') || luminarySet.has('moon') || disciplineId === 'cooking') {
+        mods.push({ id: 'sky-matrix-dusk-rain', name: '暮雨收汁顺风', delta: -1, category: 'sky', detail: '暮雨沉静助益后刻锁效与慢熬' });
+        skyLossDelta -= 10;
+      }
+    } else {
+      matrixLabel = '夜雨涨潮';
+      if (luminarySet.has('mercury') || luminarySet.has('moon')) {
+        mods.push({ id: 'sky-matrix-night-rain', name: '夜雨潮汐解离', delta: -1, category: 'sky', detail: '夜雨引动水月潮汐' });
+        skyLossDelta -= 10;
+      } else if (luminarySet.has('mars') && disciplineId === 'forging' && !sheltered) {
+        mods.push({ id: 'sky-matrix-night-rain-forge', name: '夜雨熄锻', delta: 2, category: 'sky', detail: '露天夜雨重压火锻炉温' });
+        skyLossDelta += 16;
+      }
+    }
+  } else if (weather === 'fog') {
+    if (period === 'morning') {
+      matrixLabel = '晨雾吃露';
+      if (starNameSet.has('月坠') || luminarySet.has('moon') || luminarySet.has('mercury')) {
+        skyLossDelta -= 12;
+      }
+    } else if (period === 'noon') {
+      matrixLabel = '白雾迷阳';
+      if (luminarySet.has('sun') && luminarySet.size === 1) {
+        mods.push({ id: 'sky-matrix-noon-fog', name: '白雾遮阳', delta: 1, category: 'sky', detail: '白雾柔化并阻滞纯日曜直射' });
+      }
+    } else if (period === 'dusk') {
+      matrixLabel = '暮霭沉沉';
+      if (starNameSet.has('暮光星') || disciplineId === 'tailoring') {
+        mods.push({ id: 'sky-matrix-dusk-fog', name: '暮霭敛息顺风', delta: -1, category: 'sky', detail: '暮雾助益暮光星与裁缝敛息织魔' });
+        skyVolDelta -= 1;
+      }
+    } else {
+      matrixLabel = '双子迷津';
+      if (starNameSet.has('双子星') || starNameSet.has('银侍星') || starNameSet.has('渊瞳星')) {
+        mods.push({ id: 'sky-matrix-night-fog', name: '双子迷津暗射', delta: -1, category: 'sky', detail: '夜雾共鸣双子、银侍与渊瞳折射' });
+      }
+    }
+  } else if (weather === 'snow') {
+    if (period === 'morning') {
+      matrixLabel = '晓雪初凝';
+      if (luminarySet.has('saturn')) skyLossDelta -= 8;
+      if (luminarySet.has('mars') && !sheltered) {
+        mods.push({ id: 'sky-matrix-morning-snow', name: '晓雪寒压', delta: 1, category: 'sky', detail: '露天晨雪压制火系温升' });
+        skyLossDelta += 16;
+      }
+    } else if (period === 'noon') {
+      matrixLabel = '白昼冰晶';
+      if (starNameSet.has('白极星') || (disciplineId === 'forging' && luminarySet.has('saturn'))) {
+        mods.push({ id: 'sky-matrix-noon-snow', name: '白极昼寒共鸣', delta: -1, category: 'sky', detail: '白极星昼间极亮助益冰淬锻造' });
+        skyLossDelta -= 10;
+      }
+    } else if (period === 'dusk') {
+      matrixLabel = '暮雪封炉';
+      if (starNameSet.has('守望星')) {
+        mods.push({ id: 'sky-matrix-dusk-snow', name: '暮雪守望封存', delta: -1, category: 'sky', detail: '暮雪助益守望星封存定型' });
+      }
+    } else {
+      matrixLabel = '银月霜帷';
+      if (starNameSet.has('银月') || luminarySet.has('saturn')) {
+        mods.push({ id: 'sky-matrix-night-snow', name: '银月霜帷凝晶', delta: -2, category: 'sky', detail: '雪夜银月极盛助益土曜凝晶' });
+        skyLossDelta -= 10;
+      } else if (luminarySet.has('mars') && !sheltered) {
+        mods.push({ id: 'sky-matrix-night-snow-fire', name: '霜夜逆火', delta: 2, category: 'sky', detail: '露天雪夜强炼纯火逆天对冲' });
+        skyLossDelta += 16;
+      }
+    }
+  } else if (weather === 'thunder') {
+    if (period === 'morning') {
+      matrixLabel = '惊蛰破障';
+      if (starNameSet.has('苍帝星') || starNameSet.has('前刻星')) {
+        mods.push({ id: 'sky-matrix-morning-thunder', name: '惊蛰破障苏生', delta: -1, category: 'sky', detail: '晨雷激活苍帝与前刻破障生发' });
+        skyVolDelta += 1;
+      }
+    } else if (period === 'noon') {
+      matrixLabel = '旱天惊雷';
+      if (starNameSet.has('炽炬星') || luminarySet.has('mars')) {
+        mods.push({ id: 'sky-matrix-noon-thunder', name: '旱雷助炽', delta: -1, category: 'sky', detail: '旱天惊雷激发炽炬熔炼但炉压激增' });
+        skyVolDelta += 2;
+      }
+    } else if (period === 'dusk') {
+      matrixLabel = '暮雷裂云';
+      skyVolDelta += 1;
+    } else {
+      matrixLabel = '紫魄惊电';
+      if (starNameSet.has('紫魄星') || starNameSet.has('离调星')) {
+        mods.push({ id: 'sky-matrix-night-thunder', name: '紫魄织电催化', delta: -1, category: 'sky', detail: '雷夜激发紫魄磁暴催化，炉压飙升' });
+        skyVolDelta += 2;
+      }
+    }
+  }
+
+  if (sheltered) {
+    mods.length = matrixStartIdx;
+    skyVolDelta = 0;
+    skyLossDelta = 0;
+  }
+
+  // 4) Highlighted Celestial Homology + Slot D [引星入器]
+  const skyStars = [];
+  if (Array.isArray(skyContext.activeSkyOccult)) {
+    for (let i = 0; i < skyContext.activeSkyOccult.length; i++) {
+      const act = skyContext.activeSkyOccult[i];
+      if (act && Array.isArray(act.stars)) {
+        for (let j = 0; j < act.stars.length; j++) {
+          skyStars.push({ star: act.stars[j], sourceName: act.name });
+        }
+      }
+    }
+  }
+  if (skyContext.ephemeris && Array.isArray(skyContext.ephemeris.highlightedStars)) {
+    for (let i = 0; i < skyContext.ephemeris.highlightedStars.length; i++) {
+      skyStars.push({ star: skyContext.ephemeris.highlightedStars[i], sourceName: '实时星历' });
+    }
+  }
+
+  let bestHomology = null;
+  let catalystSkyHook = null;
+  for (let i = 0; i < skyStars.length; i++) {
+    const candidate = skyStars[i];
+    if (!candidate.star) continue;
+    if (primarySecondaryStars.has(candidate.star.starName)) {
+      const delta = candidate.star.tier === 'primary' ? -2 : -1;
+      if (!bestHomology || delta < bestHomology.delta) {
+        bestHomology = {
+          starName: candidate.star.starName,
+          tier: candidate.star.tier,
+          sourceName: candidate.sourceName,
+          delta
+        };
+      }
+    } else if (catalystStars.has(candidate.star.starName) && !catalystSkyHook) {
+      catalystSkyHook = {
+        starName: candidate.star.starName,
+        sourceName: candidate.sourceName
+      };
+    }
+  }
+  if (bestHomology) {
+    mods.push({
+      id: 'sky-homology',
+      name: bestHomology.tier === 'primary' ? '天时主星同源' : '天时次星同源',
+      delta: bestHomology.delta,
+      category: 'sky',
+      detail: bestHomology.sourceName + '与主副材共享【' + bestHomology.starName + '】星位共鸣'
+    });
+  } else if (catalystSkyHook) {
+    mods.push({
+      id: 'catalyst-sky-draw',
+      name: '引星入器',
+      delta: -1,
+      category: 'sky',
+      detail: '槽位 D 引星药引强行牵引【' + catalystSkyHook.starName + '】当夜星辉入炉'
+    });
+  }
+
+  // 5) Three Moons Tide & Silver Moon "Bow and Wings" Crescent Wonder
+  const threeMoons = skyContext.ephemeris && skyContext.ephemeris.threeMoons;
+  if (threeMoons) {
+    if (threeMoons.redMoon && threeMoons.redMoon.tidalStrength >= 1) {
+      if (luminarySet.has('mars') || (luminarySet.has('sun') && avgTemp >= 0.8)) {
+        mods.push({
+          id: 'tide-red-moon-boost',
+          name: '赤月潮汐增幅',
+          delta: -1,
+          category: 'tide',
+          detail: '赤月盈满（' + (threeMoons.redMoon.phaseText || '潮涨') + '）助燃火系熔炼与烈性调剂'
+        });
+      } else if (!luminarySet.has('mars') && !luminarySet.has('sun') && avgTemp <= -1.2) {
+        mods.push({
+          id: 'tide-red-moon-counter',
+          name: '赤月逆潮',
+          delta: 1,
+          category: 'tide',
+          detail: '赤月盈满热潮牵制纯寒霜凝晶'
+        });
+      }
+    }
+    if (threeMoons.silverMoon) {
+      const sIllum = Number(threeMoons.silverMoon.illum);
+      const isBowAndWings = Number.isFinite(sIllum) && sIllum >= 5 && sIllum <= 25;
+      if (threeMoons.silverMoon.tidalStrength >= 1 && (luminarySet.has('saturn') || avgTemp <= -1)) {
+        mods.push({
+          id: 'tide-silver-moon-boost',
+          name: '银月潮汐同源',
+          delta: -1,
+          category: 'tide',
+          detail: '银月盈满（' + (threeMoons.silverMoon.phaseText || '潮涨') + '）助益凝晶与冷淬'
+        });
+      } else if (isBowAndWings && (starNameSet.has('银月') || disciplineId === 'tailoring' || disciplineId === 'forging')) {
+        mods.push({
+          id: 'sky-silver-bow-wings',
+          name: '银月奇观·弓与翼',
+          delta: -1,
+          category: 'tide',
+          detail: '残月南北冰蓝羽翼辉光助益冷淬与轻盈织魔'
+        });
+      }
+    }
+    if (threeMoons.cyanMoon && threeMoons.cyanMoon.tidalStrength >= 1) {
+      if (luminarySet.has('jupiter') || hasPlant || disciplineId === 'cooking' || disciplineId === 'tailoring') {
+        mods.push({
+          id: 'tide-cyan-moon-boost',
+          name: '青月潮汐滋养',
+          delta: -1,
+          category: 'tide',
+          detail: '青月盈满（' + (threeMoons.cyanMoon.phaseText || '潮涨') + '）滋养草木魔药与织魔'
+        });
+      }
+    }
+  }
+
+  // 6) Sky-season special: 天帷星 meteor shower in April/October
+  const month = skyContext.time && Number.isFinite(skyContext.time.month) ? skyContext.time.month : null;
+  if ((month === 4 || month === 10) && starNameSet.has('天帷星')) {
+    mods.push({
+      id: 'sky-comet-meteor-season',
+      name: '天帷双流星雨季',
+      delta: -2,
+      category: 'sky',
+      detail: '4月/10月天帷彗尾流星雨季爆发强共鸣'
+    });
+    skyVolDelta += 1;
+  }
+
+  // 7) Extreme Weather Counter-Hedge (only when outside sanctuary or window open)
+  if (!sheltered && Array.isArray(skyContext.activeSkyOccult)) {
+    const hasBlizzard = skyContext.activeSkyOccult.some((a) => a && a.extremeTag === 'blizzard');
+    const hasScorch = skyContext.activeSkyOccult.some((a) => a && a.extremeTag === 'scorch');
+    if (hasBlizzard && avgTemp >= 1.4 && !luminarySet.has('saturn')) {
+      mods.push({
+        id: 'sky-counter-blizzard',
+        name: '逆天象对冲（严寒压火）',
+        delta: 2,
+        category: 'sky',
+        detail: '露天酷寒天象下强炼纯火/日曜造物，炉火受压'
+      });
+      skyLossDelta += 16;
+    } else if (hasScorch && avgTemp <= -1.2 && !luminarySet.has('mars') && !luminarySet.has('sun')) {
+      mods.push({
+        id: 'sky-counter-scorch',
+        name: '逆天象对冲（酷暑融霜）',
+        delta: 2,
+        category: 'sky',
+        detail: '露天酷暑炙烤天象下强凝寒霜造物，霜晶易散'
+      });
+      skyLossDelta += 16;
+    }
+  }
+
+  // Apply sanctuary shelter policy: shield adverse weather (+dc) and soften favorable sky to mild -1 max
+  const finalMods = [];
+  let runningSkyDc = 0;
+  for (let i = 0; i < mods.length; i++) {
+    const m = { ...mods[i] };
+    if (sheltered) {
+      if (m.delta > 0) {
+        // Sanctuary blocks adverse weather DC penalty (minor loss +4 only)
+        if (skyLossDelta > 4) skyLossDelta = 4;
+        continue;
+      }
+      if (m.delta < -1) m.delta = -1;
+    }
+    // Enforce global sky DC cap [-2, +2] (or [-1, 0] under sanctuary)
+    const minCap = sheltered ? -1 : -2;
+    const maxCap = sheltered ? 0 : 2;
+    const clampedNext = aocClamp(runningSkyDc + m.delta, minCap, maxCap);
+    const applied = clampedNext - runningSkyDc;
+    if (applied !== 0) {
+      m.delta = applied;
+      runningSkyDc = clampedNext;
+      finalMods.push(m);
+    }
+  }
+
+  return {
+    mods: finalMods,
+    skyVolDelta,
+    skyLossDelta,
+    clockHarmonize,
+    matrixLabel,
+    sheltered
+  };
+}
+
 function evaluateCraftingReaction(input) {
   const disciplineId = (input && input.discipline && CRAFT_DISCIPLINES[input.discipline])
     ? input.discipline
@@ -1776,35 +3266,45 @@ function evaluateCraftingReaction(input) {
   const craftTier = input && input.craftTier === 'semi' ? 'semi' : 'final';
   const slots = (input && input.slots) || {};
   const skyContext = (input && input.skyContext) || null;
+  const openSkyWindow = Boolean(input && input.openSkyWindow);
   const quantity = Math.max(1, parseInt(input && input.quantity, 10) || 1);
   const hasBlueprint = Boolean(input && input.hasBlueprint);
+  const hasVerifiedSelfRecipe = Boolean(input && input.hasVerifiedSelfRecipe);
   const actorStats = (input && input.actorStats) || null;
+  const craftCredentials = (input && input.craftCredentials) || null;
+  const actorGrimoire = (input && input.actorGrimoire) || null;
+  const alchemySolvent = input && input.alchemySolvent === 'oil' ? 'oil' : 'water';
 
   const entries = collectSlotEntries(slots, disciplineId);
-  const primary = slots.primary && slots.primary.profile ? slots.primary : null;
-  const secondary = slots.secondary && slots.secondary.profile ? slots.secondary : null;
-  const medium = slots.medium && slots.medium.profile ? slots.medium : null;
-  const catalyst = slots.catalyst && slots.catalyst.profile ? slots.catalyst : null;
+  const primaryList = normalizeSlotItems(slots.primary).filter((it) => it && it.profile);
+  const secondaryList = normalizeSlotItems(slots.secondary).filter((it) => it && it.profile);
+  const mediumList = normalizeSlotItems(slots.medium).filter((it) => it && it.profile);
+  const catalystList = normalizeSlotItems(slots.catalyst).filter((it) => it && it.profile);
 
-  // Determine requested target quality & check same-quality dual-material rule
+  const primary = primaryList[0] || null;
+  const secondary = secondaryList[0] || null;
+  const medium = mediumList[0] || null;
+  const catalyst = catalystList[0] || null;
+
+  // Determine requested target quality & multi-item same-quality dual-material iron law (Rule D)
   const primaryQ = primary ? (primary.quality || '普通') : '普通';
   const secondaryQ = secondary ? (secondary.quality || primaryQ) : null;
   const requestedQuality = (input && input.targetQuality) || primaryQ;
+  const requestedTier = getQualityInfo(requestedQuality).tier;
+  const primaryTier = getQualityInfo(primaryQ).tier;
 
-  // Count distinct material names matching requestedQuality across primary/secondary/medium
-  const coreForQuality = [primary, secondary, medium].filter(Boolean);
-  const matchingDistinctNames = new Set();
-  for (let i = 0; i < coreForQuality.length; i++) {
-    const q = coreForQuality[i].quality || '普通';
-    if (q === requestedQuality) {
-      matchingDistinctNames.add(coreForQuality[i].profile.name);
+  const abcPool = [...primaryList, ...secondaryList, ...mediumList];
+  const qualifiedDistinctBaseIds = new Set();
+  for (let i = 0; i < abcPool.length; i++) {
+    const it = abcPool[i];
+    if (getQualityInfo(it.quality || '普通').tier >= requestedTier) {
+      qualifiedDistinctBaseIds.add(resolveBaseProfileId(it));
     }
   }
   const hasBothCoreSlots = Boolean(primary && secondary);
-  const primarySecondarySameQuality = Boolean(primary && secondary && primaryQ === secondaryQ);
-  const sameQualityMet = hasBlueprint
+  const sameQualityMet = (hasBlueprint || hasVerifiedSelfRecipe)
     ? true
-    : (hasBothCoreSlots && (primarySecondarySameQuality || matchingDistinctNames.size >= 2));
+    : (hasBothCoreSlots && primaryTier >= requestedTier && qualifiedDistinctBaseIds.size >= 2);
 
   let effectiveQuality = requestedQuality;
   let downgradeWarning = null;
@@ -1813,7 +3313,7 @@ function evaluateCraftingReaction(input) {
   } else if (!sameQualityMet) {
     const lowerQ = getLowerQuality(primaryQ, secondaryQ);
     effectiveQuality = lowerQ !== requestedQuality ? lowerQ : downgradeQualityByOne(requestedQuality);
-    downgradeWarning = '同品质投入物不足 2 种（主材[' + primaryQ + '] / 副材[' + secondaryQ + ']）：按原版协议产出品质将自动降级为[' + effectiveQuality + ']';
+    downgradeWarning = '同品质投入物不足 2 种不同基底材料（主材[' + primaryQ + '] / 副材[' + secondaryQ + ']）：按原版协议产出品质将自动降级为[' + effectiveQuality + ']';
   }
 
   const effectiveQualityInfo = getQualityInfo(effectiveQuality);
@@ -1826,212 +3326,524 @@ function evaluateCraftingReaction(input) {
     ? '涉及[史诗]+ 管制材料或目标品质（' + (controlledItems.join('、') || effectiveQuality) + '），按原版协议需确认协会/公会管制许可与徽记前置。'
     : null;
 
-  // Check blueprint batch restriction for final products
-  const effectiveQuantity = (craftTier === 'final' && !hasBlueprint) ? 1 : quantity;
-  const blueprintWarning = (craftTier === 'final' && quantity > 1 && !hasBlueprint)
-    ? '无对应图纸时成品强制单件制作（已按 1 件计算，勾选持有图纸后可批量）。'
+  // Check blueprint / verified self-recipe batch restriction
+  const effectiveQuantity = (craftTier === 'final' && !hasBlueprint && !hasVerifiedSelfRecipe) ? 1 : quantity;
+  const blueprintWarning = (craftTier === 'final' && quantity > 1 && !hasBlueprint && !hasVerifiedSelfRecipe)
+    ? '无对应图纸或已认证自研秘方时，成品强制单件制作（已按 1 件计算）。'
     : null;
 
-  // Aggregate TriPrima, Heat, Order, Stars, Luminaries
+  // Aggregate TriPrima & Field with multi-item decay & cross-slot dedup (Section 6.3 Rules A/B/C)
   let sumS = 0;
   let sumM = 0;
   let sumL = 0;
-  let maxHeat = -Infinity;
-  let minHeat = Infinity;
-  let heatTotal = 0;
-  let orderTotal = 0;
+  let tempWeightedSum = 0;
+  let fluxWeightedSum = 0;
+  let totalFieldWeight = 0;
   let dryPenaltyReduction = 0;
-
-  const starItemCount = new Map(); // starName -> Set of slotKeys containing that star
-  const luminarySet = new Set();
-  const slotLuminaries = [];
-  const primarySecondaryStars = new Set();
   let hasPreprocessed = false;
 
+  const seenBaseProfileIds = new Map(); // baseProfileId -> first slotKey
+  const starBaseIdMap = new Map(); // starName -> Set(baseProfileId)
+  const starInfoSet = new Map(); // starName -> StarLexiconEntry
+  const luminarySet = new Set();
+  const primarySecondaryStars = new Set();
+  const catalystStars = new Set();
+  const distinctOccultBaseIds = new Set();
+  const slotAgg = {
+    primary: { s: 0, m: 0, l: 0, temp: 0, flux: 0, w: 0, leadLum: null, leadStar: null, stars: [] },
+    secondary: { s: 0, m: 0, l: 0, temp: 0, flux: 0, w: 0, leadLum: null, leadStar: null, stars: [] },
+    medium: { s: 0, m: 0, l: 0, temp: 0, flux: 0, w: 0, leadLum: null, leadStar: null, stars: [] },
+    catalyst: { s: 0, m: 0, l: 0, temp: 0, flux: 0, w: 0, leadLum: null, leadStar: null, stars: [] }
+  };
+
+  let craftLossDelta = 0;
+  let starTraitsTriggered = [];
+
   for (let i = 0; i < entries.length; i++) {
-    const { slotKey, item } = entries[i];
+    const e = entries[i];
+    const { slotKey, slotIndex, slotCount, item } = e;
     const p = item.profile;
     const isPlain = p.domain === 'plain';
-    // Mathematical guardrail: plain materials contribute strictly zero TriPrima & polarity
+    const baseId = resolveBaseProfileId(item);
+
+    const firstSlot = seenBaseProfileIds.get(baseId);
+    const isCrossSlotDuplicate = Boolean(firstSlot && firstSlot !== slotKey);
+    if (!firstSlot) seenBaseProfileIds.set(baseId, slotKey);
+
+    const slotBaseW = SLOT_WEIGHTS[slotKey] || 0.75;
+    const gamma = IN_SLOT_GAMMA[Math.min(slotIndex, IN_SLOT_GAMMA.length - 1)] || 0.30;
+    const denom = 1 + 0.35 * Math.max(0, slotCount - 1);
+    const useQty = Math.max(1, parseInt(item.useQty || 1, 10) || 1);
+    const doseFactor = 1 + 0.10 * Math.min(2, Math.log2(useQty));
+    const dupAttenuation = isCrossSlotDuplicate ? 0.20 : 1.0;
+
+    let plantFactor = 1.0;
+    const stars = isPlain ? [] : (Array.isArray(p.stars) ? p.stars : []);
+    if (!isPlain && p.domain === 'plant' && stars.some((st) => st.starName === '青月')) {
+      plantFactor = 1.15;
+    }
+
+    const effW = (slotBaseW * gamma / denom) * doseFactor * dupAttenuation * plantFactor;
+
     const tp = isPlain ? { sulfur: 0, mercury: 0, salt: 0 } : (p.triPrima || { sulfur: 0, mercury: 0, salt: 0 });
-    const pol = isPlain ? { heat: 0, order: 0 } : (p.polarity || { heat: 0, order: 0 });
+    const fld = getProfileField(p);
 
-    sumS += tp.sulfur;
-    sumM += tp.mercury;
-    sumL += tp.salt;
+    const addS = tp.sulfur * effW;
+    const addM = tp.mercury * effW;
+    const addL = tp.salt * effW;
 
-    if (pol.heat > maxHeat) maxHeat = pol.heat;
-    if (pol.heat < minHeat) minHeat = pol.heat;
-    heatTotal += pol.heat;
-    orderTotal += pol.order;
+    sumS += addS;
+    sumM += addM;
+    sumL += addL;
+
+    if (!isPlain) {
+      distinctOccultBaseIds.add(baseId);
+      tempWeightedSum += fld.temp * effW;
+      fluxWeightedSum += fld.flux * effW;
+      totalFieldWeight += effW;
+
+      const agg = slotAgg[slotKey];
+      agg.s += addS;
+      agg.m += addM;
+      agg.l += addL;
+      agg.temp += fld.temp * effW;
+      agg.flux += fld.flux * effW;
+      agg.w += effW;
+      if (!agg.leadStar && stars[0]) {
+        agg.leadStar = stars[0].starName;
+        agg.leadLum = stars[0].luminary;
+      }
+      for (let j = 0; j < stars.length; j++) {
+        agg.stars.push(stars[j]);
+      }
+    }
 
     if (item.preprocessMeta && item.preprocessMeta.applied) {
       hasPreprocessed = true;
       dryPenaltyReduction = Math.max(dryPenaltyReduction, item.preprocessMeta.dryPenaltyReduction || 0.15);
     }
 
-    const stars = isPlain ? [] : (Array.isArray(p.stars) ? p.stars : []);
-    const thisLums = new Set();
     for (let j = 0; j < stars.length; j++) {
       const st = stars[j];
+      const info = getStarInfo(st.starName);
       luminarySet.add(st.luminary);
-      thisLums.add(st.luminary);
-      if (!starItemCount.has(st.starName)) {
-        starItemCount.set(st.starName, new Set());
+      if (info) starInfoSet.set(st.starName, info);
+      // Cross-slot duplicate same baseProfileId MUST NOT count toward star resonance
+      if (!isCrossSlotDuplicate) {
+        if (!starBaseIdMap.has(st.starName)) {
+          starBaseIdMap.set(st.starName, new Set());
+        }
+        starBaseIdMap.get(st.starName).add(baseId);
       }
-      starItemCount.get(st.starName).add(slotKey);
       if (slotKey === 'primary' || slotKey === 'secondary') {
         primarySecondaryStars.add(st.starName);
       }
+      if (slotKey === 'catalyst') {
+        catalystStars.add(st.starName);
+      }
     }
-    slotLuminaries.push({ slotKey, luminaries: thisLums });
+  }
+
+  // Finalize per-slot weighted temp/flux
+  const slotKeys = ['primary', 'secondary', 'medium', 'catalyst'];
+  for (let i = 0; i < slotKeys.length; i++) {
+    const a = slotAgg[slotKeys[i]];
+    if (a.w > 0) {
+      a.temp = aocRound2(a.temp / a.w);
+      a.flux = aocRound2(a.flux / a.w);
+    }
   }
 
   const count = entries.length;
   const occultEntryCount = entries.filter((e) => e.item.profile.domain !== 'plain').length;
   const hasOccultInput = occultEntryCount > 0;
-  const totalTri = sumS + sumM + sumL;
-  const mercuryRatio = totalTri > 0 ? aocRound2(sumM / totalTri) : 0;
+  const totalTri = aocRound2(sumS + sumM + sumL);
   const sulfurRatio = totalTri > 0 ? aocRound2(sumS / totalTri) : 0;
+  const mercuryRatio = totalTri > 0 ? aocRound2(sumM / totalTri) : 0;
   const saltRatio = totalTri > 0 ? aocRound2(sumL / totalTri) : 0;
-  const avgHeat = count > 0 ? aocRound2(heatTotal / count) : 0;
-  const avgOrder = count > 0 ? aocRound2(orderTotal / count) : 0;
-  const heatSpan = count >= 2 ? aocRound2(maxHeat - minHeat) : 0;
+  const avgTemp = totalFieldWeight > 0 ? aocRound2(tempWeightedSum / totalFieldWeight) : 0;
+  const avgFlux = totalFieldWeight > 0 ? aocRound2(fluxWeightedSum / totalFieldWeight) : 0;
 
   const operators = [];
-  const skyModifiers = [];
+  let volatility = 0;
   let isInverted = false;
+  let isSwappedAB = false;
   let isDryStagnant = false;
   let isThermalClash = false;
   let isThermalSublimated = false;
   let isCookingTaboo = false;
   let hasOverload = false;
+  let polarization = null;
+  let mutationKind = hasOccultInput ? 'CONJUNCTION' : 'PLAIN';
+  let directedSubstate = null;
+
+  // Compute A -> B directed gradients
+  const hasA = slotAgg.primary.w > 0;
+  const hasB = slotAgg.secondary.w > 0;
+  let deltaTemp = (hasA && hasB) ? aocRound2(slotAgg.secondary.temp - slotAgg.primary.temp) : 0;
+  let deltaFlux = (hasA && hasB) ? aocRound2(slotAgg.secondary.flux - slotAgg.primary.flux) : 0;
+  const spanT = (hasA && hasB) ? aocRound2(Math.abs(deltaTemp)) : 0;
+  const spanF = (hasA && hasB) ? aocRound2(Math.abs(deltaFlux)) : 0;
+
+  // Evaluate Sky & v5.280 Ephemeris Matrix early (provides clockHarmonize and sky modifiers)
+  const starNameSet = new Set(starInfoSet.keys());
+  const skyEval = hasOccultInput
+    ? evaluateSkyMatrix({
+        skyContext,
+        openSkyWindow,
+        luminarySet,
+        starNameSet,
+        primarySecondaryStars,
+        catalystStars,
+        entries,
+        disciplineId,
+        avgTemp,
+        alchemySolvent
+      })
+    : { mods: [], skyVolDelta: 0, skyLossDelta: 0, clockHarmonize: false, matrixLabel: null, sheltered: true };
+
+  const skyModifiers = skyEval.mods;
+  volatility += skyEval.skyVolDelta;
 
   if (count > 0 && hasOccultInput) {
-    // Operator 1: TriPrima Golden Bridge (+2) vs Dry Stagnation (-2)
-    if (sumS >= 0.5 && sumM >= 0.5 && sumL >= 0.5 && mercuryRatio >= 0.25 && mercuryRatio <= 0.5) {
+    // 1) Determine 7x7 Phase Mutation from Slot A (Matrix) & Slot B (Intruder)
+    const lumA = slotAgg.primary.leadLum;
+    const lumB = slotAgg.secondary.leadLum;
+    const starAInfo = getStarInfo(slotAgg.primary.leadStar);
+    const starBInfo = getStarInfo(slotAgg.secondary.leadStar);
+
+    mutationKind = lookupLuminaryPairPhase(lumA, lumB);
+    const phaseMeta = PHASE_MUTATION_META[mutationKind] || PHASE_MUTATION_META.CONJUNCTION;
+
+    // D Slot [主客换位] via 双子星 flips (deltaTemp, deltaFlux) before directed evaluation
+    const hasGeminiInD = slotAgg.catalyst.stars.some((st) => {
+      const info = getStarInfo(st.starName);
+      return Boolean(info && info.swapABCapable);
+    });
+    if (hasGeminiInD && hasA && hasB) {
+      isSwappedAB = true;
+      deltaTemp = aocRound2(-deltaTemp);
+      deltaFlux = aocRound2(-deltaFlux);
       operators.push({
-        id: 'triprima-harmony',
-        name: '三原素圆融',
-        delta: 2,
+        id: 'gemini-swap-ab',
+        name: '双子主客换位',
+        delta: 0,
         category: 'operator',
-        detail: '硫(' + aocRound2(sumS) + ')·汞(' + aocRound2(sumM) + ')·盐(' + aocRound2(sumL) + ')俱全且汞桥占比 ' + Math.round(mercuryRatio * 100) + '% 落入黄金区间'
+        detail: '槽位 D 双子星倒转主副张量梯度，令客相反客为主'
       });
-    } else if (sumS >= 0.8 && sumL >= 0.8 && sumM < Math.max(0.05, 0.2 - dryPenaltyReduction * 0.2)) {
-      isDryStagnant = true;
-      operators.push({
-        id: 'dry-stagnant',
-        name: '干涸滞涩',
-        delta: -2,
-        category: 'operator',
-        detail: '烈硫(' + aocRound2(sumS) + ')与死盐(' + aocRound2(sumL) + ')无足够灵汞(' + aocRound2(sumM) + ')牵引，炉底干涩'
-      });
+      starTraitsTriggered.push('主客换位');
     }
 
-    // Operator 2: Thermal Clash (-3) vs Mercury/Soft-Mercury Sublimation (+2)
-    if (heatSpan >= 5) {
-      const mediumStars = medium && medium.profile && Array.isArray(medium.profile.stars)
-        ? medium.profile.stars
-        : [];
-      const hasNeutralizer = mediumStars.some(
-        (st) => st.luminary === 'mercury' || st.luminary === 'jupiter' || st.luminary === 'venus'
-      );
-      if (hasNeutralizer) {
+    // 2) C Slot Differential Bridge vs Over-Dilution
+    const hasC = slotAgg.medium.w > 0;
+    const abMinT = Math.min(slotAgg.primary.temp, slotAgg.secondary.temp);
+    const abMaxT = Math.max(slotAgg.primary.temp, slotAgg.secondary.temp);
+    const cInBetweenTemp = hasC && slotAgg.medium.temp >= (abMinT - 0.5) && slotAgg.medium.temp <= (abMaxT + 0.5);
+    const abTotal = slotAgg.primary.s + slotAgg.primary.m + slotAgg.primary.l +
+      slotAgg.secondary.s + slotAgg.secondary.m + slotAgg.secondary.l;
+    const abS = slotAgg.primary.s + slotAgg.secondary.s;
+    const abM = slotAgg.primary.m + slotAgg.secondary.m;
+    const abL = slotAgg.primary.l + slotAgg.secondary.l;
+    const abMRatio = abTotal > 0 ? abM / abTotal : 0;
+    const minPrimaVal = Math.min(abS, abM, abL);
+    const cFillsWeakest = hasC && (
+      (minPrimaVal === abS && slotAgg.medium.s >= 0.45) ||
+      (minPrimaVal === abM && slotAgg.medium.m >= 0.45) ||
+      (minPrimaVal === abL && slotAgg.medium.l >= 0.45)
+    );
+    const cHasBridgeLum = slotAgg.medium.stars.some(
+      (st) => st.luminary === 'mercury' || st.luminary === 'jupiter' || st.luminary === 'venus'
+    );
+
+    const thermalBufferReduction = (starInfoSet.has('苍冕星') ? 1 : 0) + (skyEval.clockHarmonize ? 1 : 0);
+    const effectiveSpanT = Math.max(0, aocRound2(spanT - thermalBufferReduction * 0.8));
+    const isHighTension = mutationKind === 'SUBLIMATION' || effectiveSpanT >= 3.5 || spanF >= 3.5;
+
+    if (isHighTension) {
+      if (hasC && (cInBetweenTemp || cFillsWeakest || cHasBridgeLum)) {
         isThermalSublimated = true;
+        mutationKind = 'SUBLIMATION';
         operators.push({
-          id: 'thermal-sublimation',
-          name: '调和升华',
-          delta: 2,
-          category: 'operator',
-          detail: '寒热极差达 ' + heatSpan + '，经槽位 C 柔汞媒介(' + (medium.displayName || medium.profile.name) + ')桥接化克为生'
+          id: 'phase-sublimation-bridge',
+          name: '相变·冰火升华',
+          delta: -2,
+          category: 'phase',
+          detail: '槽位 C 中和桥化解张力（温差 ' + spanT + ' / 熵差 ' + spanF + '），化克为生'
         });
+        volatility += 1;
       } else {
         isThermalClash = true;
         operators.push({
-          id: 'thermal-clash',
-          name: '寒热激突',
-          delta: -3,
+          id: 'phase-thermal-clash',
+          name: '寒热熵流激突',
+          delta: 3,
+          category: 'phase',
+          detail: '主副张力过大（温差 ' + spanT + ' / 熵差 ' + spanF + '）且缺 C 槽中和桥接，炸炉张力陡升'
+        });
+        volatility += 3;
+      }
+    } else if (hasA && hasB) {
+      operators.push({
+        id: 'phase-' + mutationKind.toLowerCase(),
+        name: '相变·' + phaseMeta.name,
+        delta: phaseMeta.baseDc,
+        category: 'phase',
+        detail: (LUMINARIES[lumA] ? LUMINARIES[lumA].name : '') + '基底 -> ' +
+          (LUMINARIES[lumB] ? LUMINARIES[lumB].name : '') + '客相：' + phaseMeta.motif
+      });
+      volatility += phaseMeta.baseVol;
+
+      // Over-dilution penalty when adding pure mercury/water C to already smooth high-mercury A+B
+      if (hasC && spanT <= 1.5 && abMRatio >= 0.45 && slotAgg.medium.m >= 0.5 && slotAgg.medium.s < 0.2 && slotAgg.medium.l < 0.2) {
+        operators.push({
+          id: 'medium-over-dilution',
+          name: '过稀冲淡',
+          delta: 1,
           category: 'operator',
-          detail: '投入物寒热极差达 ' + heatSpan + ' 且缺少水曜/木曜/金曜中和媒介，炸炉风险剧增'
+          detail: '主副配伍本已柔润低张力，再灌纯灵媒反致药性冲淡'
         });
       }
     }
 
-    // Operator 3: Star Resonance (+1) vs Excessive Overload (-3)
-    const sharedPairStars = [];
-    starItemCount.forEach((slotSet, starName) => {
-      if (slotSet.size === 2) {
-        sharedPairStars.push(starName);
+    // 3) Directed A -> B Substate (breaks A/B symmetry!)
+    if (hasA && hasB) {
+      const matrixTag = (starAInfo ? starAInfo.starName : (lumA || '主')) + '->' + (starBInfo ? starBInfo.starName : (lumB || '副'));
+      if (deltaTemp >= 2.2) {
+        directedSubstate = {
+          id: 'cold-core-fire',
+          label: '寒髓蓄焰',
+          vector: matrixTag,
+          note: '寒底锁住烈火客相，内敛蓄爆、触之惊雷'
+        };
+        volatility += 1;
+        operators.push({
+          id: 'directed-cold-core-fire',
+          name: '有向·寒髓蓄焰',
+          delta: 0,
+          category: 'directed',
+          detail: 'A 槽寒底包裹 B 槽烈焰（ΔTemp=' + deltaTemp + '），内蓄高爆张力'
+        });
+      } else if (deltaTemp <= -2.2) {
+        directedSubstate = {
+          id: 'quench-shatter',
+          label: '骤冷惊裂',
+          vector: matrixTag,
+          note: '烈火底座骤浇极寒，锋锐易碎、寒芒刺骨'
+        };
+        volatility += 2;
+        operators.push({
+          id: 'directed-quench-shatter',
+          name: '有向·骤冷惊裂',
+          delta: 1,
+          category: 'directed',
+          detail: 'A 槽炽底骤遇 B 槽极寒（ΔTemp=' + deltaTemp + '），急冷脆裂增难'
+        });
+      } else if (deltaFlux >= 2.0) {
+        directedSubstate = {
+          id: 'calm-stirred',
+          label: '静水惊澜',
+          vector: matrixTag,
+          note: '稳态母相被高熵客相惊醒，灵韵涌动外发'
+        };
+        volatility += 1;
+      } else if (deltaFlux <= -2.0) {
+        directedSubstate = {
+          id: 'chaos-tamed',
+          label: '驭狂归律',
+          vector: matrixTag,
+          note: '躁动母相被精密客相驯服收束，控火转稳'
+        };
+        operators.push({
+          id: 'directed-chaos-tamed',
+          name: '有向·驭狂归律',
+          delta: -1,
+          category: 'directed',
+          detail: 'B 槽精密低熵驯服 A 槽躁动母相（ΔFlux=' + deltaFlux + '）'
+        });
+      } else {
+        directedSubstate = {
+          id: 'matrix-' + (starAInfo ? starAInfo.starTrait : 'steady'),
+          label: (starAInfo ? starAInfo.traitLabel : '母相定型') + '承底',
+          vector: matrixTag,
+          note: '以' + (starAInfo ? starAInfo.starName : '主材') + '为母相骨架牵引客相入器'
+        };
+      }
+    }
+
+    // 4) Narrowed TriPrima Golden Bridge (-2) vs Dry Stagnation (+2)
+    const bridgeBonus = starInfoSet.has('钟摆星') ? 0.07 : 0;
+    const inGoldenBand =
+      sumS >= 0.6 && sumM >= 0.6 && sumL >= 0.6 &&
+      sulfurRatio >= (0.26 - bridgeBonus * 0.5) && sulfurRatio <= (0.44 + bridgeBonus * 0.5) &&
+      mercuryRatio >= (0.26 - bridgeBonus) && mercuryRatio <= (0.44 + bridgeBonus) &&
+      saltRatio >= (0.22 - bridgeBonus * 0.5) && saltRatio <= (0.42 + bridgeBonus * 0.5);
+
+    if (inGoldenBand) {
+      operators.push({
+        id: 'triprima-harmony',
+        name: '三原素圆融',
+        delta: -2,
+        category: 'operator',
+        detail: '硫(' + Math.round(sulfurRatio * 100) + '%)·汞(' + Math.round(mercuryRatio * 100) + '%)·盐(' + Math.round(saltRatio * 100) + '%)落入大师级均衡黄金带'
+      });
+    } else if (sumS >= 0.8 && sumL >= 0.8 && sumM < Math.max(0.05, 0.25 - dryPenaltyReduction * 0.2)) {
+      isDryStagnant = true;
+      volatility += 1;
+      operators.push({
+        id: 'dry-stagnant',
+        name: '干涸滞涩',
+        delta: 2,
+        category: 'operator',
+        detail: '烈硫与死盐缺乏灵汞牵引，炉底干涩难融'
+      });
+    }
+
+    // 5) 6 Extreme Single-Slot Polarization Routes (Section 3.2: ratio >= 62% & totalTri >= 1.8)
+    if (totalTri >= 1.8) {
+      if (sulfurRatio >= 0.62) {
+        polarization = avgFlux <= 0.5
+          ? POLARIZATION_ROUTES.pure_saint_sulfur
+          : POLARIZATION_ROUTES.raging_cataclysm_sulfur;
+      } else if (mercuryRatio >= 0.62) {
+        polarization = avgFlux > 0
+          ? POLARIZATION_ROUTES.flux_phantom_mercury
+          : POLARIZATION_ROUTES.law_equilibrium_mercury;
+      } else if (saltRatio >= 0.62) {
+        polarization = avgTemp <= -1.0
+          ? POLARIZATION_ROUTES.abyssal_dead_salt
+          : POLARIZATION_ROUTES.vital_living_salt;
+      }
+      if (polarization) {
+        operators.push({
+          id: 'polar-' + polarization.id,
+          name: '偏科·' + polarization.name,
+          delta: polarization.dcDelta,
+          category: 'polarization',
+          detail: '单原素极化突破 62% 警戒线：' + polarization.flavor + '（炉压 +' + polarization.volDelta + '）'
+        });
+        volatility += polarization.volDelta;
+      }
+    }
+
+    // 6) Star Resonance (strictly requires >= 2 DISTINCT baseProfileIds!) vs Overload vs Clutter
+    const sharedDistinctStars = [];
+    starBaseIdMap.forEach((baseSet, starName) => {
+      if (baseSet.size >= 2) {
+        sharedDistinctStars.push(starName);
       }
     });
 
-    const allMarsOnly = occultEntryCount >= 3 && luminarySet.size === 1 && luminarySet.has('mars');
-    const allSaturnOnly = occultEntryCount >= 3 && luminarySet.size === 1 && luminarySet.has('saturn');
+    const allMarsOnly = distinctOccultBaseIds.size >= 3 && luminarySet.size === 1 && luminarySet.has('mars');
+    const allSaturnOnly = distinctOccultBaseIds.size >= 3 && luminarySet.size === 1 && luminarySet.has('saturn');
     if (allMarsOnly || allSaturnOnly) {
       hasOverload = true;
-      const overloadLabel = allMarsOnly ? '全火曜' : '全土曜';
+      volatility += 2;
       operators.push({
         id: 'luminary-overload',
         name: '偏亢过载',
-        delta: -3,
+        delta: 3,
         category: 'operator',
-        detail: count + ' 味投入物全部堆叠' + overloadLabel + '且无异曜牵制，反应失控过载'
+        detail: distinctOccultBaseIds.size + ' 种投入物全堆' + (allMarsOnly ? '火曜' : '土曜') + '且无异曜牵制，炉压骤升'
       });
-    } else if (sharedPairStars.length > 0) {
+    } else if (sharedDistinctStars.length > 0) {
       operators.push({
         id: 'star-resonance',
         name: '同星叠奏',
-        delta: 1,
+        delta: -1,
         category: 'operator',
-        detail: '2 味投入物共享【' + sharedPairStars[0] + '】星位，权能纯度凝聚'
+        detail: '不同基底投入物共享【' + sharedDistinctStars[0] + '】星位，权能纯度凝聚'
       });
     }
 
-    // Operator 4: Mirror Polarity Inversion via Slot D (Catalyst) (-2)
-    if (catalyst && catalyst.profile) {
-      const catStars = Array.isArray(catalyst.profile.stars) ? catalyst.profile.stars : [];
-      const hasInversionStar = catStars.some((st) => {
-        const info = getStarInfo(st.starName);
-        return Boolean(info && info.inversionCapable);
+    // Anti-kitchen-sink clutter penalty (Section 6.3 Rule C)
+    const cHasMercuryPrimary = slotAgg.medium.stars.some((st) => st.luminary === 'mercury');
+    if (distinctOccultBaseIds.size >= 5 && luminarySet.size >= 5 && !cHasMercuryPrimary) {
+      operators.push({
+        id: 'occult-clutter',
+        name: '药性芜杂',
+        delta: 2,
+        category: 'operator',
+        detail: '投入 5 种以上横跨 5 曜的杂糅原料且 C 槽无水曜统合，气机驳杂'
       });
-      const catText = (catalyst.profile.essenceHead || '') + ' ' +
-        (catalyst.profile.aspectKeywords || []).join(' ') + ' ' +
-        (catalyst.profile.occultRaw || '');
-      const hasInversionWord = INVERSION_KEYWORD_RE.test(catText);
-      if (hasInversionStar || hasInversionWord) {
+      volatility += 1;
+      craftLossDelta += 15;
+    }
+
+    // 7) Slot D Catalyst Operators (渊瞳/紫魄 Mirror Inversion & 余烬封锚)
+    if (catalystList.length > 0) {
+      const catHasAbyssMirror = slotAgg.catalyst.stars.some((st) => {
+        const info = getStarInfo(st.starName);
+        return Boolean(info && info.abyssMirror);
+      });
+      const catText = catalystList.map((c) =>
+        (c.profile.essenceHead || '') + ' ' + (c.profile.aspectKeywords || []).join(' ') + ' ' + (c.profile.occultRaw || '')
+      ).join(' ');
+      const catHasInvertWord = INVERSION_KEYWORD_RE.test(catText);
+
+      if (catHasAbyssMirror || (catHasInvertWord && !isSwappedAB)) {
         isInverted = true;
+        volatility += 1;
         operators.push({
           id: 'mirror-inversion',
-          name: '镜像翻转',
-          delta: -2,
+          name: '渊瞳镜翻',
+          delta: 2,
           category: 'operator',
-          detail: '引星催化[' + (catalyst.displayName || catalyst.profile.name) + ']引发极性反转，主副材权能向暗面/逆向折射'
+          detail: '引星催化引发极性暗面镜像翻转，权能向逆向词库折射'
         });
+      }
+
+      const catHasEmberSeal = slotAgg.catalyst.stars.some((st) => {
+        const info = getStarInfo(st.starName);
+        return Boolean(info && info.emberSeal);
+      });
+      if (catHasEmberSeal) {
+        operators.push({
+          id: 'catalyst-ember-seal',
+          name: '余烬封锚',
+          delta: 1,
+          category: 'operator',
+          detail: '槽位 D 锁死挥发损耗（后台品相损耗大幅降低）'
+        });
+        craftLossDelta -= 15;
+        starTraitsTriggered.push('余烬封锚');
       }
     }
 
-    // Operator 5: Four Discipline Affinities (+1; Cooking Taboo -4)
-    if (disciplineId === 'alchemy') {
-      if ((luminarySet.has('mercury') || luminarySet.has('moon')) && !isDryStagnant) {
-        operators.push({
-          id: 'discipline-alchemy',
-          name: '炼金汞媒契合',
-          delta: 1,
-          category: 'discipline',
-          detail: '水曜/月曜灵汞参与调剂且未干涸，契合炼金法度'
-        });
-      }
-    } else if (disciplineId === 'forging') {
-      if ((luminarySet.has('mars') || luminarySet.has('sun')) && luminarySet.has('saturn')) {
-        operators.push({
-          id: 'discipline-forging',
-          name: '锻造火盐淬炼',
-          delta: 1,
-          category: 'discipline',
-          detail: '火曜/日曜熔炼之硫与土曜淬火之盐齐备，契合锻造炉火'
-        });
-      }
-    } else if (disciplineId === 'cooking') {
+    // 8) 26-Star Individual Passive Traits (distinct star fingerprints in action)
+    if (starAInfo && starAInfo.primaryAnchorCalm) {
+      volatility = Math.max(0, volatility - 1);
+      starTraitsTriggered.push('苍帝稳底');
+    }
+    if (starInfoSet.has('守望星') && luminarySet.has('mars')) {
+      volatility = Math.max(0, volatility - 1);
+      starTraitsTriggered.push('守望镇火');
+    }
+    if (starInfoSet.has('前刻星')) {
+      volatility += 1;
+      starTraitsTriggered.push('前刻先兆');
+    }
+    if (starInfoSet.has('银侍星') && (slotAgg.medium.stars.some((s) => s.starName === '银侍星') || slotAgg.catalyst.stars.some((s) => s.starName === '银侍星'))) {
+      starTraitsTriggered.push('银侍折射');
+    }
+    if (starInfoSet.has('月坠') && disciplineId === 'alchemy' && alchemySolvent === 'water') {
+      craftLossDelta -= 10;
+      starTraitsTriggered.push('月坠清露');
+    }
+    if (starInfoSet.has('老银色星环') && disciplineId === 'forging') {
+      craftLossDelta -= 10;
+      starTraitsTriggered.push('星环定脉');
+    }
+    if (starInfoSet.has('后刻星')) {
+      craftLossDelta -= 12;
+      starTraitsTriggered.push('后刻锁效');
+    }
+    if (starInfoSet.has('长明星')) {
+      craftLossDelta -= 6;
+      starTraitsTriggered.push('长明余温');
+    }
+
+    // 9) Discipline Law (Section 3.1: NO free +1 handouts; enforce violations only!)
+    if (disciplineId === 'cooking') {
       const hasTabooStar = entries.some((e) =>
         (e.item.profile.stars || []).some((st) => {
           const info = getStarInfo(st.starName);
@@ -2040,186 +3852,163 @@ function evaluateCraftingReaction(input) {
       );
       if (hasTabooStar) {
         isCookingTaboo = true;
+        volatility += 2;
         operators.push({
           id: 'discipline-cooking-taboo',
           name: '禁忌入膳',
-          delta: -4,
+          delta: 4,
           category: 'discipline',
-          detail: '误投渊瞳星/紫魄星腐毒死寂之材入菜，锅气反噬'
+          detail: '误投渊瞳星/紫魄星腐毒死寂之材入菜，锅气剧烈反噬'
         });
-      } else if (luminarySet.has('jupiter') || luminarySet.has('venus')) {
+      } else if ((luminarySet.has('venus') || luminarySet.has('jupiter')) && Math.abs(avgTemp) <= 1.6) {
         operators.push({
           id: 'discipline-cooking',
-          name: '烹饪生机芬芳',
+          name: '烹饪膳食契合',
+          delta: -1,
+          category: 'discipline',
+          detail: '丰饶金木与温润火候相合，汤气醇厚入味'
+        });
+      }
+    } else if (disciplineId === 'forging') {
+      if (sumS < 0.2 && sumL < 0.2 && sumM >= 0.8) {
+        operators.push({
+          id: 'discipline-forging-no-body',
+          name: '锻炉无骨',
+          delta: 2,
+          category: 'discipline',
+          detail: '锻造全为流汞之水而缺硫火与盐骨，难以锤炼成形'
+        });
+      } else if ((luminarySet.has('mars') || luminarySet.has('sun')) && luminarySet.has('saturn')) {
+        operators.push({
+          id: 'discipline-forging',
+          name: '锻造刚火淬骨',
+          delta: -1,
+          category: 'discipline',
+          detail: '烈火锻胚配以寒盐淬骨，契合锻造铁砧之道'
+        });
+      }
+    } else if (disciplineId === 'alchemy') {
+      if (sumM < 0.15 && totalTri >= 1.5 && !isDryStagnant) {
+        operators.push({
+          id: 'discipline-alchemy-dry',
+          name: '缺媒难溶',
           delta: 1,
           category: 'discipline',
-          detail: '木曜生机或金曜芬芳作底，契合秘香汤锅调膳'
+          detail: '炼金全炉几无灵汞媒介，药液难以融合'
+        });
+      } else if (mercuryRatio >= 0.25 && mercuryRatio <= 0.45 && !isThermalClash) {
+        operators.push({
+          id: 'discipline-alchemy',
+          name: '炼金汞媒契合',
+          delta: -1,
+          category: 'discipline',
+          detail: '黄金灵汞充盈稳定，最宜坩埚精馏与溶剂萃取'
         });
       }
     } else if (disciplineId === 'tailoring') {
-      const hasTailorTrait = luminarySet.has('venus') || luminarySet.has('moon') || luminarySet.has('jupiter') ||
-        entries.some((e) => e.item.profile.domain !== 'plain' && TAILORING_KEYWORD_RE.test(
-          (e.item.profile.category || '') + ' ' + (e.item.profile.occultRaw || '') + ' ' + (e.item.profile.name || '')
-        ));
-      if (hasTailorTrait) {
+      if (avgTemp >= 2.2 && !luminarySet.has('saturn') && !luminarySet.has('mercury')) {
+        operators.push({
+          id: 'discipline-tailoring-scorch',
+          name: '炽焰焦线',
+          delta: 2,
+          category: 'discipline',
+          detail: '织造炉温过烈且无冷盐/水媒护丝，极易焦断经纬'
+        });
+        volatility += 1;
+      } else if (luminarySet.has('moon') || luminarySet.has('venus') || luminarySet.has('jupiter')) {
         operators.push({
           id: 'discipline-tailoring',
-          name: '裁缝柔韧织魔',
-          delta: 1,
+          name: '裁缝经纬契合',
+          delta: -1,
           category: 'discipline',
-          detail: '含柔韧流光或庇护织线定性，契合附魔织梭'
+          detail: '月华柔丝与草木韧缕交织，契合织机纺线之道'
         });
       }
     }
 
-    // Sky & Three Moons Ephemeris Modifiers (positive = favorable, negative = adverse)
-    if (skyContext && skyContext.ready) {
-      // 1) Celestial homology with activeSkyOccult & ephemeris.highlightedStars (max +2)
-      const skyStars = [];
-      if (Array.isArray(skyContext.activeSkyOccult)) {
-        for (let i = 0; i < skyContext.activeSkyOccult.length; i++) {
-          const act = skyContext.activeSkyOccult[i];
-          if (act && Array.isArray(act.stars)) {
-            for (let j = 0; j < act.stars.length; j++) {
-              skyStars.push({ star: act.stars[j], sourceName: act.name });
-            }
-          }
-        }
-      }
-      if (skyContext.ephemeris && Array.isArray(skyContext.ephemeris.highlightedStars)) {
-        for (let i = 0; i < skyContext.ephemeris.highlightedStars.length; i++) {
-          skyStars.push({ star: skyContext.ephemeris.highlightedStars[i], sourceName: '实时星历' });
-        }
-      }
-
-      let bestHomology = null;
-      for (let i = 0; i < skyStars.length; i++) {
-        const candidate = skyStars[i];
-        if (!candidate.star || !primarySecondaryStars.has(candidate.star.starName)) continue;
-        const delta = candidate.star.tier === 'primary' ? 2 : 1;
-        if (!bestHomology || delta > bestHomology.delta) {
-          bestHomology = {
-            starName: candidate.star.starName,
-            tier: candidate.star.tier,
-            sourceName: candidate.sourceName,
-            delta
-          };
-        }
-      }
-      if (bestHomology) {
-        skyModifiers.push({
-          id: 'sky-homology',
-          name: bestHomology.tier === 'primary' ? '天时主星同源' : '天时次星同源',
-          delta: bestHomology.delta,
-          category: 'sky',
-          detail: bestHomology.sourceName + '与主副材共享【' + bestHomology.starName + '】星位共鸣'
+    // 10) Mastered Primary Material Craftsmanship (-1 DC when primary reaches Lv.2 通晓)
+    if (primary && actorGrimoire) {
+      const effectiveArtisanTier = (craftCredentials && craftCredentials.byDiscipline && craftCredentials.byDiscipline[disciplineId])
+        ? craftCredentials.byDiscipline[disciplineId].tier
+        : (actorStats && Number.isFinite(actorStats.lifeTier) ? actorStats.lifeTier : 1);
+      const primProf = computeMaterialProficiency(primary, primary.quality, actorGrimoire, effectiveArtisanTier);
+      if (primProf.level >= 2) {
+        operators.push({
+          id: 'proficiency-mastered-primary',
+          name: '熟手控火',
+          delta: -1,
+          category: 'proficiency',
+          detail: '主材「' + (primary.profile.name || primary.displayName) + '」已达通晓（Lv.2），火候拿捏自如'
         });
-      }
-
-      // 2) Three Moons Tide
-      const threeMoons = skyContext.ephemeris && skyContext.ephemeris.threeMoons;
-      if (threeMoons) {
-        if (threeMoons.redMoon && threeMoons.redMoon.tidalStrength >= 1) {
-          if (luminarySet.has('mars') || (luminarySet.has('sun') && avgHeat >= 1)) {
-            skyModifiers.push({
-              id: 'tide-red-moon-boost',
-              name: '赤月潮汐增幅',
-              delta: 1,
-              category: 'tide',
-              detail: '赤月盈满（' + (threeMoons.redMoon.phaseText || '潮涨') + '）助燃火系熔炼与烈性调剂'
-            });
-          } else if (!luminarySet.has('mars') && !luminarySet.has('sun') && avgHeat <= -1.5) {
-            skyModifiers.push({
-              id: 'tide-red-moon-counter',
-              name: '赤月逆潮',
-              delta: -1,
-              category: 'tide',
-              detail: '赤月盈满之热潮牵制纯寒霜凝晶'
-            });
-          }
-        }
-        if (threeMoons.silverMoon && threeMoons.silverMoon.tidalStrength >= 1) {
-          if (luminarySet.has('saturn') || avgHeat <= -1) {
-            skyModifiers.push({
-              id: 'tide-silver-moon-boost',
-              name: '银月潮汐同源',
-              delta: 1,
-              category: 'tide',
-              detail: '银月盈满（' + (threeMoons.silverMoon.phaseText || '潮涨') + '）助益凝晶、封存与冷淬'
-            });
-          }
-        }
-        if (threeMoons.cyanMoon && threeMoons.cyanMoon.tidalStrength >= 1) {
-          const hasPlant = entries.some((e) => e.item.profile.domain === 'plant');
-          if (luminarySet.has('jupiter') || hasPlant || disciplineId === 'cooking' || disciplineId === 'tailoring') {
-            skyModifiers.push({
-              id: 'tide-cyan-moon-boost',
-              name: '青月潮汐滋养',
-              delta: 1,
-              category: 'tide',
-              detail: '青月盈满（' + (threeMoons.cyanMoon.phaseText || '潮涨') + '）滋养草木魔药、料理与织魔'
-            });
-          }
-        }
-      }
-
-      // 3) Extreme Weather Alchemical Counter-Hedge (only outside sanctuary)
-      const gateMode = skyContext.location && skyContext.location.gateMode;
-      if (gateMode !== 'sanctuary' && Array.isArray(skyContext.activeSkyOccult)) {
-        const hasBlizzard = skyContext.activeSkyOccult.some((a) => a && a.extremeTag === 'blizzard');
-        const hasScorch = skyContext.activeSkyOccult.some((a) => a && a.extremeTag === 'scorch');
-        if (hasBlizzard && avgHeat >= 1.8 && !luminarySet.has('saturn')) {
-          skyModifiers.push({
-            id: 'sky-counter-blizzard',
-            name: '逆天象对冲（严寒压火）',
-            delta: -2,
-            category: 'sky',
-            detail: '露天酷寒封山天象下强炼纯火曜/日曜造物，炉火受压'
-          });
-        } else if (hasScorch && avgHeat <= -1.5 && !luminarySet.has('mars') && !luminarySet.has('sun')) {
-          skyModifiers.push({
-            id: 'sky-counter-scorch',
-            name: '逆天象对冲（酷暑融霜）',
-            delta: -2,
-            category: 'sky',
-            detail: '露天酷暑炙烤天象下强凝寒霜造物，霜晶易散'
-          });
-        }
       }
     }
   }
 
-  // Immutable Base DC + Check Bonus Guardrails:
-  // checkBonus clamped to [-6, +5], and positive bonus capped at min(5, max(0, baseDc - max(4, ceil(baseDc * 0.5))))
-  const allModifiers = [...operators, ...skyModifiers];
-  const rawCheckBonus = allModifiers.reduce((acc, op) => acc + op.delta, 0);
-  const rangeClampedBonus = aocClamp(rawCheckBonus, -6, 5);
+  // Preprocess & high-pressure loss factors
+  if (hasPreprocessed) craftLossDelta -= 8;
+  const hasLockStar = Array.from(starInfoSet.values()).some((st) => st && st.lockEffect);
+  if (hasLockStar) craftLossDelta -= 8;
 
+  // Clamp volatility to [0, 6]
+  volatility = hasOccultInput ? aocClamp(Math.round(volatility), 0, 6) : 0;
+  if (isDryStagnant || volatility >= 4) craftLossDelta += 14;
+  const volatilityProfile = resolveVolatilityProfile(volatility);
+
+  // Two-stage DC Mod Guardrail (Section 1.2):
+  // dcMod < 0 = easier (-DC), dcMod > 0 = harder (+DC), range [minDcMod(baseDc), +8]
+  const allModifiers = [...operators, ...skyModifiers];
+  const rawDcMod = allModifiers.reduce((acc, op) => acc + op.delta, 0);
   const baseDc = effectiveQualityInfo.baseDc;
-  const maxPositiveBonus = Math.min(5, Math.max(0, baseDc - Math.max(4, Math.ceil(baseDc * 0.5))));
-  const checkBonus = Math.min(rangeClampedBonus, maxPositiveBonus);
-  const wasClamped = checkBonus !== rawCheckBonus;
+  const dcFloor = Math.max(4, Math.ceil(baseDc * 0.5));
+  const minDcMod = -Math.min(5, Math.max(0, baseDc - dcFloor));
+  const maxDcMod = 8;
+  const dcMod = hasOccultInput ? aocClamp(rawDcMod, minDcMod, maxDcMod) : 0;
+  const wasClamped = dcMod !== rawDcMod;
 
   let clampNote = null;
-  if (rawCheckBonus > 5 || rawCheckBonus < -6) {
-    clampNote = '已按 [-6, +5] 护栏裁剪';
-  }
-  if (rangeClampedBonus > maxPositiveBonus) {
-    clampNote = '触发低阶基准保底上限：' + effectiveQuality + '品质基准 DC ' + baseDc + ' 保持不变，正向检定加值封顶 +' + maxPositiveBonus;
+  if (rawDcMod < minDcMod) {
+    clampNote = effectiveQuality + '基准保底护栏：最多降至 DC ' + minDcMod;
+  } else if (rawDcMod > maxDcMod) {
+    clampNote = '已按 [-5, +8] 护栏封顶 DC +8';
   }
 
-  // Dominant luminaries sorted by appearance count
+  // Silent Loss Profile (zero DC contamination!)
+  const discCredentialTier = (craftCredentials && craftCredentials.byDiscipline && craftCredentials.byDiscipline[disciplineId])
+    ? craftCredentials.byDiscipline[disciplineId].tier
+    : null;
+  const effectiveActorTier = discCredentialTier != null && discCredentialTier > 0
+    ? discCredentialTier
+    : (actorStats && Number.isFinite(actorStats.lifeTier) ? actorStats.lifeTier : effectiveQualityInfo.tier);
+
+  const silentLoss = computeSilentLossProfile({
+    disciplineId,
+    targetQualityTier: effectiveQualityInfo.tier,
+    effectiveActorTier,
+    entries,
+    actorGrimoire,
+    skyLossDelta: skyEval.skyLossDelta,
+    craftLossDelta
+  });
+
+  const proficiencyNarrative = entries.length > 0
+    ? buildProficiencyNarrative(entries, actorGrimoire, effectiveActorTier)
+    : '';
+
+  // Dominant luminaries sorted by weighted appearance
   const lumCounts = {};
   for (let i = 0; i < entries.length; i++) {
     const stars = entries[i].item.profile.stars || [];
+    const slotW = SLOT_WEIGHTS[entries[i].slotKey] || 0.75;
     for (let j = 0; j < stars.length; j++) {
       const lid = stars[j].luminary;
-      lumCounts[lid] = (lumCounts[lid] || 0) + (stars[j].tier === 'primary' ? 1.0 : 0.7);
+      lumCounts[lid] = (lumCounts[lid] || 0) + (stars[j].tier === 'primary' ? 1.0 : 0.7) * slotW;
     }
   }
   const dominantLuminaries = Object.keys(lumCounts)
     .sort((a, b) => lumCounts[b] - lumCounts[a])
     .map((id) => ({ id, name: LUMINARIES[id] ? LUMINARIES[id].name : id, weight: aocRound2(lumCounts[id]) }));
+
+  const activeStarNames = Array.from(starInfoSet.keys());
 
   return {
     ready: count > 0,
@@ -2229,13 +4018,21 @@ function evaluateCraftingReaction(input) {
     quantity: effectiveQuantity,
     requestedQuantity: quantity,
     hasBlueprint,
+    hasVerifiedSelfRecipe,
     entries,
     requestedQuality,
     effectiveQuality,
     baseDc,
-    rawCheckBonus,
-    checkBonus,
-    maxPositiveBonus,
+    dcFloor,
+    rawDcMod,
+    dcMod,
+    minDcMod,
+    maxDcMod,
+    // Read-only transitional compatibility aliases (opposite sign: + = easier)
+    legacyCheckBonus: -dcMod,
+    checkBonus: dcMod === 0 ? 0 : -dcMod,
+    rawCheckBonus: rawDcMod === 0 ? 0 : -rawDcMod,
+    maxPositiveBonus: -minDcMod,
     wasClamped,
     clampNote,
     sameQualityMet,
@@ -2243,38 +4040,63 @@ function evaluateCraftingReaction(input) {
     controlledLicenseWarning,
     blueprintWarning,
     hasPreprocessed,
-    dicePoolAdvice: computeDicePoolAdvice(actorStats, effectiveQualityInfo.tier),
+    hasOccultInput,
+    mutationKind,
+    mutationMeta: PHASE_MUTATION_META[mutationKind] || PHASE_MUTATION_META.CONJUNCTION,
+    directedSubstate,
+    gradients: {
+      deltaTemp,
+      deltaFlux,
+      spanT,
+      spanF
+    },
+    volatility,
+    volatilityProfile,
+    polarization,
+    silentLoss,
+    proficiencyNarrative,
+    starTraitsTriggered,
+    activeStarNames,
+    skyMatrixLabel: skyEval.matrixLabel,
+    skySheltered: Boolean(skyEval.sheltered),
     triPrima: {
       sulfur: aocRound2(sumS),
       mercury: aocRound2(sumM),
       salt: aocRound2(sumL),
-      total: aocRound2(totalTri),
+      total: totalTri,
       ratios: {
         sulfur: sulfurRatio,
         mercury: mercuryRatio,
         salt: saltRatio
       },
-      inGoldenMercuryBand: sumS >= 0.5 && sumM >= 0.5 && sumL >= 0.5 && mercuryRatio >= 0.25 && mercuryRatio <= 0.5
+      inGoldenMercuryBand: Boolean(sumS > 0 && sumL > 0 && mercuryRatio >= 0.25 && mercuryRatio <= 0.45)
+    },
+    field: {
+      avgTemp,
+      avgFlux,
+      tempSpan: spanT,
+      fluxSpan: spanF
     },
     polarity: {
-      avgHeat,
-      avgOrder,
-      maxHeat: count > 0 ? aocRound2(maxHeat) : 0,
-      minHeat: count > 0 ? aocRound2(minHeat) : 0,
-      heatSpan
-    },
-    flags: {
-      isInverted,
-      isDryStagnant,
-      isThermalClash,
-      isThermalSublimated,
-      isCookingTaboo,
-      hasOverload
+      avgHeat: avgTemp,
+      avgOrder: aocRound2(-avgFlux),
+      heatSpan: spanT
     },
     dominantLuminaries,
     operators,
     skyModifiers,
-    allModifiers
+    allModifiers,
+    flags: {
+      isInverted,
+      isSwappedAB,
+      isDryStagnant,
+      isThermalClash,
+      isThermalSublimated,
+      isCookingTaboo,
+      hasOverload,
+      hasPolarization: Boolean(polarization)
+    },
+    diceAdvice: computeDicePoolAdvice(actorStats, effectiveQualityInfo.tier)
   };
 }
 
@@ -2321,7 +4143,6 @@ const LUMINARY_COLOR_PALETTE = {
 };
 
 function sanitizeNoStatNumbers(text) {
-  // Hard guardrail: strip any accidental numeric game stat expressions like +15%, +20点, 1d20, 攻击力+5
   return String(text || '')
     .replace(/[+-]?\s*\d+\s*[%％]/g, '些许')
     .replace(/[+-]\s*\d+\s*(?:点|级|层|秒|回合|HP|MP|SP|DC)/gi, '若干')
@@ -2367,20 +4188,23 @@ function collectAspectThemes(reaction) {
 function describeVesselVisual(reaction, options) {
   const discId = reaction.discipline ? reaction.discipline.id : 'alchemy';
   const flags = reaction.flags || {};
-  const heat = reaction.polarity ? reaction.polarity.avgHeat : 0;
+  const temp = reaction.field ? reaction.field.avgTemp : (reaction.polarity ? reaction.polarity.avgHeat : 0);
   const isOilSolvent = discId === 'alchemy' && options && options.alchemySolvent === 'oil';
+  const vesselPlace = discId === 'forging'
+    ? '砧火中'
+    : (discId === 'cooking' ? '锅中' : (discId === 'tailoring' ? '绷面上' : '釜中'));
 
   if (flags.isCookingTaboo) {
     return '锅中汤汁泛起诡异的墨紫冷泡，蒸气带着刺鼻苦涩与寒意，宛如禁忌阴影在汤面翻卷';
   }
-  const vesselPlace = discId === 'forging'
-    ? '砧火中'
-    : (discId === 'cooking' ? '锅中' : (discId === 'tailoring' ? '绷面上' : '釜中'));
   if (flags.isThermalClash) {
     return vesselPlace + '冷焰与霜雾剧烈冲撞，壁面发出细密的脆响与爆裂火星，气机躁烈难驯';
   }
   if (flags.isThermalSublimated) {
     return '柔润灵媒化作桥梁托住冰火两极，' + vesselPlace + '浮起半澄半炽的双色光环，静极而生威';
+  }
+  if (reaction.polarization) {
+    return vesselPlace + '单极星韵炽盛欲溢，' + reaction.polarization.name + '的锐烈光痕几乎吞没其余杂色，器壁嗡鸣紧绷';
   }
   if (flags.hasOverload) {
     return '过载的同源星力在器皿深处呼啸堆叠，炉壁嗡鸣震颤，光晕刺目欲溢';
@@ -2391,31 +4215,36 @@ function describeVesselVisual(reaction, options) {
   if (flags.isDryStagnant) {
     return '器底干涩焦鸣，结晶与灰屑彼此排斥凝滞，似缺一缕灵液牵引成流';
   }
+  if (reaction.directedSubstate && reaction.directedSubstate.id === 'cold-core-fire') {
+    return vesselPlace + '外层冷髓稳稳锁住内里奔涌的炽芒，寒壳之下隐闻闷雷蓄势';
+  }
+  if (reaction.directedSubstate && reaction.directedSubstate.id === 'quench-shatter') {
+    return vesselPlace + '炽红底材骤遇极寒侵袭，白雾轰然蒸腾，器表凝出锋锐而危险的冰裂细纹';
+  }
 
   if (discId === 'forging') {
-    if (heat >= 1.5) return '炉火吐出致密的金赤长舌，金属胚体泛起匀称的熔纹，敲击间回声清越沉厚';
-    if (heat <= -1.0) return '寒淬水雾在胚体表面凝出细密霜纹，冷光内敛，刃脊似有月色流走';
+    if (temp >= 1.4) return '炉火吐出致密的金赤长舌，金属胚体泛起匀称的熔纹，敲击间回声清越沉厚';
+    if (temp <= -1.0) return '寒淬水雾在胚体表面凝出细密霜纹，冷光内敛，刃脊似有月色流走';
     return '砧台火色温润沉稳，铁髓与星辉在锤息间缓慢咬合，渐渐现出凝练纹理';
   }
   if (discId === 'cooking') {
-    if (heat >= 1.2) return '汤锅滚起细密金泡，焦香与草木辛韵随热气扶摇直上，令周遭空气微醺暖融';
-    if (heat <= -0.8) return '清汤表面浮着一层薄如晨露的冷香雾气，色泽澄明剔透，令人心神一静';
+    if (temp >= 1.2) return '汤锅滚起细密金泡，焦香与草木辛韵随热气扶摇直上，令周遭空气微醺暖融';
+    if (temp <= -0.8) return '清汤表面浮着一层薄如晨露的冷香雾气，色泽澄明剔透，令人心神一静';
     return '锅中沸腾匀称柔和，草木与果蜜的余香交织回环，化作温润不散的氤氲气雾';
   }
   if (discId === 'tailoring') {
-    if (heat >= 1.2) return '织梭穿梭间丝缕泛起微暖辉泽，针脚密实而暗藏锋芒，布面似有流火轻拂';
-    if (heat <= -0.8) return '丝线在冷光下显出银霜般柔滑的垂坠感，经纬交错处几乎吸尽周遭杂音';
+    if (temp >= 1.2) return '织梭穿梭间丝缕泛起微暖辉泽，针脚密实而暗藏锋芒，布面似有流火轻拂';
+    if (temp <= -0.8) return '丝线在冷光下显出银霜般柔滑的垂坠感，经纬交错处几乎吸尽周遭杂音';
     return '经纬线在梭影中轻柔贴合，料面流转着内敛而匀称的微光，触感温顺服帖';
   }
 
-  // Default: alchemy
   if (isOilSolvent) {
-    if (heat >= 1.5) return '釜中秘油泛起浓稠琥珀热纹，赤金油晕沿玻壁缓慢攀升，散出温厚而隐锐的脂香';
-    if (heat <= -1.0) return '釜中冷油凝出绸缎般的银霜油膜，寒意沉于脂底，微光蛰伏无声';
+    if (temp >= 1.4) return '釜中秘油泛起浓稠琥珀热纹，赤金油晕沿玻壁缓慢攀升，散出温厚而隐锐的脂香';
+    if (temp <= -1.0) return '釜中冷油凝出绸缎般的银霜油膜，寒意沉于脂底，微光蛰伏无声';
     return '釜内油相溶媒缓慢旋流，琥珀脂光将诸材秘性温润裹挟，气机绵密顺服';
   }
-  if (heat >= 1.5) return '釜中溶液翻涌着细密炽泡，金红微芒沿着玻壁螺旋攀升，散出干烈而锐利的气息';
-  if (heat <= -1.0) return '釜中清液凝出薄如蝉翼的镜面霜纹，寒雾贴着釜沿缓缓垂落，静谧无声';
+  if (temp >= 1.4) return '釜中溶液翻涌着细密炽泡，金红微芒沿着玻壁螺旋攀升，散出干烈而锐利的气息';
+  if (temp <= -1.0) return '釜中清液凝出薄如蝉翼的镜面霜纹，寒雾贴着釜沿缓缓垂落，静谧无声';
   return '釜内液面旋涡匀称，澄澈流光在硫汞盐的交汇处缓缓舒展，气机浑圆顺服';
 }
 
@@ -2430,6 +4259,9 @@ function describeMetaphorTail(reaction, themes) {
   }
   if (flags.isInverted) {
     return '携于身侧或启封之际，原本张扬的征兆悉数向内敛去，仿佛连周遭投落的光影与气息都会在「' + mainTheme + '」中慢上半拍。';
+  }
+  if (reaction.polarization) {
+    return '此物舍弃圆融中庸而直趋「' + reaction.polarization.name + '」一极，触动「' + mainTheme + '」时锋芒毕露却也伴随凛然躁意。';
   }
   if (flags.isThermalSublimated) {
     return '成品仿佛同时封入了极炽与极寒的呼吸，在触动「' + mainTheme + '」的刹那，能于静默与爆发之间自如折转。';
@@ -2463,6 +4295,8 @@ function composeBlackboxAndRiddle(reaction, options) {
         vesselHex: '#8d867a',
         thermalState: '静冷未燃',
         thermalLevel: 15,
+        volatilityLabel: '平缓可控',
+        lossSensory: '器壁洁净待料。',
         sensoryVisual: '器皿洁净待料，尚未引燃炉火。请择取主材与副材入槽。',
         balanceHint: '炉中空明，三原素尚未入席。',
         skyWhisper: '天幕静候开炉。',
@@ -2482,31 +4316,34 @@ function composeBlackboxAndRiddle(reaction, options) {
     : 'mercury';
   const palette = LUMINARY_COLOR_PALETTE[domLum] || LUMINARY_COLOR_PALETTE.mercury;
 
-  const avgHeat = reaction.polarity ? reaction.polarity.avgHeat : 0;
+  const avgTemp = reaction.field ? reaction.field.avgTemp : (reaction.polarity ? reaction.polarity.avgHeat : 0);
   const flags = reaction.flags || {};
+  const vol = Number(reaction.volatility) || 0;
 
-  // Thermal pointer 0..100
-  let thermalLevel = Math.round(aocClamp(50 + avgHeat * 14 + (flags.isThermalClash ? 18 : 0) + (flags.hasOverload ? 15 : 0), 8, 96));
+  let thermalLevel = Math.round(aocClamp(50 + avgTemp * 13 + vol * 6 + (flags.isThermalClash ? 12 : 0), 8, 96));
   let thermalState = '温润可控';
-  if (flags.isThermalClash || flags.hasOverload || flags.isCookingTaboo) {
+  if (vol >= 4 || flags.isThermalClash || flags.hasOverload || flags.isCookingTaboo) {
     thermalState = '狂躁欲裂';
-  } else if (avgHeat >= 1.8) {
+  } else if (vol >= 2) {
+    thermalState = '紧绷躁动';
+  } else if (avgTemp >= 1.5) {
     thermalState = '炽盛奔涌';
-  } else if (avgHeat >= 0.6) {
+  } else if (avgTemp >= 0.5) {
     thermalState = '温煦升腾';
-  } else if (avgHeat <= -1.6) {
+  } else if (avgTemp <= -1.5) {
     thermalState = '寒冽凝霜';
-  } else if (avgHeat <= -0.5) {
+  } else if (avgTemp <= -0.5) {
     thermalState = '清冷沉静';
   }
 
-  // Sensory balance hint (strictly no numbers!)
   let balanceHint = allPlain
     ? '凡尘胚料质朴稳重，无星曜偏性干涉，全凭匠艺本功成器。'
     : '器中气机平稳流转，静待合炼定型。';
   if (!allPlain) {
     if (reaction.triPrima && reaction.triPrima.inGoldenMercuryBand) {
       balanceHint = '液面旋涡匀称，硫汞盐气机浑圆顺服，毫无滞涩之感。';
+    } else if (reaction.polarization) {
+      balanceHint = '单极原素越线高悬，器内涌动着危险而纯粹的「' + reaction.polarization.name + '」极性。';
     } else if (flags.isDryStagnant) {
       balanceHint = '器底干涩焦鸣，烈性与凝滞相抗，似缺灵液牵引。';
     } else if (flags.isThermalClash) {
@@ -2520,20 +4357,27 @@ function composeBlackboxAndRiddle(reaction, options) {
     }
   }
 
-  // Sky whisper (no numbers!)
+  // Sky whisper: dcMod < 0 is favorable (-DC), dcMod > 0 is adverse (+DC)
   let skyWhisper = '室内灯火安宁，星潮未见明显起伏。';
   const skyMods = reaction.skyModifiers || [];
   if (skyMods.length > 0) {
-    const firstSky = skyMods[0];
-    if (firstSky.delta > 0) {
+    const netSky = skyMods.reduce((acc, m) => acc + (Number(m.delta) || 0), 0);
+    if (netSky < 0) {
       skyWhisper = '窗外天时星辉隐隐垂照釜面，炉中气机颇为顺服。';
-    } else {
+    } else if (netSky > 0) {
       skyWhisper = '外界天象气脉与炉火隐隐相拗，控火需格外留神。';
     }
   }
 
+  const lossSensory = reaction.silentLoss && reaction.silentLoss.sensory
+    ? sanitizeNoStatNumbers(reaction.silentLoss.sensory)
+    : '沸声与火色循规蹈矩，成色平正稳妥。';
+
   const themes = collectAspectThemes(reaction);
   const fragments = themes.slice(0, 3);
+  if (reaction.mutationMeta && reaction.mutationMeta.name && !allPlain) {
+    fragments[0] = reaction.mutationMeta.name;
+  }
   if (fragments.length < 2) {
     fragments.push(flags.isInverted ? '倒影' : '凝韵');
   }
@@ -2554,6 +4398,8 @@ function composeBlackboxAndRiddle(reaction, options) {
       vesselHex: allPlain ? '#8e887f' : palette.hex,
       thermalState: allPlain ? '常火平缓' : thermalState,
       thermalLevel: allPlain ? 42 : thermalLevel,
+      volatilityLabel: reaction.volatilityProfile ? reaction.volatilityProfile.label : '平缓可控',
+      lossSensory,
       sensoryVisual: phase1Visual + '。',
       balanceHint: sanitizeNoStatNumbers(balanceHint),
       skyWhisper: sanitizeNoStatNumbers(skyWhisper),
@@ -2572,6 +4418,18 @@ function composeBlackboxAndRiddle(reaction, options) {
 const DEFAULT_CUSTOM_PROMPT_TEMPLATE =
   '{{征兆}}\n（仅作过程异象与检定成功/精益求精时的词条延伸方向，具体成败、损耗与数值区间严格服从d20检定与<品质效果限定规则>）';
 
+function formatDcMod(dcMod) {
+  const n = Number(dcMod) || 0;
+  if (n < 0) return 'DC ' + n;
+  if (n > 0) return 'DC +' + n;
+  return 'DC ±0';
+}
+
+function formatDcModLabel(dcMod) {
+  return formatDcMod(dcMod);
+}
+
+// Transitional aliases preserved for callers still referencing checkBonus wording
 function formatCheckBonus(bonus) {
   const n = Number(bonus) || 0;
   if (n > 0) return '+' + n;
@@ -2588,17 +4446,17 @@ function formatCheckBonusLabel(bonus) {
 
 function buildSkyAndOperatorSummary(reaction, skyContext) {
   const parts = [];
-  if (skyContext && skyContext.ready && skyContext.source === 'astaria-live') {
+  if (reaction.skyMatrixLabel) {
+    parts.push(reaction.skyMatrixLabel);
+  } else if (skyContext && skyContext.ready && skyContext.source === 'astaria-live') {
     const periodMap = { morning: '晨间', noon: '正午', dusk: '黄昏', night: '夜晚' };
     const pText = skyContext.time && periodMap[skyContext.time.period] ? periodMap[skyContext.time.period] : '';
-    const skyNames = (reaction.skyModifiers || []).map((m) => m.name);
-    if (skyNames.length > 0) {
-      parts.push((pText ? pText : '') + skyNames.join('、'));
-    } else if (pText) {
-      parts.push(pText + '常规天时');
-    }
-  } else if (reaction.skyModifiers && reaction.skyModifiers.length > 0) {
-    parts.push(reaction.skyModifiers.map((m) => m.name).join('、'));
+    if (pText) parts.push(pText + '常规天时');
+  }
+
+  const skyNames = (reaction.skyModifiers || []).map((m) => m.name);
+  if (skyNames.length > 0) {
+    parts.push(skyNames.join('、'));
   }
 
   const opNames = (reaction.operators || []).map((op) => op.name);
@@ -2625,7 +4483,7 @@ function interpolateCustomPrompt(template, ctx) {
     .replace(/\{\{\s*目标\s*\}\}/g, ctx.targetName || '')
     .replace(/\{\{\s*品质\s*\}\}/g, ctx.quality || '')
     .replace(/\{\{\s*征兆\s*\}\}/g, ctx.riddleText || '')
-    .replace(/\{\{\s*加值\s*\}\}/g, ctx.checkBonusText || '');
+    .replace(/\{\{\s*(?:DC修正|加值)\s*\}\}/g, ctx.dcModText || '');
 }
 
 function buildReactionActionText(params) {
@@ -2643,9 +4501,16 @@ function buildReactionActionText(params) {
   const shell = getDisciplineShell(disc.id);
   const tierLabel = reaction.craftTier === 'semi' ? '半成品' : '成品';
   const qtyText = '×' + reaction.quantity;
-  const blueprintNote = reaction.craftTier === 'final'
-    ? (reaction.hasBlueprint ? '｜持图纸' : '｜无图纸单件')
-    : '';
+  let blueprintNote = '';
+  if (reaction.craftTier === 'final') {
+    if (reaction.hasVerifiedSelfRecipe) {
+      blueprintNote = '｜依本人已验证自研秘方《' + targetName + '》批量投产';
+    } else if (reaction.hasBlueprint) {
+      blueprintNote = '｜持图纸';
+    } else {
+      blueprintNote = '｜无图纸单件';
+    }
+  }
 
   const lines = [];
   lines.push('【发起生产制作】');
@@ -2654,7 +4519,7 @@ function buildReactionActionText(params) {
     '（目标：' + targetName + ' ' + qtyText + '｜目标品质：' + reaction.effectiveQuality + blueprintNote + '）'
   );
 
-  // Preprocess declarations (if any slot used the preprocess mortar/workbench)
+  // Preprocess declarations
   const preprocessSteps = [];
   for (let i = 0; i < reaction.entries.length; i++) {
     const meta = reaction.entries[i].item.preprocessMeta;
@@ -2679,13 +4544,49 @@ function buildReactionActionText(params) {
   const summary = buildSkyAndOperatorSummary(reaction, skyContext);
   lines.push('- 天时与配伍：' + summary);
 
+  // Immutable baseDC anchor + unambiguous -DC / +DC contract (Section 1.2)
+  const dcFloor = reaction.dcFloor || Math.max(4, Math.ceil(reaction.baseDc * 0.5));
   lines.push(
-    '- 原版基准DC：保持不变（' + reaction.effectiveQuality + '品质基准 DC ' + reaction.baseDc + '）'
+    '- 原版品质基准DC：' + reaction.effectiveQuality + '品质基准值 ' + reaction.baseDc +
+    '（保持原值，材料固有DC+X与角色技能/设施DC-X按原版协议照常计入）'
   );
-  lines.push(
-    '- 神秘学调剂检定加值：' + formatCheckBonus(reaction.checkBonus) +
-    '（直接加减至本次<生产制作协议>第二阶段 {制作检定} 的 d20 检定结果，原版品质基准 DC 保持不变）'
-  );
+
+  const dcMod = Number(reaction.dcMod) || 0;
+  let dcModExplain = '中性无修正；计入全部修正后最终DC保底不低于 ' + dcFloor + ' [即 max(4, ceil(基准DC×0.5))]';
+  if (dcMod < 0) {
+    dcModExplain = '并入本次<生产制作协议>第二阶段 {制作检定} 的“基础DC”行，使最终DC净降低 ' + Math.abs(dcMod) +
+      ' 点；计入全部修正后最终DC保底不低于 ' + dcFloor + ' [即 max(4, ceil(基准DC×0.5))]';
+  } else if (dcMod > 0) {
+    dcModExplain = '并入本次<生产制作协议>第二阶段 {制作检定} 的“基础DC”行，使最终DC净提高 ' + dcMod +
+      ' 点（切勿作减法抵消）；计入全部修正后最终DC保底不低于 ' + dcFloor + ' [即 max(4, ceil(基准DC×0.5))]';
+  }
+  lines.push('- 神秘学配伍DC修正：' + formatDcMod(dcMod) + '（' + dcModExplain + '）');
+
+  // Extreme Polarization Route (Section 3.2)
+  if (reaction.polarization) {
+    const pol = reaction.polarization;
+    const masteryNote = pol.masteryShift < 0 ? '，精益求精线额外 ' + pol.masteryShift : '';
+    lines.push(
+      '- 极端偏科路线：【' + pol.name + '】（词条倾向：' + pol.flavor +
+      '；若检定成功，建议数值锚定同品质 ' + pol.rangeAdvice + masteryNote + '）'
+    );
+  }
+
+  // Volatility / Explosion Clause (Section 3.3)
+  if (reaction.volatilityProfile && reaction.volatilityProfile.clause) {
+    lines.push('- 炉压风险契约：' + reaction.volatilityProfile.clause);
+  }
+
+  // Silent Loss -> Quality Prefix Anchor (Section 4.2, zero lossScore exposure)
+  if (reaction.silentLoss && reaction.silentLoss.actionNote) {
+    const prefixLabel = reaction.silentLoss.prefix ? ('冠名前缀建议「' + reaction.silentLoss.prefix + '」｜') : '标准正名｜';
+    lines.push('- 成器品相锚定（仅检定成功时生效）：' + prefixLabel + reaction.silentLoss.actionNote);
+  }
+
+  // Proficiency narrative flavor (Section 5.1)
+  if (reaction.proficiencyNarrative) {
+    lines.push('- 手艺临场状态：' + reaction.proficiencyNarrative);
+  }
 
   if (reaction.downgradeWarning) {
     lines.push('- 品质校验提示：' + reaction.downgradeWarning);
@@ -2706,7 +4607,7 @@ function buildReactionActionText(params) {
         targetName,
         quality: reaction.effectiveQuality,
         riddleText,
-        checkBonusText: formatCheckBonus(reaction.checkBonus)
+        dcModText: formatDcMod(dcMod)
       })
     : '';
 
@@ -2760,6 +4661,7 @@ const DEFAULT_AOC_PREFS = Object.freeze({
   windowRect: null,
   launcherPos: null,
   manualSkyPreset: 'none',
+  openSkyWindow: false,
   alchemySolvent: 'water',
   customPromptEnabled: false,
   customPromptMode: 'replace',
@@ -2934,6 +4836,7 @@ function loadAocPrefs(fallbackWin) {
         ? { x: Math.round(parsed.launcherPos.x), y: Math.round(parsed.launcherPos.y) }
         : null,
       manualSkyPreset: typeof parsed.manualSkyPreset === 'string' ? parsed.manualSkyPreset : 'none',
+      openSkyWindow: Boolean(parsed.openSkyWindow),
       alchemySolvent: parsed.alchemySolvent === 'oil' ? 'oil' : 'water',
       customPromptEnabled: Boolean(parsed.customPromptEnabled),
       customPromptMode: parsed.customPromptMode === 'append' ? 'append' : 'replace',
@@ -2960,6 +4863,70 @@ function saveAocPrefs(patch, fallbackWin) {
     // Ignore storage quota or private mode failures
   }
   return next;
+}
+
+function loadAllGrimoireBuckets(fallbackWin) {
+  const topWin = resolveTopWindow(fallbackWin);
+  try {
+    const storage = topWin && topWin.localStorage;
+    if (!storage) return { version: 1, buckets: {} };
+    const raw = storage.getItem(AOC_GRIMOIRE_STORAGE_KEY);
+    if (!raw) return { version: 1, buckets: {} };
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.buckets !== 'object') {
+      return { version: 1, buckets: {} };
+    }
+    return { version: 1, buckets: parsed.buckets };
+  } catch (_) {
+    return { version: 1, buckets: {} };
+  }
+}
+
+function loadActorGrimoire(actorName, fallbackWin) {
+  const key = normalizeActorKey(actorName);
+  const store = loadAllGrimoireBuckets(fallbackWin);
+  const bucket = store.buckets && store.buckets[key];
+  if (!bucket || typeof bucket !== 'object') {
+    return createEmptyActorGrimoire(key);
+  }
+  return {
+    actorKey: key,
+    materialCounts: bucket.materialCounts && typeof bucket.materialCounts === 'object' ? { ...bucket.materialCounts } : {},
+    recipes: Array.isArray(bucket.recipes) ? bucket.recipes.map((r) => ({ ...r })) : [],
+    updatedAt: Number(bucket.updatedAt) || 0
+  };
+}
+
+function saveActorGrimoire(actorName, grimoireData, fallbackWin) {
+  const key = normalizeActorKey(actorName || (grimoireData && grimoireData.actorKey));
+  const store = loadAllGrimoireBuckets(fallbackWin);
+  const payload = {
+    actorKey: key,
+    materialCounts: (grimoireData && grimoireData.materialCounts && typeof grimoireData.materialCounts === 'object')
+      ? { ...grimoireData.materialCounts }
+      : {},
+    recipes: (grimoireData && Array.isArray(grimoireData.recipes))
+      ? grimoireData.recipes.slice(0, 80)
+      : [],
+    updatedAt: Date.now()
+  };
+  store.buckets[key] = payload;
+  const topWin = resolveTopWindow(fallbackWin);
+  try {
+    const storage = topWin && topWin.localStorage;
+    if (storage) {
+      storage.setItem(AOC_GRIMOIRE_STORAGE_KEY, JSON.stringify(store));
+    }
+  } catch (_) {
+    // Ignore storage quota / private mode
+  }
+  return payload;
+}
+
+function resetActorGrimoire(actorName, fallbackWin) {
+  const key = normalizeActorKey(actorName);
+  const empty = createEmptyActorGrimoire(key);
+  return saveActorGrimoire(key, empty, fallbackWin);
 }
 
 // ---- src/bridge/updateService.js ----
@@ -3875,6 +5842,228 @@ function extractBlueprintSummary(raw, index, candidateMaterialNames) {
   };
 }
 
+const CRAFT_CREDENTIAL_TIER_LABELS = Object.freeze({
+  0: '0阶外行',
+  1: '一阶学徒',
+  2: '二阶正式',
+  3: '三阶专家',
+  4: '四阶大师',
+  5: '五阶宗师',
+  6: '六阶圣匠'
+});
+
+const DISCIPLINE_ROLE_PATTERNS = Object.freeze({
+  alchemy: /炼金|药剂师|魔药师|调剂师|炼丹|坩埚/,
+  forging: /锻造|铁匠|铸剑|铸甲|冶金|打铁|锻炉|铁砧/,
+  cooking: /烹饪|厨师|料理师|主厨|调膳|烹调|食谱/,
+  tailoring: /裁缝|织造|缝纫|绣娘|织女|制衣|纺纱/
+});
+
+const QUALITY_TO_CRAFT_TIER = Object.freeze({
+  '普通': 1,
+  '优良': 2,
+  '稀有': 3,
+  '史诗': 4,
+  '传说': 5,
+  '神话': 6
+});
+
+function parseExplicitCraftTierFromText(text) {
+  const s = String(text || '');
+  if (/大宗师|圣匠|传奇|六阶|6阶|神话/.test(s)) return 6;
+  if (/宗师|五阶|5阶|传说/.test(s)) return 5;
+  if (/大师|首席|四阶|4阶|史诗/.test(s)) return 4;
+  if (/专家|高阶|资深|三阶|3阶|稀有/.test(s)) return 3;
+  if (/正式|熟手|中阶|二阶|2阶|优良/.test(s)) return 2;
+  if (/学徒|见习|初阶|一阶|1阶|普通/.test(s)) return 1;
+  return null;
+}
+
+function collectHeroStringList(rawVal) {
+  const out = [];
+  const leaf = unwrapMvuObjectOrLeaf(rawVal);
+  if (typeof leaf === 'string') {
+    const parts = leaf.split(/[、，,\/；;\n]+/).map((x) => x.trim()).filter(Boolean);
+    out.push(...parts);
+  } else if (Array.isArray(leaf)) {
+    for (let i = 0; i < leaf.length; i++) {
+      const sub = unwrapMvuLeaf(leaf[i]);
+      if (typeof sub === 'string' && sub.trim()) out.push(sub.trim());
+    }
+  } else if (leaf && typeof leaf === 'object') {
+    const keys = Object.keys(leaf);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (!k || k.startsWith('$') || k.startsWith('_')) continue;
+      const v = unwrapMvuLeaf(leaf[k]);
+      if (typeof v === 'string' && v.trim()) out.push(k + ' ' + v.trim());
+      else out.push(k);
+    }
+  }
+  return out;
+}
+
+function collectHeroRecordObjects(rawVal, depth) {
+  const d = typeof depth === 'number' ? depth : 3;
+  const out = [];
+  if (!rawVal || d <= 0) return out;
+  const val = unwrapMvuObjectOrLeaf(rawVal);
+  if (Array.isArray(val)) {
+    for (let i = 0; i < val.length; i++) {
+      const it = unwrapMvuObjectOrLeaf(val[i]);
+      if (it && typeof it === 'object' && !Array.isArray(it)) {
+        out.push({ name: String(unwrapMvuLeaf(it.名称 || it.名字 || it.name) || ''), obj: it });
+      }
+    }
+  } else if (val && typeof val === 'object') {
+    const keys = Object.keys(val);
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (!k || k.startsWith('$') || k.startsWith('_')) continue;
+      const entry = unwrapMvuObjectOrLeaf(val[k]);
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        const hasLeafShape = entry.品质 || entry.类型 || entry.效果 || entry.描述 || entry.标签;
+        if (hasLeafShape) {
+          out.push({ name: String(unwrapMvuLeaf(entry.名称 || entry.name) || k), obj: entry });
+        } else if (k === '内部资产' || k === '工坊' || k === '设施' || k === '固定资产') {
+          out.push(...collectHeroRecordObjects(entry, d - 1));
+        } else {
+          out.push({ name: k, obj: entry });
+        }
+      } else if (typeof entry === 'string' && entry.trim()) {
+        out.push({ name: k, obj: { 描述: entry.trim() } });
+      }
+    }
+  }
+  return out;
+}
+
+function extractCraftCredentials(statData) {
+  const disciplines = ['alchemy', 'forging', 'cooking', 'tailoring'];
+  const byDiscipline = {};
+  for (let i = 0; i < disciplines.length; i++) {
+    byDiscipline[disciplines[i]] = {
+      discipline: disciplines[i],
+      tier: 0,
+      tierLabel: CRAFT_CREDENTIAL_TIER_LABELS[0],
+      sources: [],
+      recognizedBonuses: []
+    };
+  }
+  if (!statData || typeof statData !== 'object') {
+    return { actorName: '主角', lifeTier: null, byDiscipline };
+  }
+  const hero = statData.主角 || statData.角色 || statData;
+  if (!hero || typeof hero !== 'object') {
+    return { actorName: '主角', lifeTier: null, byDiscipline };
+  }
+
+  const actorStats = extractActorStats(statData);
+  const lifeTier = (actorStats && Number.isFinite(actorStats.lifeTier)) ? actorStats.lifeTier : 1;
+  const actorName = (actorStats && actorStats.name) || String(unwrapMvuLeaf(hero.姓名 || hero.名称 || hero.名字) || '主角');
+
+  const pushBonus = (discId, label, note) => {
+    const bucket = byDiscipline[discId];
+    if (!bucket) return;
+    const key = label + ' ' + note;
+    if (!bucket.recognizedBonuses.some((b) => (b.label + ' ' + b.note) === key)) {
+      bucket.recognizedBonuses.push({ label, note });
+    }
+  };
+
+  // 1) Scan 主角.技能 (read-only)
+  const skills = collectHeroRecordObjects(hero.技能 || hero.特长 || hero.专长, 2);
+  for (let i = 0; i < skills.length; i++) {
+    const sk = skills[i];
+    const tags = extractMvuTags(sk.obj.标签 || sk.obj.tags);
+    const eff = flattenEffectField(sk.obj.效果 || sk.obj.效果说明);
+    const desc = String(unwrapMvuLeaf(sk.obj.描述 || sk.obj.简介) || '');
+    const blob = [sk.name, tags.join(' '), eff.text, desc].join(' ');
+    const qRaw = String(unwrapMvuLeaf(sk.obj.品质 || sk.obj.品阶) || '').trim();
+    const qTier = QUALITY_TO_CRAFT_TIER[qRaw] || parseExplicitCraftTierFromText(blob) || 1;
+
+    const dcMatch = blob.match(/(?:生产|制作|炼金|锻造|烹饪|裁缝)?\s*DC\s*([+-]\s*\d+)/i);
+    const bonusMatch = blob.match(/(?:生产|制作|炼金|锻造|烹饪|裁缝)(?:检定)?\s*([+-]\s*\d+)/);
+
+    for (let d = 0; d < disciplines.length; d++) {
+      const discId = disciplines[d];
+      if (DISCIPLINE_ROLE_PATTERNS[discId].test(blob)) {
+        const entry = byDiscipline[discId];
+        if (qTier > entry.tier) entry.tier = qTier;
+        if (entry.sources.indexOf('技能:' + sk.name) < 0) entry.sources.push('技能:' + sk.name);
+        if (dcMatch) {
+          pushBonus(discId, sk.name, 'DC' + dcMatch[1].replace(/\s+/g, ''));
+        } else if (bonusMatch) {
+          pushBonus(discId, sk.name, '检定' + bonusMatch[1].replace(/\s+/g, ''));
+        }
+      }
+    }
+  }
+
+  // 2) Scan 主角.身份 & 主角.职业 (bridges opening persona like "三阶炼金魔女" or "炼金魔女")
+  const roleTexts = [
+    ...collectHeroStringList(hero.身份),
+    ...collectHeroStringList(hero.职业),
+    ...collectHeroStringList(hero.头衔)
+  ];
+  for (let i = 0; i < roleTexts.length; i++) {
+    const rt = roleTexts[i];
+    const explicitTier = parseExplicitCraftTierFromText(rt);
+    for (let d = 0; d < disciplines.length; d++) {
+      const discId = disciplines[d];
+      if (DISCIPLINE_ROLE_PATTERNS[discId].test(rt)) {
+        const entry = byDiscipline[discId];
+        const derivedTier = explicitTier != null ? explicitTier : lifeTier;
+        if (derivedTier > entry.tier) entry.tier = derivedTier;
+        if (entry.sources.indexOf('人设:' + rt) < 0) entry.sources.push('人设:' + rt);
+      }
+    }
+  }
+
+  // 3) Scan 主角.装备 & 主角.资产 (read-only display of workshop / tool DC-N or check+N; NEVER folded into dcMod!)
+  const gearAndAssets = [
+    ...collectHeroRecordObjects(hero.装备, 2),
+    ...collectHeroRecordObjects(hero.资产, 3)
+  ];
+  for (let i = 0; i < gearAndAssets.length; i++) {
+    const item = gearAndAssets[i];
+    const eff = flattenEffectField(item.obj.效果 || item.obj.效果说明);
+    const desc = String(unwrapMvuLeaf(item.obj.描述 || item.obj.简介 || item.obj.说明) || '');
+    const tags = extractMvuTags(item.obj.标签 || item.obj.tags);
+    const blob = [item.name, tags.join(' '), eff.text, desc].join(' ');
+    const dcMatch = blob.match(/DC\s*(-\s*\d+)/i);
+    const checkMatch = blob.match(/(?:生产|制作|炼金|锻造|烹饪|裁缝)[^\n，。,;；]{0,12}?([+]\s*\d+)/);
+    if (!dcMatch && !checkMatch) continue;
+
+    const note = dcMatch ? ('DC' + dcMatch[1].replace(/\s+/g, '')) : ('检定' + checkMatch[1].replace(/\s+/g, ''));
+    let matchedAny = false;
+    for (let d = 0; d < disciplines.length; d++) {
+      const discId = disciplines[d];
+      if (DISCIPLINE_ROLE_PATTERNS[discId].test(blob)) {
+        pushBonus(discId, item.name, note);
+        matchedAny = true;
+      }
+    }
+    if (!matchedAny && /工坊|制作|生产/.test(blob)) {
+      for (let d = 0; d < disciplines.length; d++) {
+        pushBonus(disciplines[d], item.name, note);
+      }
+    }
+  }
+
+  for (let d = 0; d < disciplines.length; d++) {
+    const entry = byDiscipline[disciplines[d]];
+    entry.tier = Math.max(0, Math.min(6, entry.tier));
+    entry.tierLabel = CRAFT_CREDENTIAL_TIER_LABELS[entry.tier] || CRAFT_CREDENTIAL_TIER_LABELS[0];
+  }
+
+  return {
+    actorName,
+    lifeTier,
+    byDiscipline
+  };
+}
+
 function scanInventoryForCrafting(statData, catalog, options) {
   const rawInv = locateInventorySource(statData);
   const extracted = extractRawInventoryItems(rawInv);
@@ -3944,95 +6133,204 @@ function scanInventoryForCrafting(statData, catalog, options) {
   return {
     items: matched,
     blueprints,
+    rawItems: extracted.items,
     filteredCount,
     plainCount,
     totalRawCount: extracted.items.length,
     sourceShape: extracted.sourceShape,
-    actorStats: extractActorStats(statData)
+    actorStats: extractActorStats(statData),
+    craftCredentials: extractCraftCredentials(statData)
   };
 }
 
 // ---- src/bridge/astariaProvider.js ----
+const WEEKDAY_CN_MAP = Object.freeze({
+  '日': 0, '天': 0, '七': 0,
+  '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6
+});
+
+function inferBasicWeatherType(label, envAxes) {
+  const s = String(label || '');
+  if (/雷|电|闪电|雷暴|惊雷|磁暴/.test(s)) return 'thunder';
+  if (/雪|暴雪|冰晶|寒潮|霜帷|暴风雪|冰雹/.test(s)) return 'snow';
+  if (/雾|霾|霭|迷雾|晨雾|薄雾/.test(s)) return 'fog';
+  if (/雨|骤雨|细雨|暴雨|阵雨|梅雨|毛雨/.test(s)) return 'rain';
+  if (envAxes && typeof envAxes.celsius === 'number' && envAxes.celsius <= -6) return 'snow';
+  return 'clear';
+}
+
+function parseWorldTimeSignals(statData) {
+  if (!statData || typeof statData !== 'object') return null;
+  const world = statData.世界 || statData.环境 || statData;
+  const rawTime = world && (world.时间 || world.当前时间 || world.日期);
+  const text = Array.isArray(rawTime) ? String(rawTime[0] || '') : String(rawTime || '');
+  if (!text) return null;
+
+  let month = null;
+  let day = null;
+  let weekday = null;
+  let hour = null;
+  let minute = null;
+
+  const md = text.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
+  if (md) {
+    month = parseInt(md[1], 10);
+    day = parseInt(md[2], 10);
+  } else {
+    const iso = text.match(/\d{3,4}[-/.](\d{1,2})[-/.](\d{1,2})/);
+    if (iso) {
+      month = parseInt(iso[1], 10);
+      day = parseInt(iso[2], 10);
+    }
+  }
+  const wk = text.match(/(?:星期|周)([日天一二三四五六七])/);
+  if (wk && WEEKDAY_CN_MAP[wk[1]] != null) {
+    weekday = WEEKDAY_CN_MAP[wk[1]];
+  }
+  const hm = text.match(/(\d{1,2})\s*[:：]\s*(\d{2})/);
+  if (hm) {
+    hour = parseInt(hm[1], 10);
+    minute = parseInt(hm[2], 10);
+  }
+  let period = null;
+  if (hour != null) {
+    if (hour >= 5 && hour < 10) period = 'morning';
+    else if (hour >= 10 && hour < 16) period = 'noon';
+    else if (hour >= 16 && hour < 20) period = 'dusk';
+    else period = 'night';
+  } else if (/晨|破晓|早/.test(text)) period = 'morning';
+  else if (/午|正午|昼/.test(text)) period = 'noon';
+  else if (/昏|傍晚|暮/.test(text)) period = 'dusk';
+  else if (/夜|子夜|晚/.test(text)) period = 'night';
+
+  if (month == null && weekday == null && hour == null && !period) return null;
+  return { month, day, weekday, hour, minute, period };
+}
+
 const MANUAL_SKY_PRESETS = aocDeepFreeze({
   none: {
     id: 'none',
     label: '离线均衡（无天时修正）',
     ready: false,
+    weatherType: 'clear',
     time: null,
     location: { regionName: '独立工作台', gateMode: 'sanctuary' },
     activeSkyOccult: [],
     ephemeris: null
   },
+  'morning-rain': {
+    id: 'morning-rain',
+    label: '模拟：朝雨润木（晨 · 雨）',
+    ready: true,
+    weatherType: 'rain',
+    time: { month: 4, day: 12, weekday: 2, hour: 7, minute: 30, period: 'morning' },
+    location: { regionName: '草木温室', gateMode: 'wild' },
+    activeSkyOccult: [{ source: 'weather', name: '朝雨润木', essenceHead: '润泽', stars: [{ starName: '破晓星', luminary: 'venus', tier: 'secondary' }], extremeTag: null }],
+    ephemeris: { active: true, threeMoons: {}, highlightedStars: [{ starName: '破晓星', luminary: 'venus', tier: 'secondary' }] }
+  },
   'red-moon': {
     id: 'red-moon',
-    label: '模拟：赤月盈满之夜',
+    label: '模拟：赤月盈满之夜（夜 · 晴）',
     ready: true,
-    time: { month: 7, day: 14, period: 'night' },
+    weatherType: 'clear',
+    time: { month: 7, day: 14, weekday: 0, hour: 22, minute: 0, period: 'night' },
     location: { regionName: '试演天幕', gateMode: 'wild' },
     activeSkyOccult: [],
     ephemeris: {
       active: true,
       threeMoons: {
-        redMoon: { visible: true, phaseText: '赤月盈满', tidalStrength: 2 },
-        silverMoon: { visible: true, phaseText: '弦月', tidalStrength: 0 },
-        cyanMoon: { visible: true, phaseText: '弦月', tidalStrength: 0 }
+        redMoon: { visible: true, illum: 96, phaseText: '赤月盈满', tidalStrength: 2 },
+        silverMoon: { visible: true, illum: 48, phaseText: '弦月', tidalStrength: 0 },
+        cyanMoon: { visible: true, illum: 50, phaseText: '弦月', tidalStrength: 0 }
       },
       highlightedStars: [{ starName: '赤月', luminary: 'mars', tier: 'secondary' }]
     }
   },
   'silver-moon': {
     id: 'silver-moon',
-    label: '模拟：银月盈满之夜',
+    label: '模拟：银月霜帷之夜（夜 · 雪）',
     ready: true,
-    time: { month: 11, day: 15, period: 'night' },
+    weatherType: 'snow',
+    time: { month: 11, day: 15, weekday: 3, hour: 23, minute: 45, period: 'night' },
     location: { regionName: '试演天幕', gateMode: 'wild' },
     activeSkyOccult: [],
     ephemeris: {
       active: true,
       threeMoons: {
-        redMoon: { visible: true, phaseText: '残月', tidalStrength: 0 },
-        silverMoon: { visible: true, phaseText: '银月满辉', tidalStrength: 2 },
-        cyanMoon: { visible: true, phaseText: '弦月', tidalStrength: 0 }
+        redMoon: { visible: true, illum: 15, phaseText: '残月', tidalStrength: 0 },
+        silverMoon: { visible: true, illum: 98, phaseText: '银月满辉', tidalStrength: 2 },
+        cyanMoon: { visible: true, illum: 45, phaseText: '弦月', tidalStrength: 0 }
+      },
+      highlightedStars: [{ starName: '银月', luminary: 'saturn', tier: 'secondary' }]
+    }
+  },
+  'silver-crescent': {
+    id: 'silver-crescent',
+    label: '模拟：银月「弓与翼」残月夜',
+    ready: true,
+    weatherType: 'clear',
+    time: { month: 1, day: 26, weekday: 4, hour: 21, minute: 0, period: 'night' },
+    location: { regionName: '北境观星台', gateMode: 'wild' },
+    activeSkyOccult: [],
+    ephemeris: {
+      active: true,
+      threeMoons: {
+        silverMoon: { visible: true, illum: 16, phaseText: '残月·弓与翼', tidalStrength: 0 }
       },
       highlightedStars: [{ starName: '银月', luminary: 'saturn', tier: 'secondary' }]
     }
   },
   'cyan-moon': {
     id: 'cyan-moon',
-    label: '模拟：青月魔潮满夜',
+    label: '模拟：青月魔潮满夜（夜 · 雾）',
     ready: true,
-    time: { month: 4, day: 15, period: 'night' },
+    weatherType: 'fog',
+    time: { month: 4, day: 15, weekday: 5, hour: 22, minute: 30, period: 'night' },
     location: { regionName: '试演天幕', gateMode: 'wild' },
     activeSkyOccult: [],
     ephemeris: {
       active: true,
       threeMoons: {
-        redMoon: { visible: true, phaseText: '弦月', tidalStrength: 0 },
-        silverMoon: { visible: true, phaseText: '弦月', tidalStrength: 0 },
-        cyanMoon: { visible: true, phaseText: '青月魔潮', tidalStrength: 2 }
+        redMoon: { visible: true, illum: 45, phaseText: '弦月', tidalStrength: 0 },
+        silverMoon: { visible: true, illum: 40, phaseText: '弦月', tidalStrength: 0 },
+        cyanMoon: { visible: true, illum: 99, phaseText: '青月魔潮', tidalStrength: 2 }
       },
       highlightedStars: [{ starName: '青月', luminary: 'jupiter', tier: 'secondary' }]
     }
   },
+  'thunder-night': {
+    id: 'thunder-night',
+    label: '模拟：紫魄惊电雷夜（夜 · 雷）',
+    ready: true,
+    weatherType: 'thunder',
+    time: { month: 9, day: 8, weekday: 6, hour: 23, minute: 10, period: 'night' },
+    location: { regionName: '磁暴高塔', gateMode: 'wild' },
+    activeSkyOccult: [{ source: 'weather', name: '紫魄惊雷', essenceHead: '雷暴', stars: [{ starName: '紫魄星', luminary: 'saturn', tier: 'secondary' }], extremeTag: 'storm' }],
+    ephemeris: { active: true, threeMoons: {}, highlightedStars: [{ starName: '紫魄星', luminary: 'saturn', tier: 'secondary' }] }
+  },
   meteor: {
     id: 'meteor',
-    label: '模拟：流星雨（炽炬星同源）',
+    label: '模拟：流星雨（炽炬/天帷同源）',
     ready: true,
-    time: { month: 8, day: 12, period: 'night' },
+    weatherType: 'clear',
+    time: { month: 10, day: 12, weekday: 0, hour: 22, minute: 0, period: 'night' },
     location: { regionName: '试演天幕', gateMode: 'wild' },
     activeSkyOccult: [
       {
         source: 'phenology',
         name: '流星雨',
         essenceHead: '炽盛',
-        stars: [{ starName: '炽炬星', luminary: 'mars', tier: 'primary' }],
+        stars: [
+          { starName: '炽炬星', luminary: 'mars', tier: 'primary' },
+          { starName: '天帷星', luminary: 'jupiter', tier: 'primary' }
+        ],
         extremeTag: null
       }
     ],
     ephemeris: {
       active: true,
       threeMoons: {
-        redMoon: { visible: true, phaseText: '盈凸月', tidalStrength: 1 }
+        redMoon: { visible: true, illum: 78, phaseText: '盈凸月', tidalStrength: 1 }
       },
       highlightedStars: [{ starName: '炽炬星', luminary: 'mars', tier: 'primary' }]
     }
@@ -4041,7 +6339,8 @@ const MANUAL_SKY_PRESETS = aocDeepFreeze({
     id: 'blizzard',
     label: '模拟：暴风雪（露天酷寒对冲）',
     ready: true,
-    time: { month: 12, day: 20, period: 'night' },
+    weatherType: 'snow',
+    time: { month: 12, day: 20, weekday: 3, hour: 21, minute: 0, period: 'night' },
     location: { regionName: '诺斯加德荒原', gateMode: 'wild' },
     activeSkyOccult: [
       {
@@ -4055,7 +6354,7 @@ const MANUAL_SKY_PRESETS = aocDeepFreeze({
     ephemeris: {
       active: true,
       threeMoons: {
-        silverMoon: { visible: true, phaseText: '银月高悬', tidalStrength: 1 }
+        silverMoon: { visible: true, illum: 82, phaseText: '银月高悬', tidalStrength: 1 }
       },
       highlightedStars: [{ starName: '白极星', luminary: 'saturn', tier: 'primary' }]
     }
@@ -4064,7 +6363,8 @@ const MANUAL_SKY_PRESETS = aocDeepFreeze({
     id: 'scorch',
     label: '模拟：沙海融化（露天酷暑对冲）',
     ready: true,
-    time: { month: 7, day: 25, period: 'noon' },
+    weatherType: 'clear',
+    time: { month: 7, day: 25, weekday: 0, hour: 12, minute: 10, period: 'noon' },
     location: { regionName: '赤砂荒漠', gateMode: 'wild' },
     activeSkyOccult: [
       {
@@ -4078,7 +6378,7 @@ const MANUAL_SKY_PRESETS = aocDeepFreeze({
     ephemeris: {
       active: true,
       threeMoons: {
-        redMoon: { visible: true, phaseText: '赤月白昼', tidalStrength: 1 }
+        redMoon: { visible: true, illum: 75, phaseText: '赤月白昼', tidalStrength: 1 }
       },
       highlightedStars: [{ starName: '太阳', luminary: 'sun', tier: 'primary' }]
     }
@@ -4283,7 +6583,7 @@ function readLiveCatalog(astariaApi) {
   return aocDeepFreeze(Array.from(mergedMap.values()));
 }
 
-function buildLiveSkyContext(astariaApi) {
+function buildLiveSkyContext(astariaApi, fallbackWin) {
   try {
     const snap = astariaApi && astariaApi.store && typeof astariaApi.store.getSnapshot === 'function'
       ? astariaApi.store.getSnapshot()
@@ -4376,6 +6676,7 @@ function buildLiveSkyContext(astariaApi) {
         const ts = calcMoonTidalStrength(celestial.redMoon, false);
         threeMoons.redMoon = {
           visible: Number(celestial.redMoon.illum) > 5,
+          illum: Number.isFinite(Number(celestial.redMoon.illum)) ? Number(celestial.redMoon.illum) : undefined,
           phaseText: celestial.redMoon.label || (ts >= 1 ? '赤月盈辉' : '赤月'),
           tidalStrength: ts
         };
@@ -4385,6 +6686,7 @@ function buildLiveSkyContext(astariaApi) {
         const ts = calcMoonTidalStrength(celestial.silverMoon, false);
         threeMoons.silverMoon = {
           visible: Number(celestial.silverMoon.illum) > 5,
+          illum: Number.isFinite(Number(celestial.silverMoon.illum)) ? Number(celestial.silverMoon.illum) : undefined,
           phaseText: celestial.silverMoon.label || (ts >= 1 ? '银月盈辉' : '银月'),
           tidalStrength: ts
         };
@@ -4395,6 +6697,7 @@ function buildLiveSkyContext(astariaApi) {
         const ts = calcMoonTidalStrength(bm, true);
         threeMoons.cyanMoon = {
           visible: Number(bm.illum) > 5,
+          illum: Number.isFinite(Number(bm.illum)) ? Number(bm.illum) : undefined,
           phaseText: bm.label || (ts >= 1 ? '青月魔潮' : '青月'),
           tidalStrength: ts
         };
@@ -4413,16 +6716,23 @@ function buildLiveSkyContext(astariaApi) {
       }
     }
 
+    const worldSignals = parseWorldTimeSignals(readHostStatData(fallbackWin));
+    const resolvedTime = timeObj
+      ? {
+          month: Number(timeObj.month) || (worldSignals && worldSignals.month) || 1,
+          day: Number(timeObj.day) || (worldSignals && worldSignals.day) || 1,
+          weekday: Number.isFinite(Number(timeObj.weekday)) ? Number(timeObj.weekday) : (worldSignals ? worldSignals.weekday : null),
+          hour: Number.isFinite(Number(timeObj.hour)) ? Number(timeObj.hour) : (worldSignals ? worldSignals.hour : null),
+          minute: Number.isFinite(Number(timeObj.minute)) ? Number(timeObj.minute) : (worldSignals ? worldSignals.minute : 0),
+          period: timeObj.periodId || timeObj.period || (worldSignals && worldSignals.period) || 'noon'
+        }
+      : worldSignals;
+
     return aocDeepFreeze({
       ready: true,
       source: 'astaria-live',
-      time: timeObj
-        ? {
-            month: Number(timeObj.month) || 1,
-            day: Number(timeObj.day) || 1,
-            period: timeObj.periodId || timeObj.period || 'noon'
-          }
-        : null,
+      weatherType: inferBasicWeatherType(weatherLabel, env && env.axes),
+      time: resolvedTime,
       location: locObj
         ? {
             regionName: locObj.raw || locObj.regionName || locObj.regionId || '阿斯塔利亚',
@@ -4537,15 +6847,18 @@ function createOccultWorldProvider(fallbackWin, initialManualPreset) {
       attachToAstariaIfAvailable();
       const aw = getAstariaGlobal();
       if (aw && aw.api) {
-        const liveSky = buildLiveSkyContext(aw.api);
+        const liveSky = buildLiveSkyContext(aw.api, topWin);
         if (liveSky) return liveSky;
       }
       const preset = MANUAL_SKY_PRESETS[manualPresetId] || MANUAL_SKY_PRESETS.none;
+      const worldSignals = parseWorldTimeSignals(readHostStatData(topWin));
+      const mergedTime = preset.time || worldSignals || null;
       return aocDeepFreeze({
         ready: preset.ready,
         source: 'standalone-fallback',
         manualPresetId: preset.id,
-        time: preset.time,
+        weatherType: preset.weatherType || 'clear',
+        time: mergedTime,
         location: preset.location,
         activeSkyOccult: preset.activeSkyOccult,
         ephemeris: preset.ephemeris
@@ -4830,6 +7143,11 @@ const AOC_SVG_PATHS = Object.freeze({
   solventWater: '<polygon points="4.5,6.2 19.5,6.2 12,18.8"/><line x1="8.2" y1="10.2" x2="15.8" y2="10.2" opacity=".75"/>',
   solventOil: '<polygon points="12,5.2 19.5,17.8 4.5,17.8"/><circle cx="12" cy="13.6" r="1.9" fill="currentColor" stroke="none"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  windowOpen: '<rect x="3.5" y="4.5" width="17" height="15" rx="1.8"/><path d="M12 4.5v15M3.5 12h17M7.5 8.5l2-1.5M14.5 15.5l2-1.5" opacity=".78"/>',
+  crown: '<path d="M3.5 17.5L5.5 7.5l4.2 4.2L12 6l2.3 5.7 4.2-4.2 2 10H3.5Z"/><path d="M5 20h14" opacity=".7"/>',
+  flame: '<path d="M12 3.5c2.8 3.2 5.5 6 5.5 9.7a5.5 5.5 0 1 1-11 0c0-2.4 1.3-4.6 2.8-6.4.4 1.6 1.4 2.4 2.2 2.4.3-2 .2-3.8.5-5.7Z"/>',
+  book: '<path d="M4.5 5.5A2.5 2.5 0 0 1 7 3h12.5v16.5H7a2.5 2.5 0 0 0-2.5 2.5V5.5Z"/><path d="M4.5 19.5A2.5 2.5 0 0 1 7 17h12.5M9 7.5h6.5M9 11h4.5" opacity=".78"/>',
   resizeGrip: '<path d="M20 10L10 20M20 15.5L15.5 20"/>',
   moveGrip: '<path d="M12 3v18M3 12h18"/><path d="M9.5 5.5L12 3l2.5 2.5M9.5 18.5L12 21l2.5-2.5M5.5 9.5L3 12l2.5 2.5M18.5 9.5L21 12l-2.5 2.5"/>',
   launcher: '<path d="M12 3L19.5 7.5v9L12 21l-7.5-4.5v-9L12 3Z"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6"/>'
@@ -4843,8 +7161,8 @@ function renderAocIcon(name, size, extraClass) {
 }
 
 // ---- src/ui/stageArt.js ----
-const ASTROLABE_CX = 130;
-const ASTROLABE_CY = 130;
+const ASTROLABE_CX = 180;
+const ASTROLABE_CY = 180;
 
 const LUMINARY_ORDER = [
   { id: 'sun', angle: 0 },
@@ -4867,11 +7185,14 @@ function polarToCartesian(cx, cy, r, angleDeg) {
 function resolveStageVisualState(reaction) {
   if (!reaction || !reaction.ready) return 'idle';
   const f = reaction.flags || {};
+  const dcMod = Number(reaction.dcMod) || 0;
+  const vol = Number(reaction.volatility) || 0;
   if (f.isInverted) return 'inverted';
-  if (f.isThermalClash || f.hasOverload || f.isCookingTaboo || f.isDryStagnant || reaction.checkBonus <= -2) {
+  if (f.isThermalClash || f.hasOverload || f.isCookingTaboo || f.isDryStagnant || vol >= 4 || dcMod >= 3) {
     return 'clash';
   }
-  if (reaction.canProduce && ((reaction.triPrima && reaction.triPrima.inGoldenMercuryBand) || f.isThermalSublimated || reaction.checkBonus >= 2)) {
+  if (reaction.polarization) return 'polarized';
+  if (reaction.canProduce && ((reaction.triPrima && reaction.triPrima.inGoldenMercuryBand) || f.isThermalSublimated || dcMod <= -2)) {
     return 'harmonic';
   }
   return 'charging';
@@ -4879,26 +7200,26 @@ function resolveStageVisualState(reaction) {
 
 function renderMiniLuminaryGlyph(id, x, y, active) {
   const op = active ? '0.96' : '0.26';
-  const sw = active ? '1.15' : '0.85';
+  const sw = active ? '1.3' : '0.9';
   const stroke = active ? 'var(--aoc-vessel-hue)' : 'currentColor';
   let inner = '';
   if (id === 'sun') {
-    inner = '<circle cx="0" cy="0" r="3.6" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/><circle cx="0" cy="0" r="1.05" fill="' + stroke + '" stroke="none"/>';
+    inner = '<circle cx="0" cy="0" r="4.2" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/><circle cx="0" cy="0" r="1.2" fill="' + stroke + '" stroke="none"/>';
   } else if (id === 'moon') {
-    inner = '<path d="M1.4-3.4a3.5 3.5 0 1 0 0 6.8 2.8 2.8 0 0 1 0-6.8Z" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/>';
+    inner = '<path d="M1.6-4a4 4 0 1 0 0 8 3.2 3.2 0 0 1 0-8Z" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/>';
   } else if (id === 'mars') {
-    inner = '<circle cx="-0.9" cy="1" r="2.7" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/><path d="M1-0.9L3.5-3.4M1.5-3.4h2v2" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/>';
+    inner = '<circle cx="-1" cy="1.1" r="3.1" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/><path d="M1.2-1L4-3.8M1.8-3.8h2.2v2.2" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/>';
   } else if (id === 'mercury') {
-    inner = '<circle cx="0" cy="0" r="2.3" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/><path d="M-2.2-3.5a2.4 2.4 0 0 0 4.4 0M0 2.3v2.5M-1.5 3.8h3" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/>';
+    inner = '<circle cx="0" cy="0" r="2.7" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/><path d="M-2.6-4a2.8 2.8 0 0 0 5.2 0M0 2.7v2.8M-1.8 4.4h3.6" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/>';
   } else if (id === 'jupiter') {
-    inner = '<path d="M-2.6-2.8c2.2 0 3.2 1.2 2.2 3L-2.4 1.6h5.2M1-3.3v7.2" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/>';
+    inner = '<path d="M-3-3.2c2.5 0 3.7 1.4 2.5 3.4L-2.8 1.9h6M1.2-3.8v8.2" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/>';
   } else if (id === 'venus') {
-    inner = '<circle cx="0" cy="-1.2" r="2.5" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/><path d="M0 1.3v3.3M-1.8 3.2h3.6" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/>';
+    inner = '<circle cx="0" cy="-1.4" r="2.9" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/><path d="M0 1.5v3.8M-2.1 3.7h4.2" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/>';
   } else {
-    inner = '<path d="M-2.2-3.6v6.4M-3.5-1.8h2.6M-2.2 0.3c1.6-1.4 3.5-0.8 3.5 1.1 0 1.3-0.7 2.2-1.8 2.8" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/>';
+    inner = '<path d="M-2.5-4.1v7.4M-4-2.1h3M-2.5 0.4c1.9-1.6 4-0.9 4 1.3 0 1.5-0.8 2.5-2.1 3.2" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/>';
   }
   const halo = active
-    ? '<circle cx="0" cy="0" r="7.2" fill="var(--aoc-vessel-hue)" opacity="0.14" stroke="none"/>'
+    ? '<circle cx="0" cy="0" r="8.6" fill="var(--aoc-vessel-hue)" opacity="0.16" stroke="none"/>'
     : '';
   return '<g class="aoc-astro-glyph' + (active ? ' aoc-glyph-active' : '') + '" transform="translate(' + x + ' ' + y + ')" opacity="' + op + '">' + halo + inner + '</g>';
 }
@@ -4908,14 +7229,14 @@ function buildDialTicks() {
   for (let i = 0; i < 72; i++) {
     const deg = i * 5;
     const isMajor = i % 6 === 0;
-    const rOuter = 109;
-    const rInner = isMajor ? 102 : 105.5;
+    const rOuter = 156;
+    const rInner = isMajor ? 147 : 151.5;
     const p1 = polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, rOuter, deg);
     const p2 = polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, rInner, deg);
     parts.push(
       '<line x1="' + p1.x + '" y1="' + p1.y + '" x2="' + p2.x + '" y2="' + p2.y + '"' +
-      ' stroke="currentColor" stroke-width="' + (isMajor ? '0.95' : '0.6') + '"' +
-      ' opacity="' + (isMajor ? '0.42' : '0.2') + '"/>'
+      ' stroke="currentColor" stroke-width="' + (isMajor ? '1.05' : '0.65') + '"' +
+      ' opacity="' + (isMajor ? '0.45' : '0.2') + '"/>'
     );
   }
   return parts.join('');
@@ -4923,133 +7244,201 @@ function buildDialTicks() {
 
 const CACHED_DIAL_TICKS = buildDialTicks();
 
-function buildDisciplineWatermark(disciplineId, alchemySolvent) {
-  if (disciplineId === 'forging') {
-    // Classic horn anvil (smooth tapered horn, waist, flared base) + cross-peen hammer
-    // with its handle thrown outward to the right, face poised just above the anvil face
-    return (
-      '<g class="aoc-astro-watermark" opacity="0.62">' +
-        '<path d="M92 135Q100 131 110 131H158V137H146Q140 139 139 146V150Q141 157 150 160L152 166H108L110 160Q119 157 121 150V146Q120 141 116 139Q102 139 92 135Z" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round" fill="none"/>' +
-        '<path d="M122 146H138" stroke="currentColor" stroke-width="0.65" opacity="0.4"/>' +
-        '<g transform="translate(118 121) rotate(-6)">' +
-          '<path d="M-6 -9L-2.5 -13H2.5L6 -9V6L7.5 9H-7.5L-6 6Z" stroke="currentColor" stroke-width="1.15" stroke-linejoin="round" fill="none"/>' +
-          '<path d="M-6 -9H6" stroke="currentColor" stroke-width="0.7" opacity="0.5"/>' +
-          '<path d="M6 0H52" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/>' +
-          '<path d="M34 0H52" stroke="currentColor" stroke-width="4" stroke-linecap="round" opacity="0.9"/>' +
-        '</g>' +
-      '</g>'
-    );
+function build26StarRingLayer(activeStarSet, allPlain) {
+  if (allPlain) {
+    return '<g class="aoc-astro-26stars" opacity="0.18"><circle cx="180" cy="180" r="122" stroke="currentColor" stroke-width="0.7" stroke-dasharray="1.5 6" fill="none"/></g>';
   }
-  if (disciplineId === 'cooking') {
-    // Etched twin-ring copper cauldron + resting ladle + three rising aroma arcs
-    return (
-      '<g class="aoc-astro-watermark" opacity="0.62">' +
-        '<path d="M104 128h52v11c0 12-10 21-26 21s-26-9-26-21v-11Z" stroke="currentColor" stroke-width="1.15" fill="none"/>' +
-        '<ellipse cx="130" cy="128" rx="26" ry="5" stroke="currentColor" stroke-width="1.05" fill="none"/>' +
-        '<circle cx="99.5" cy="135" r="3.6" stroke="currentColor" stroke-width="0.95" fill="none"/>' +
-        '<circle cx="160.5" cy="135" r="3.6" stroke="currentColor" stroke-width="0.95" fill="none"/>' +
-        '<path d="M142 128l15-21" stroke="currentColor" stroke-width="1.05" fill="none"/>' +
-        '<circle cx="158" cy="105.5" r="1.5" fill="currentColor" stroke="none"/>' +
-        '<path d="M118 120c-3-5 3-9 0-15M130 119c-3-6 3-11 0-17M142 121c-2.5-5 2.5-8 0-13" stroke="currentColor" stroke-width="0.85" opacity="0.72" fill="none"/>' +
-      '</g>'
-    );
+  const parts = [
+    '<circle cx="180" cy="180" r="122" stroke="currentColor" stroke-width="0.65" stroke-dasharray="1.5 4.5" opacity="0.28" fill="none"/>'
+  ];
+  for (let i = 0; i < STAR_LEXICON.length; i++) {
+    const st = STAR_LEXICON[i];
+    const angle = Number.isFinite(st.orbitAngle) ? st.orbitAngle : (i * (360 / STAR_LEXICON.length));
+    const pt = polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 122, angle);
+    const active = activeStarSet.has(st.starName);
+    const lumPal = LUMINARY_COLOR_PALETTE[st.luminary];
+    const color = active && lumPal ? lumPal.hex : 'currentColor';
+    if (active) {
+      parts.push(
+        '<g class="aoc-star-point aoc-star-active" data-aoc-star="' + st.starName + '">' +
+          '<circle cx="' + pt.x + '" cy="' + pt.y + '" r="6.5" fill="' + color + '" opacity="0.2" stroke="none"/>' +
+          '<circle cx="' + pt.x + '" cy="' + pt.y + '" r="2.6" fill="' + color + '" stroke="none" opacity="0.96"/>' +
+          '<path d="M' + (pt.x - 5.2).toFixed(1) + ' ' + pt.y + 'H' + (pt.x + 5.2).toFixed(1) +
+            'M' + pt.x + ' ' + (pt.y - 5.2).toFixed(1) + 'V' + (pt.y + 5.2).toFixed(1) +
+            '" stroke="' + color + '" stroke-width="0.65" opacity="0.72"/>' +
+        '</g>'
+      );
+    } else {
+      const r = st.tier === 'primary' ? '1.35' : '0.95';
+      parts.push(
+        '<circle class="aoc-star-point" cx="' + pt.x + '" cy="' + pt.y + '" r="' + r + '" fill="currentColor" opacity="' + (st.tier === 'primary' ? '0.32' : '0.18') + '" stroke="none"/>'
+      );
+    }
   }
-  if (disciplineId === 'tailoring') {
-    // Classical pointed weaving shuttle + crossed silver needle & flowing thread arc
-    return (
-      '<g class="aoc-astro-watermark" opacity="0.62">' +
-        '<path d="M97 130c14-14 52-14 66 0-14 14-52 14-66 0Z" stroke="currentColor" stroke-width="1.15" fill="none"/>' +
-        '<path d="M114 130c7-5 25-5 32 0-7 5-25 5-32 0Z" stroke="currentColor" stroke-width="0.8" opacity="0.72" fill="none"/>' +
-        '<path d="M122 126.5v7M130 125.5v9M138 126.5v7" stroke="currentColor" stroke-width="0.7" opacity="0.58" fill="none"/>' +
-        '<path d="M112 153l36-46" stroke="currentColor" stroke-width="1.1" fill="none"/>' +
-        '<ellipse cx="149.5" cy="105" rx="1.6" ry="3.2" transform="rotate(38 149.5 105)" stroke="currentColor" stroke-width="0.8" fill="none"/>' +
-        '<path d="M149 107c11 6 14 20 2 32s-26 14-36 10" stroke="currentColor" stroke-width="0.8" stroke-dasharray="2.5 2.5" opacity="0.62" fill="none"/>' +
-      '</g>'
-    );
-  }
-  // Alchemy: Etched alembic flask with Water (▽) or Oil (△) inner alchemical seal
-  const solventInner = alchemySolvent === 'oil'
-    ? '<polygon points="130,130.5 137,142.5 123,142.5" stroke="var(--aoc-vessel-hue)" stroke-width="1" fill="var(--aoc-vessel-hue)" fill-opacity="0.14"/>' +
-      '<circle cx="130" cy="138.8" r="1.5" fill="var(--aoc-vessel-hue)" stroke="none"/>'
-    : '<polygon points="123,132 137,132 130,144" stroke="var(--aoc-vessel-hue)" stroke-width="1" fill="var(--aoc-vessel-hue)" fill-opacity="0.12"/>' +
-      '<line x1="126" y1="135.5" x2="134" y2="135.5" stroke="var(--aoc-vessel-hue)" stroke-width="0.8" opacity="0.75"/>';
-  return (
-    '<g class="aoc-astro-watermark" opacity="0.64">' +
-      '<path d="M124 103h12M126 103v12l-13 18a18.5 18.5 0 1 0 34 0l-13-18v-12" stroke="currentColor" stroke-width="1.15" fill="none"/>' +
-      '<path d="M114.5 136c9-3 22-3 31 0" stroke="currentColor" stroke-width="0.75" opacity="0.45" fill="none"/>' +
-      '<path d="M119 158h22" stroke="currentColor" stroke-width="0.8" opacity="0.55" fill="none"/>' +
-      solventInner +
-    '</g>'
-  );
+  return '<g class="aoc-astro-26stars">' + parts.join('') + '</g>';
 }
 
-function buildChordWebLayer(entries, flags, visualState, allPlain) {
-  if (!entries || entries.length === 0 || allPlain) {
-    return '<g class="aoc-astro-chords" opacity="0.18"><circle cx="130" cy="130" r="68" stroke="currentColor" stroke-width="0.7" stroke-dasharray="2 6" fill="none"/></g>';
+function buildDisciplineWatermark(disciplineId, alchemySolvent) {
+  // Centered around (180, 180) inside r=48 inner ring
+  let inner = '';
+  if (disciplineId === 'forging') {
+    inner =
+      '<path d="M-38 5Q-30 1-20 1H28V7H16Q10 9 9 16V20Q11 27 20 30L22 36H-22L-20 30Q-11 27-9 20V16Q-10 11-14 9Q-28 9-38 5Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" fill="none"/>' +
+      '<path d="M-8 16H8" stroke="currentColor" stroke-width="0.7" opacity="0.4"/>' +
+      '<g transform="translate(-12 -9) rotate(-6)">' +
+        '<path d="M-6 -9L-2.5 -13H2.5L6 -9V6L7.5 9H-7.5L-6 6Z" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round" fill="none"/>' +
+        '<path d="M-6 -9H6" stroke="currentColor" stroke-width="0.75" opacity="0.5"/>' +
+        '<path d="M6 0H52" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>' +
+        '<path d="M34 0H52" stroke="currentColor" stroke-width="4.2" stroke-linecap="round" opacity="0.9"/>' +
+      '</g>';
+  } else if (disciplineId === 'cooking') {
+    inner =
+      '<path d="M-26 -2h52v11c0 12-10 21-26 21s-26-9-26-21v-11Z" stroke="currentColor" stroke-width="1.2" fill="none"/>' +
+      '<ellipse cx="0" cy="-2" rx="26" ry="5" stroke="currentColor" stroke-width="1.1" fill="none"/>' +
+      '<circle cx="-30.5" cy="5" r="3.6" stroke="currentColor" stroke-width="1" fill="none"/>' +
+      '<circle cx="30.5" cy="5" r="3.6" stroke="currentColor" stroke-width="1" fill="none"/>' +
+      '<path d="M12 -2l15-21" stroke="currentColor" stroke-width="1.1" fill="none"/>' +
+      '<circle cx="28" cy="-24.5" r="1.6" fill="currentColor" stroke="none"/>' +
+      '<path d="M-12 -10c-3-5 3-9 0-15M0 -11c-3-6 3-11 0-17M12 -9c-2.5-5 2.5-8 0-13" stroke="currentColor" stroke-width="0.9" opacity="0.72" fill="none"/>';
+  } else if (disciplineId === 'tailoring') {
+    inner =
+      '<path d="M-33 0c14-14 52-14 66 0-14 14-52 14-66 0Z" stroke="currentColor" stroke-width="1.2" fill="none"/>' +
+      '<path d="M-16 0c7-5 25-5 32 0-7 5-25 5-32 0Z" stroke="currentColor" stroke-width="0.85" opacity="0.72" fill="none"/>' +
+      '<path d="M-8 -3.5v7M0 -4.5v9M8 -3.5v7" stroke="currentColor" stroke-width="0.75" opacity="0.58" fill="none"/>' +
+      '<path d="M-18 23l36-46" stroke="currentColor" stroke-width="1.15" fill="none"/>' +
+      '<ellipse cx="19.5" cy="-25" rx="1.6" ry="3.2" transform="rotate(38 19.5 -25)" stroke="currentColor" stroke-width="0.85" fill="none"/>' +
+      '<path d="M19 -23c11 6 14 20 2 32s-26 14-36 10" stroke="currentColor" stroke-width="0.85" stroke-dasharray="2.5 2.5" opacity="0.62" fill="none"/>';
+  } else {
+    const solventInner = alchemySolvent === 'oil'
+      ? '<polygon points="0,0.5 7,12.5 -7,12.5" stroke="var(--aoc-vessel-hue)" stroke-width="1.05" fill="var(--aoc-vessel-hue)" fill-opacity="0.16"/>' +
+        '<circle cx="0" cy="8.8" r="1.6" fill="var(--aoc-vessel-hue)" stroke="none"/>'
+      : '<polygon points="-7,2 7,2 0,14" stroke="var(--aoc-vessel-hue)" stroke-width="1.05" fill="var(--aoc-vessel-hue)" fill-opacity="0.14"/>' +
+        '<line x1="-4" y1="5.5" x2="4" y2="5.5" stroke="var(--aoc-vessel-hue)" stroke-width="0.85" opacity="0.75"/>';
+    inner =
+      '<path d="M-6 -27h12M-4 -27v12l-13 18a18.5 18.5 0 1 0 34 0l-13-18v-12" stroke="currentColor" stroke-width="1.2" fill="none"/>' +
+      '<path d="M-15.5 6c9-3 22-3 31 0" stroke="currentColor" stroke-width="0.8" opacity="0.45" fill="none"/>' +
+      '<path d="M-11 28h22" stroke="currentColor" stroke-width="0.85" opacity="0.55" fill="none"/>' +
+      solventInner;
   }
+  return '<g class="aoc-astro-watermark" transform="translate(180 180) scale(1.06)" opacity="0.64">' + inner + '</g>';
+}
 
-  // Map each occupied slot entry to a deterministic point on the r=76 chord ring
-  const usedAngles = {};
-  const pts = [];
-  for (let i = 0; i < entries.length; i++) {
-    const entry = entries[i];
-    const stars = entry.item && entry.item.profile && Array.isArray(entry.item.profile.stars)
-      ? entry.item.profile.stars
+function getSlotLeadAngle(items, fallbackDeg) {
+  for (let i = 0; i < items.length; i++) {
+    const stars = items[i] && items[i].profile && Array.isArray(items[i].profile.stars)
+      ? items[i].profile.stars
       : [];
-    const lumId = stars[0] ? stars[0].luminary : null;
-    const baseObj = LUMINARY_ORDER.find((l) => l.id === lumId);
-    let deg = baseObj ? baseObj.angle : ((i * 90 + 45) % 360);
-    const key = String(Math.round(deg));
-    if (usedAngles[key]) {
-      deg = (deg + 24 * usedAngles[key]) % 360;
+    if (stars[0]) {
+      const st = STAR_LEXICON.find((s) => s.starName === stars[0].starName);
+      if (st && Number.isFinite(st.orbitAngle)) return st.orbitAngle;
+      const lum = LUMINARY_ORDER.find((l) => l.id === stars[0].luminary);
+      if (lum) return lum.angle;
     }
-    usedAngles[key] = (usedAngles[key] || 0) + 1;
-    pts.push(polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 75, deg));
+  }
+  return fallbackDeg;
+}
+
+function buildDirectedChordWebLayer(slots, reaction, flags, visualState, allPlain) {
+  const pItems = normalizeSlotItems(slots && slots.primary);
+  const sItems = normalizeSlotItems(slots && slots.secondary);
+  const mItems = normalizeSlotItems(slots && slots.medium);
+  const cItems = normalizeSlotItems(slots && slots.catalyst);
+  const totalCount = pItems.length + sItems.length + mItems.length + cItems.length;
+
+  if (totalCount === 0 || allPlain) {
+    return '<g class="aoc-astro-chords" opacity="0.18"><circle cx="180" cy="180" r="96" stroke="currentColor" stroke-width="0.75" stroke-dasharray="2 6" fill="none"/></g>';
   }
 
   const isClash = visualState === 'clash';
   const isDry = Boolean(flags && flags.isDryStagnant);
   const isSublimated = Boolean(flags && flags.isThermalSublimated);
-  const dashAttr = isDry ? ' stroke-dasharray="2.5 5"' : (isClash ? ' stroke-dasharray="7 4 2 4"' : '');
-  const chordStroke = isClash ? 'var(--aoc-bad)' : 'var(--aoc-vessel-hue)';
+  const isPolarized = Boolean(reaction && reaction.polarization);
+  const dashAttr = isDry ? ' stroke-dasharray="2.5 5"' : (isClash ? ' stroke-dasharray="8 4 2 4"' : '');
+  const chordStroke = isClash ? 'var(--aoc-bad)' : (isPolarized ? '#e2984a' : 'var(--aoc-vessel-hue)');
+
   const parts = [];
+  const pPt = pItems.length > 0 ? polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 98, getSlotLeadAngle(pItems, 315)) : null;
+  const sPt = sItems.length > 0 ? polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 98, getSlotLeadAngle(sItems, 45)) : null;
+  const mPt = mItems.length > 0 ? polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 98, getSlotLeadAngle(mItems, 225)) : null;
+  const cPt = cItems.length > 0 ? polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 98, getSlotLeadAngle(cItems, 135)) : null;
 
-  if (pts.length === 1) {
+  // Directed twin-strand arc from A (Matrix) -> B (Intruder)
+  if (pPt && sPt) {
+    const midX = (pPt.x + sPt.x) / 2;
+    const midY = (pPt.y + sPt.y) / 2;
+    const ctrl1X = Number(((midX + ASTROLABE_CX * 0.45) / 1.45).toFixed(2));
+    const ctrl1Y = Number(((midY + ASTROLABE_CY * 0.45) / 1.45).toFixed(2));
+    const ctrl2X = Number((midX + (ASTROLABE_CX - midX) * 0.58).toFixed(2));
+    const ctrl2Y = Number((midY + (ASTROLABE_CY - midY) * 0.58).toFixed(2));
     parts.push(
-      '<line x1="130" y1="130" x2="' + pts[0].x + '" y2="' + pts[0].y + '" stroke="' + chordStroke + '" stroke-width="0.95" opacity="0.72"' + dashAttr + '/>'
+      '<path d="M' + pPt.x + ' ' + pPt.y + ' Q' + ctrl1X + ' ' + ctrl1Y + ' ' + sPt.x + ' ' + sPt.y +
+        '" stroke="' + chordStroke + '" stroke-width="1.35" opacity="0.86" fill="none"' + dashAttr + '/>' +
+      '<path d="M' + pPt.x + ' ' + pPt.y + ' Q' + ctrl2X + ' ' + ctrl2Y + ' ' + sPt.x + ' ' + sPt.y +
+        '" stroke="' + chordStroke + '" stroke-width="0.75" opacity="0.45" fill="none"' + dashAttr + '/>'
     );
-  } else {
-    // Perimeter polygon connecting active slot star points
-    const polyPoints = pts.map((p) => p.x + ',' + p.y).join(' ');
-    parts.push(
-      '<polygon points="' + polyPoints + '" stroke="' + chordStroke + '" stroke-width="1" fill="' + chordStroke + '" fill-opacity="0.05" opacity="0.78"' + dashAttr + '/>'
-    );
-    // For 4 slots, add subtle internal cross-chords completing the astral seal
-    if (pts.length >= 4) {
-      parts.push(
-        '<line x1="' + pts[0].x + '" y1="' + pts[0].y + '" x2="' + pts[2].x + '" y2="' + pts[2].y + '" stroke="' + chordStroke + '" stroke-width="0.75" opacity="0.45"' + dashAttr + '/>' +
-        '<line x1="' + pts[1].x + '" y1="' + pts[1].y + '" x2="' + pts[3].x + '" y2="' + pts[3].y + '" stroke="' + chordStroke + '" stroke-width="0.75" opacity="0.45"' + dashAttr + '/>'
-      );
-    }
+  } else if (pPt) {
+    parts.push('<line x1="180" y1="180" x2="' + pPt.x + '" y2="' + pPt.y + '" stroke="' + chordStroke + '" stroke-width="1.15" opacity="0.75"/>');
+  } else if (sPt) {
+    parts.push('<line x1="180" y1="180" x2="' + sPt.x + '" y2="' + sPt.y + '" stroke="' + chordStroke + '" stroke-width="1.05" opacity="0.65"/>');
   }
 
-  // Vertex pin dots
-  for (let i = 0; i < pts.length; i++) {
+  // Slot C forms a harmonic buffer ring connecting toward center
+  if (mPt) {
     parts.push(
-      '<circle cx="' + pts[i].x + '" cy="' + pts[i].y + '" r="2.6" fill="' + chordStroke + '" stroke="none" opacity="0.92"/>' +
-      '<circle cx="' + pts[i].x + '" cy="' + pts[i].y + '" r="5.5" stroke="' + chordStroke + '" stroke-width="0.7" opacity="0.35" fill="none"/>'
+      '<line x1="180" y1="180" x2="' + mPt.x + '" y2="' + mPt.y + '" stroke="' + chordStroke + '" stroke-width="0.95" opacity="0.62" stroke-dasharray="3 3"/>' +
+      '<circle cx="180" cy="180" r="76" stroke="' + chordStroke + '" stroke-width="0.85" opacity="0.48" fill="none"/>'
     );
   }
 
-  // Thermal Sublimation twin counter-rings (Silver + Gold harmony halo)
+  // Slot D projects an astral catalyst seal & internal diamond chord
+  if (cPt) {
+    parts.push(
+      '<line x1="180" y1="180" x2="' + cPt.x + '" y2="' + cPt.y + '" stroke="' + chordStroke + '" stroke-width="0.95" opacity="0.74"/>' +
+      '<polygon points="180,104 256,180 180,256 104,180" stroke="' + chordStroke + '" stroke-width="0.7" opacity="0.28" fill="none"' + dashAttr + '/>'
+    );
+  }
+
+  // A (Matrix: double solid ring anchor), B (Intruder: diamond star arrow), C/D nodes
+  if (pPt) {
+    parts.push(
+      '<circle cx="' + pPt.x + '" cy="' + pPt.y + '" r="7.5" stroke="' + chordStroke + '" stroke-width="1.1" opacity="0.68" fill="none"/>' +
+      '<circle cx="' + pPt.x + '" cy="' + pPt.y + '" r="3.6" fill="' + chordStroke + '" stroke="none" opacity="0.96"/>'
+    );
+  }
+  if (sPt) {
+    parts.push(
+      '<polygon points="' + sPt.x + ',' + (sPt.y - 5.6).toFixed(1) + ' ' + (sPt.x + 5.6).toFixed(1) + ',' + sPt.y + ' ' +
+        sPt.x + ',' + (sPt.y + 5.6).toFixed(1) + ' ' + (sPt.x - 5.6).toFixed(1) + ',' + sPt.y +
+        '" stroke="' + chordStroke + '" stroke-width="1.15" fill="' + chordStroke + '" fill-opacity="0.26"/>'
+    );
+  }
+  if (mPt) {
+    parts.push(
+      '<circle cx="' + mPt.x + '" cy="' + mPt.y + '" r="4.5" stroke="' + chordStroke + '" stroke-width="1.1" fill="none" opacity="0.82"/>'
+    );
+  }
+  if (cPt) {
+    parts.push(
+      '<circle cx="' + cPt.x + '" cy="' + cPt.y + '" r="3.2" fill="' + chordStroke + '" stroke="none" opacity="0.9"/>' +
+      '<circle cx="' + cPt.x + '" cy="' + cPt.y + '" r="6.8" stroke="' + chordStroke + '" stroke-width="0.75" stroke-dasharray="2 2" opacity="0.55" fill="none"/>'
+    );
+  }
+
+  // Thermal Sublimation twin counter-rings
   if (isSublimated) {
     parts.push(
-      '<circle class="aoc-astro-subl-ring-a" cx="130" cy="130" r="65" stroke="#d4a56a" stroke-width="0.9" stroke-dasharray="28 16" opacity="0.68" fill="none"/>' +
-      '<circle class="aoc-astro-subl-ring-b" cx="130" cy="130" r="60" stroke="#9fb4c7" stroke-width="0.9" stroke-dasharray="20 18" opacity="0.62" fill="none"/>'
+      '<circle class="aoc-astro-subl-ring-a" cx="180" cy="180" r="88" stroke="#d4a56a" stroke-width="1.05" stroke-dasharray="32 18" opacity="0.72" fill="none"/>' +
+      '<circle class="aoc-astro-subl-ring-b" cx="180" cy="180" r="82" stroke="#9fb4c7" stroke-width="1.05" stroke-dasharray="24 20" opacity="0.66" fill="none"/>'
     );
   }
 
-  // Clash eccentric offset ring (subtle disharmony)
+  // Polarization crown pulse ring
+  if (isPolarized) {
+    parts.push(
+      '<circle class="aoc-astro-polar-ring" cx="180" cy="180" r="106" stroke="#e2984a" stroke-width="1.2" stroke-dasharray="14 8" opacity="0.75" fill="none"/>'
+    );
+  }
+
   const offsetTransform = isClash ? ' transform="translate(2.5 -1.8)"' : '';
   return '<g class="aoc-astro-chords"' + offsetTransform + '>' + parts.join('') + '</g>';
 }
@@ -5058,8 +7447,8 @@ function buildBarycenterLayer(reaction, visualState, allPlain) {
   if (allPlain) {
     return (
       '<g class="aoc-astro-barycenter">' +
-        '<circle cx="130" cy="130" r="46" stroke="currentColor" stroke-width="0.75" opacity="0.24" fill="none"/>' +
-        '<circle cx="130" cy="130" r="24" stroke="currentColor" stroke-width="0.65" opacity="0.2" fill="none"/>' +
+        '<circle cx="180" cy="180" r="56" stroke="currentColor" stroke-width="0.8" opacity="0.24" fill="none"/>' +
+        '<circle cx="180" cy="180" r="30" stroke="currentColor" stroke-width="0.7" opacity="0.2" fill="none"/>' +
       '</g>'
     );
   }
@@ -5067,46 +7456,42 @@ function buildBarycenterLayer(reaction, visualState, allPlain) {
   const tp = reaction && reaction.triPrima ? reaction.triPrima : null;
   const hasPrima = Boolean(tp && tp.total > 0);
   const ratios = tp && tp.ratios ? tp.ratios : null;
-  const rawS = hasPrima && ratios && Number.isFinite(ratios.sulfur) ? ratios.sulfur : (hasPrima ? (tp.sulfur / tp.total) : 0.333);
-  const rawM = hasPrima && ratios && Number.isFinite(ratios.mercury) ? ratios.mercury : (hasPrima ? (tp.mercury / tp.total) : 0.334);
-  const rawL = hasPrima && ratios && Number.isFinite(ratios.salt) ? ratios.salt : (hasPrima ? (tp.salt / tp.total) : 0.333);
+  const rawS = hasPrima && ratios && Number.isFinite(ratios.sulfur) ? ratios.sulfur : 0.333;
+  const rawM = hasPrima && ratios && Number.isFinite(ratios.mercury) ? ratios.mercury : 0.334;
+  const rawL = hasPrima && ratios && Number.isFinite(ratios.salt) ? ratios.salt : 0.333;
   const ratioSum = (rawS + rawM + rawL) || 1;
   const sPct = rawS / ratioSum;
   const mPct = rawM / ratioSum;
   const lPct = rawL / ratioSum;
 
-  // Equilateral alchemical triangle vertices (radius 48 around 130,130)
-  // Top = Sulfur, Bottom-Left = Mercury, Bottom-Right = Salt (NO text labels inside!)
-  const vS = { x: 130, y: 82 };
-  const vM = { x: 88.43, y: 154 };
-  const vL = { x: 171.57, y: 154 };
+  const vS = { x: 180, y: 122 };
+  const vM = { x: 129.77, y: 209 };
+  const vL = { x: 230.23, y: 209 };
 
   const bx = Number((vS.x * sPct + vM.x * mPct + vL.x * lPct).toFixed(2));
   const by = Number((vS.y * sPct + vM.y * mPct + vL.y * lPct).toFixed(2));
 
   const isInverted = visualState === 'inverted';
   const isGolden = Boolean(hasPrima && tp.inGoldenMercuryBand);
-  const invertTransform = isInverted ? ' transform="translate(0 260) scale(1 -1)"' : '';
+  const invertTransform = isInverted ? ' transform="translate(0 360) scale(1 -1)"' : '';
 
   const coreNode = isInverted
     ? (
-      // Hollow eclipse ring when mirror-inverted
-      '<circle class="aoc-bary-dot" cx="' + bx + '" cy="' + by + '" r="6.2" fill="#0d0c14" stroke="#b8c4d4" stroke-width="1.4"/>' +
-      '<circle cx="' + bx + '" cy="' + by + '" r="10.5" fill="none" stroke="#9fb4c7" stroke-width="0.7" opacity="0.45"/>'
+      '<circle class="aoc-bary-dot" cx="' + bx + '" cy="' + by + '" r="7" fill="#0d0c14" stroke="#b8c4d4" stroke-width="1.5"/>' +
+      '<circle cx="' + bx + '" cy="' + by + '" r="12" fill="none" stroke="#9fb4c7" stroke-width="0.75" opacity="0.48"/>'
     )
     : (
-      '<circle cx="' + bx + '" cy="' + by + '" r="' + (isGolden ? '11.5' : '8.5') + '" fill="var(--aoc-vessel-hue)" opacity="' + (hasPrima ? '0.18' : '0.08') + '" stroke="none"/>' +
-      '<circle class="aoc-bary-dot" cx="' + bx + '" cy="' + by + '" r="' + (hasPrima ? '3.4' : '2.2') + '" fill="var(--aoc-vessel-hue)" opacity="' + (hasPrima ? '0.96' : '0.45') + '" stroke="none"/>'
+      '<circle cx="' + bx + '" cy="' + by + '" r="' + (isGolden ? '13.5' : '9.5') + '" fill="var(--aoc-vessel-hue)" opacity="' + (hasPrima ? '0.2' : '0.08') + '" stroke="none"/>' +
+      '<circle class="aoc-bary-dot" cx="' + bx + '" cy="' + by + '" r="' + (hasPrima ? '4' : '2.4') + '" fill="var(--aoc-vessel-hue)" opacity="' + (hasPrima ? '0.96' : '0.45') + '" stroke="none"/>'
     );
 
   return (
     '<g class="aoc-astro-barycenter"' + invertTransform + '>' +
-      '<polygon points="' + vS.x + ',' + vS.y + ' ' + vM.x + ',' + vM.y + ' ' + vL.x + ',' + vL.y + '" stroke="currentColor" stroke-width="0.75" opacity="' + (hasPrima ? '0.32' : '0.16') + '" fill="none"/>' +
-      '<circle cx="' + vS.x + '" cy="' + vS.y + '" r="1.6" fill="currentColor" opacity="0.42" stroke="none"/>' +
-      '<circle cx="' + vM.x + '" cy="' + vM.y + '" r="1.6" fill="currentColor" opacity="0.42" stroke="none"/>' +
-      '<circle cx="' + vL.x + '" cy="' + vL.y + '" r="1.6" fill="currentColor" opacity="0.42" stroke="none"/>' +
-      // Center golden equilibrium target ring (subtle visual tell in blackbox mode)
-      '<circle cx="130" cy="130" r="16" stroke="' + (isGolden ? '#d4a56a' : 'currentColor') + '" stroke-width="' + (isGolden ? '1.1' : '0.7') + '" stroke-dasharray="' + (isGolden ? 'none' : '2 4') + '" opacity="' + (isGolden ? '0.78' : '0.24') + '" fill="none"/>' +
+      '<polygon points="' + vS.x + ',' + vS.y + ' ' + vM.x + ',' + vM.y + ' ' + vL.x + ',' + vL.y + '" stroke="currentColor" stroke-width="0.85" opacity="' + (hasPrima ? '0.34' : '0.16') + '" fill="none"/>' +
+      '<circle cx="' + vS.x + '" cy="' + vS.y + '" r="1.9" fill="currentColor" opacity="0.45" stroke="none"/>' +
+      '<circle cx="' + vM.x + '" cy="' + vM.y + '" r="1.9" fill="currentColor" opacity="0.45" stroke="none"/>' +
+      '<circle cx="' + vL.x + '" cy="' + vL.y + '" r="1.9" fill="currentColor" opacity="0.45" stroke="none"/>' +
+      '<circle cx="180" cy="180" r="20" stroke="' + (isGolden ? '#d4a56a' : 'currentColor') + '" stroke-width="' + (isGolden ? '1.25' : '0.75') + '" stroke-dasharray="' + (isGolden ? 'none' : '2 4') + '" opacity="' + (isGolden ? '0.82' : '0.26') + '" fill="none"/>' +
       coreNode +
     '</g>'
   );
@@ -5120,20 +7505,21 @@ function renderDisciplineStageSvg(disciplineId, reaction, slots, options) {
   const alchemySolvent = (options && options.alchemySolvent === 'oil') ? 'oil' : 'water';
   const allPlain = entries.length > 0 && entries.every((e) => e.item && e.item.profile && e.item.profile.domain === 'plain');
 
-  const hasP = Boolean(slots && slots.primary);
-  const hasS = Boolean(slots && slots.secondary);
-  const hasM = Boolean(slots && slots.medium);
-  const hasC = Boolean(slots && slots.catalyst);
+  const hasP = normalizeSlotItems(slots && slots.primary).length > 0;
+  const hasS = normalizeSlotItems(slots && slots.secondary).length > 0;
+  const hasM = normalizeSlotItems(slots && slots.medium).length > 0;
+  const hasC = normalizeSlotItems(slots && slots.catalyst).length > 0;
 
-  // Determine dominant & secondary luminary hues for subsurface mist veil (L1)
   const domLums = (reaction && Array.isArray(reaction.dominantLuminaries)) ? reaction.dominantLuminaries : [];
   const activeLumSet = new Set();
+  const activeStarSet = new Set();
   for (let i = 0; i < entries.length; i++) {
     const stars = entries[i].item && entries[i].item.profile && Array.isArray(entries[i].item.profile.stars)
       ? entries[i].item.profile.stars
       : [];
     for (let j = 0; j < stars.length; j++) {
       if (stars[j] && stars[j].luminary) activeLumSet.add(stars[j].luminary);
+      if (stars[j] && stars[j].starName) activeStarSet.add(stars[j].starName);
     }
   }
 
@@ -5151,28 +7537,24 @@ function renderDisciplineStageSvg(disciplineId, reaction, slots, options) {
     secondaryHue = '#6d6962';
   }
 
-  // Deterministic rotation angle for the astrolabe dial (aligns dominant luminary smoothly toward North)
   const primaryLumObj = domLums[0] ? LUMINARY_ORDER.find((l) => l.id === domLums[0].id) : null;
   const dialRotateDeg = (!allPlain && primaryLumObj) ? Number((-primaryLumObj.angle).toFixed(2)) : 0;
 
-  // Mist centers drift apart on clash, intertwine on harmonic/sublimation
-  const mistA = visualState === 'clash' ? { cx: 92, cy: 96, r: 66 } : { cx: 112, cy: 112, r: 74 };
-  const mistB = visualState === 'clash' ? { cx: 168, cy: 164, r: 66 } : { cx: 150, cy: 148, r: 72 };
-  const mistOpacity = entries.length === 0 ? '0.11' : (allPlain ? '0.13' : '0.26');
+  const mistA = visualState === 'clash' ? { cx: 126, cy: 132, r: 92 } : { cx: 155, cy: 155, r: 102 };
+  const mistB = visualState === 'clash' ? { cx: 234, cy: 228, r: 92 } : { cx: 205, cy: 205, r: 98 };
+  const mistOpacity = entries.length === 0 ? '0.12' : (allPlain ? '0.14' : '0.28');
 
-  // Four hairline conduits linking center astrolabe to surrounding satellite slots
   const tethers =
     '<g class="aoc-svg-tethers">' +
-      '<line class="aoc-tether' + (hasP ? ' aoc-tether-active' : '') + '" data-aoc-tether="primary" x1="54" y1="54" x2="10" y2="10"/>' +
-      '<line class="aoc-tether' + (hasS ? ' aoc-tether-active' : '') + '" data-aoc-tether="secondary" x1="206" y1="54" x2="250" y2="10"/>' +
-      '<line class="aoc-tether' + (hasM ? ' aoc-tether-active' : '') + '" data-aoc-tether="medium" x1="54" y1="206" x2="10" y2="250"/>' +
-      '<line class="aoc-tether' + (hasC ? ' aoc-tether-active' : '') + '" data-aoc-tether="catalyst" x1="206" y1="206" x2="250" y2="250"/>' +
+      '<line class="aoc-tether' + (hasP ? ' aoc-tether-active' : '') + '" data-aoc-tether="primary" x1="72" y1="72" x2="10" y2="10"/>' +
+      '<line class="aoc-tether' + (hasS ? ' aoc-tether-active' : '') + '" data-aoc-tether="secondary" x1="288" y1="72" x2="350" y2="10"/>' +
+      '<line class="aoc-tether' + (hasM ? ' aoc-tether-active' : '') + '" data-aoc-tether="medium" x1="72" y1="288" x2="10" y2="350"/>' +
+      '<line class="aoc-tether' + (hasC ? ' aoc-tether-active' : '') + '" data-aoc-tether="catalyst" x1="288" y1="288" x2="350" y2="350"/>' +
     '</g>';
 
-  // L1: Subsurface Mist Veil
   const defs =
     '<defs>' +
-      '<clipPath id="aoc-astrolabe-clip"><circle cx="130" cy="130" r="102"/></clipPath>' +
+      '<clipPath id="aoc-astrolabe-clip"><circle cx="180" cy="180" r="146"/></clipPath>' +
       '<radialGradient id="aoc-veil-grad-a" cx="50%" cy="50%" r="50%">' +
         '<stop offset="0%" stop-color="' + primaryHue + '" stop-opacity="0.9"/>' +
         '<stop offset="65%" stop-color="' + primaryHue + '" stop-opacity="0.22"/>' +
@@ -5191,44 +7573,40 @@ function renderDisciplineStageSvg(disciplineId, reaction, slots, options) {
       '<circle class="aoc-mist-orb-b" cx="' + mistB.cx + '" cy="' + mistB.cy + '" r="' + mistB.r + '" fill="url(#aoc-veil-grad-b)" stroke="none"/>' +
     '</g>';
 
-  // L2: Outer hairline bezels + rotating 7-luminary ecliptic dial
   const lumGlyphs = allPlain
     ? ''
     : LUMINARY_ORDER.map((lum) => {
-        const pt = polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 91, lum.angle);
+        const pt = polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 136, lum.angle);
         return renderMiniLuminaryGlyph(lum.id, pt.x, pt.y, activeLumSet.has(lum.id));
       }).join('');
 
   const layerDial =
     '<g class="aoc-astro-bezel">' +
-      '<circle cx="130" cy="130" r="111" stroke="currentColor" stroke-width="0.65" opacity="0.24" fill="none"/>' +
-      '<circle cx="130" cy="130" r="102" stroke="currentColor" stroke-width="0.85" opacity="0.34" fill="none"/>' +
-      '<circle cx="130" cy="130" r="81" stroke="currentColor" stroke-width="0.65" stroke-dasharray="1.5 5" opacity="0.26" fill="none"/>' +
-      '<path d="M130 14v7M130 239v7M14 130h7M239 130h7" stroke="currentColor" stroke-width="1" opacity="0.48"/>' +
+      '<circle cx="180" cy="180" r="159" stroke="currentColor" stroke-width="0.7" opacity="0.24" fill="none"/>' +
+      '<circle cx="180" cy="180" r="146" stroke="currentColor" stroke-width="0.9" opacity="0.36" fill="none"/>' +
+      '<path d="M180 12v9M180 339v9M12 180h9M339 180h9" stroke="currentColor" stroke-width="1.1" opacity="0.5"/>' +
       CACHED_DIAL_TICKS +
     '</g>' +
     '<g class="aoc-astrolabe-dial" style="transform:rotate(' + dialRotateDeg + 'deg);">' +
       lumGlyphs +
     '</g>';
 
-  // L3: Geometric Chord Web
-  const layerChords = buildChordWebLayer(entries, flags, visualState, allPlain);
-
-  // L4: Tri-Prima Barycenter Compass
+  const layer26Stars = build26StarRingLayer(activeStarSet, allPlain);
+  const layerChords = buildDirectedChordWebLayer(slots, reaction, flags, visualState, allPlain);
   const layerBarycenter = buildBarycenterLayer(reaction, visualState, allPlain);
-
-  // L5: Etched Discipline Micro-Watermark
   const layerWatermark = buildDisciplineWatermark(disc, alchemySolvent);
 
   return (
-    '<svg class="aoc-stage-svg aoc-astrolabe-svg" viewBox="0 0 260 260" fill="none" stroke-linecap="round" stroke-linejoin="round"' +
+    '<svg class="aoc-stage-svg aoc-astrolabe-svg" viewBox="0 0 360 360" fill="none" stroke-linecap="round" stroke-linejoin="round"' +
       ' data-aoc-stage-discipline="' + disc + '" data-aoc-stage-state="' + visualState + '"' +
       ' data-aoc-solvent="' + (disc === 'alchemy' ? alchemySolvent : 'none') + '"' +
+      ' data-aoc-volatility="' + (Number(reaction && reaction.volatility) || 0) + '"' +
       ' data-aoc-slot-count="' + entries.length + '" aria-hidden="true">' +
       defs +
       tethers +
       layerMist +
       layerDial +
+      layer26Stars +
       layerChords +
       layerBarycenter +
       layerWatermark +
@@ -5459,8 +7837,8 @@ const AOC_WORKBENCH_CSS = `
 
 .aoc-shell {
   position: relative;
-  width: min(1120px, calc(100vw - 32px));
-  height: min(720px, calc(100vh - 32px));
+  width: min(1120px, calc(100vw - 24px));
+  height: min(708px, calc(100vh - 24px));
   max-width: 100%;
   max-height: 100%;
   display: flex;
@@ -5535,11 +7913,6 @@ const AOC_WORKBENCH_CSS = `
     -webkit-backdrop-filter: blur(14px) saturate(125%);
     backdrop-filter: blur(14px) saturate(125%);
   }
-  .aoc-shell {
-    background: var(--aoc-shell-bg);
-    -webkit-backdrop-filter: blur(16px) saturate(125%);
-    backdrop-filter: blur(16px) saturate(125%);
-  }
   .aoc-popover,
   .aoc-inspector-drawer {
     background: var(--aoc-popover-bg);
@@ -5594,16 +7967,22 @@ const AOC_WORKBENCH_CSS = `
 }
 
 .aoc-header-left,
-.aoc-header-center,
 .aoc-header-right {
   display: flex;
   align-items: center;
   gap: 6px;
   min-width: 0;
+  flex-shrink: 0;
 }
 
 .aoc-header-center {
-  flex: 0 1 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
 }
 
 /* Graphical 4-Discipline Switcher */
@@ -5682,7 +8061,7 @@ const AOC_WORKBENCH_CSS = `
 
 .aoc-sky-select {
   height: 28px;
-  max-width: 158px;
+  max-width: 102px;
   min-width: 0;
   padding: 0 7px;
   border-radius: 7px;
@@ -5878,7 +8257,7 @@ const AOC_WORKBENCH_CSS = `
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: 236px minmax(0, 1fr) 172px;
+  grid-template-columns: 244px minmax(0, 1fr) 186px;
   overflow: hidden;
   transition: grid-template-columns 220ms ease;
 }
@@ -6435,21 +8814,15 @@ select.aoc-input {
   color: var(--aoc-accent-contrast);
 }
 
-/* Central Interactive Arena: Left Slots | Center Animated Vessel | Right Slots */
+/* Central Interactive Arena: Vast 356px Astrolabe + 4 Orbital Morphing Corner Pods */
 .aoc-arena {
+  position: relative;
   flex: 1 1 auto;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 224px minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-}
-
-.aoc-slot-col {
+  min-height: 364px;
   display: flex;
-  flex-direction: column;
-  gap: 14px;
-  min-width: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 4px;
 }
 
 .aoc-stage-center {
@@ -6458,13 +8831,13 @@ select.aoc-input {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  z-index: 1;
 }
 
 .aoc-stage-wrap {
   position: relative;
-  width: 232px;
-  height: 232px;
+  width: 356px;
+  height: 356px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -6492,10 +8865,10 @@ select.aoc-input {
 }
 
 .aoc-sigil-phantom-layer svg {
-  width: 148px;
-  height: 148px;
+  width: 172px;
+  height: 172px;
   stroke-width: 1.55;
-  filter: drop-shadow(0 0 24px var(--aoc-sigil-color, var(--aoc-vessel-hue)));
+  filter: drop-shadow(0 0 26px var(--aoc-sigil-color, var(--aoc-vessel-hue)));
 }
 
 .aoc-sigil-phantom-main {
@@ -6508,11 +8881,11 @@ select.aoc-input {
 
 .aoc-stage-aura {
   position: absolute;
-  inset: 18px;
+  inset: 28px;
   border-radius: 999px;
   background: radial-gradient(circle, var(--aoc-vessel-glow) 0%, transparent 72%);
-  filter: blur(22px);
-  opacity: 0.72;
+  filter: blur(26px);
+  opacity: 0.78;
   pointer-events: none;
   z-index: 0;
   animation: aocAuraBreathe 8.5s ease-in-out infinite;
@@ -6521,8 +8894,8 @@ select.aoc-input {
 .aoc-stage-svg {
   position: relative;
   z-index: 1;
-  width: 232px;
-  height: 232px;
+  width: 356px;
+  height: 356px;
   color: var(--aoc-ink);
   overflow: visible;
 }
@@ -6530,13 +8903,18 @@ select.aoc-input {
 .aoc-astrolabe-svg .aoc-astrolabe-dial,
 .aoc-astrolabe-svg .aoc-astro-subl-ring-a,
 .aoc-astrolabe-svg .aoc-astro-subl-ring-b,
+.aoc-astrolabe-svg .aoc-astro-polar-ring,
 .aoc-astrolabe-svg .aoc-astro-mist,
 .aoc-astrolabe-svg .aoc-astro-chords {
-  transform-origin: 130px 130px;
+  transform-origin: 180px 180px;
 }
 
 .aoc-astrolabe-svg .aoc-astrolabe-dial {
   transition: transform 680ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.aoc-astrolabe-svg .aoc-astro-polar-ring {
+  animation: aocSpinSlow 24s linear infinite reverse;
 }
 
 .aoc-astrolabe-svg .aoc-mist-orb-a {
@@ -6713,79 +9091,454 @@ select.aoc-input {
   color: #f6d59e;
 }
 
-#aoc-workbench-overlay[data-aoc-theme="parchment"] .aoc-solvent-switch:not(.is-oil) .aoc-solvent-water {
-  color: #1f5c6e;
+.aoc-theme-parchment .aoc-solvent-switch:not(.is-oil) .aoc-solvent-water {
+  color: #164e5e;
 }
 
-#aoc-workbench-overlay[data-aoc-theme="parchment"] .aoc-solvent-switch.is-oil .aoc-solvent-oil {
+.aoc-theme-parchment .aoc-solvent-switch.is-oil .aoc-solvent-oil {
   color: #7c4c12;
 }
 
-/* Satellite Crystal Slots */
-.aoc-slot {
-  position: relative;
-  border: 1px dashed var(--aoc-border-strong);
-  border-radius: 10px;
-  background: var(--aoc-slot-bg);
-  box-shadow: var(--aoc-rim-highlight);
-  padding: 8px 9px;
-  /* Fixed card height: adding tags must never resize the column and recenter the astrolabe */
-  height: 82px;
-  min-height: 82px;
-  display: flex;
+/* Floating Orbital Star-Orbs + Modern Translucent Stage Expansion */
+@keyframes aocOrbPanelIn {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.aoc-slot-orb {
+  position: absolute;
+  z-index: 5;
+  display: inline-flex;
   flex-direction: column;
-  justify-content: space-between;
+  align-items: center;
   gap: 5px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  color: var(--aoc-ink);
   cursor: pointer;
-  transition: border-color 180ms ease, background 180ms ease, box-shadow 180ms ease;
+  outline: none;
+  transition: opacity 220ms ease, transform 240ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-.aoc-slot:hover,
-.aoc-slot.aoc-slot-dragover {
-  border-color: var(--aoc-accent);
-  background: var(--aoc-card-hover-bg);
+.aoc-slot-orb[data-aoc-corner="tl"] { top: 14px; left: 22px; }
+.aoc-slot-orb[data-aoc-corner="tr"] { top: 14px; right: 22px; }
+.aoc-slot-orb[data-aoc-corner="bl"] { bottom: 14px; left: 22px; }
+.aoc-slot-orb[data-aoc-corner="br"] { bottom: 14px; right: 22px; }
+
+.aoc-arena-has-expanded .aoc-slot-orb {
+  opacity: 0.22;
+  pointer-events: none;
 }
 
-.aoc-slot.aoc-slot-target {
-  border-style: solid;
-  border-color: var(--aoc-accent);
-  box-shadow: 0 0 0 2px var(--aoc-accent-soft), var(--aoc-accent-glow);
+.aoc-orb-sphere {
+  position: relative;
+  width: 60px;
+  height: 60px;
+  border-radius: 999px;
+  border: 1px dashed var(--aoc-border-strong);
+  background: radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.08), rgba(14, 18, 28, 0.72) 70%);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 20px rgba(0, 0, 0, 0.32);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 180ms ease, box-shadow 220ms ease, background 220ms ease;
 }
 
-.aoc-slot.aoc-slot-filled {
+.aoc-theme-parchment .aoc-orb-sphere {
+  background: radial-gradient(circle at 32% 28%, rgba(255, 252, 244, 0.92), rgba(235, 224, 204, 0.84) 72%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 6px 16px rgba(68, 46, 20, 0.14);
+}
+
+.aoc-slot-orb.aoc-slot-filled .aoc-orb-sphere {
   border-style: solid;
   border-color: var(--aoc-border-strong);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 18px rgba(212, 169, 98, 0.16), 0 8px 22px rgba(0, 0, 0, 0.36);
 }
 
-.aoc-slot-head {
+.aoc-slot-orb.aoc-slot-filled[data-aoc-prima="sulfur"] .aoc-orb-sphere {
+  border-color: rgba(232, 134, 84, 0.65);
+  box-shadow: inset 0 1px 0 rgba(255, 220, 190, 0.22), 0 0 20px rgba(226, 118, 66, 0.24), 0 8px 22px rgba(0, 0, 0, 0.34);
+}
+
+.aoc-slot-orb.aoc-slot-filled[data-aoc-prima="mercury"] .aoc-orb-sphere {
+  border-color: rgba(114, 202, 214, 0.65);
+  box-shadow: inset 0 1px 0 rgba(210, 248, 255, 0.22), 0 0 20px rgba(96, 188, 204, 0.24), 0 8px 22px rgba(0, 0, 0, 0.34);
+}
+
+.aoc-slot-orb.aoc-slot-filled[data-aoc-prima="salt"] .aoc-orb-sphere {
+  border-color: rgba(178, 158, 226, 0.65);
+  box-shadow: inset 0 1px 0 rgba(236, 226, 255, 0.22), 0 0 20px rgba(154, 132, 212, 0.24), 0 8px 22px rgba(0, 0, 0, 0.34);
+}
+
+.aoc-slot-orb:hover .aoc-orb-sphere,
+.aoc-slot-orb:focus-visible .aoc-orb-sphere,
+.aoc-slot-orb.aoc-slot-dragover .aoc-orb-sphere {
+  border-style: solid;
+  border-color: var(--aoc-accent);
+  box-shadow: 0 0 0 3px var(--aoc-accent-soft), 0 0 24px rgba(212, 169, 98, 0.32), 0 10px 24px rgba(0, 0, 0, 0.38);
+}
+
+.aoc-slot-orb.aoc-slot-target .aoc-orb-sphere {
+  border-style: solid;
+  border-color: var(--aoc-accent);
+}
+
+.aoc-orb-plus {
+  color: var(--aoc-ink-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.aoc-orb-glyph {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aoc-ink);
+}
+
+.aoc-orb-glyph[data-aoc-prima="sulfur"] { color: #f2a274; }
+.aoc-orb-glyph[data-aoc-prima="mercury"] { color: #8be0ec; }
+.aoc-orb-glyph[data-aoc-prima="salt"] { color: #c8b6f2; }
+.aoc-theme-parchment .aoc-orb-glyph[data-aoc-prima="sulfur"] { color: #b54d1e; }
+.aoc-theme-parchment .aoc-orb-glyph[data-aoc-prima="mercury"] { color: #1a6d7a; }
+.aoc-theme-parchment .aoc-orb-glyph[data-aoc-prima="salt"] { color: #5b4394; }
+
+.aoc-orb-cluster {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 3px;
+  max-width: 44px;
+}
+
+.aoc-orb-count {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--aoc-accent);
+  color: var(--aoc-accent-contrast);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 19px;
+  text-align: center;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.38);
+}
+
+.aoc-orb-req-dot {
+  position: absolute;
+  top: 4px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--aoc-accent);
+  opacity: 0.78;
+}
+
+.aoc-orb-label {
+  font-size: calc(10.5px * var(--aoc-font-scale, 1));
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: var(--aoc-ink-secondary);
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: rgba(10, 14, 22, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  white-space: nowrap;
+}
+
+.aoc-theme-parchment .aoc-orb-label {
+  background: rgba(246, 240, 228, 0.82);
+  border-color: rgba(124, 92, 48, 0.22);
+}
+
+/* Expanded Translucent Stage Panel (shows Astrolabe geometry clearly through light mist glass) */
+.aoc-slot-stage-panel {
+  position: absolute;
+  inset: 6px 8px;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 13px;
+  border-radius: 16px;
+  border: 1px solid rgba(212, 169, 98, 0.30);
+  background: rgba(11, 15, 24, 0.24);
+  backdrop-filter: blur(2px) saturate(110%);
+  -webkit-backdrop-filter: blur(2px) saturate(110%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 12px 30px rgba(0, 0, 0, 0.28);
+}
+
+.aoc-slot-stage-panel.aoc-panel-entering {
+  animation: aocOrbPanelIn 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.aoc-theme-parchment .aoc-slot-stage-panel {
+  border-color: rgba(124, 92, 48, 0.30);
+  background: rgba(248, 242, 230, 0.30);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78), 0 10px 26px rgba(68, 46, 20, 0.14);
+}
+
+.aoc-slot-stage-panel.aoc-slot-dragover {
+  border-color: var(--aoc-accent);
+  box-shadow: 0 0 0 2px var(--aoc-accent-soft), 0 16px 38px rgba(0, 0, 0, 0.44);
+}
+
+.aoc-orb-panel-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 4px;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
-.aoc-slot-title {
-  font-size: calc(11px * var(--aoc-font-scale, 1));
-  font-weight: 700;
+.aoc-orb-panel-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.aoc-orb-panel-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 27px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--aoc-border);
+  background: rgba(255, 255, 255, 0.04);
   color: var(--aoc-ink-secondary);
+  font-size: calc(11.5px * var(--aoc-font-scale, 1));
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+}
+
+.aoc-orb-panel-tab:hover {
+  border-color: var(--aoc-border-strong);
+  color: var(--aoc-ink);
+}
+
+.aoc-orb-panel-tab.aoc-active {
+  border-color: var(--aoc-accent);
+  background: var(--aoc-accent-soft);
+  color: var(--aoc-ink);
+}
+
+.aoc-orb-tab-num {
+  min-width: 15px;
+  height: 15px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.10);
+  font-size: 10px;
+  line-height: 15px;
+  text-align: center;
+}
+
+.aoc-orb-panel-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+.aoc-orb-panel-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.aoc-orb-panel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.aoc-orb-item-row {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.13);
+  background: rgba(13, 18, 30, 0.64);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.aoc-theme-parchment .aoc-orb-item-row {
+  border-color: rgba(124, 92, 48, 0.24);
+  background: rgba(255, 252, 245, 0.76);
+}
+
+.aoc-orb-item-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.aoc-orb-item-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.aoc-orb-item-row .aoc-slot-item-name {
+  font-size: calc(13px * var(--aoc-font-scale, 1));
+  font-weight: 700;
+  color: var(--aoc-ink);
+}
+
+.aoc-orb-item-sub {
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  color: var(--aoc-ink-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.aoc-slot-empty {
+.aoc-orb-panel-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 20px 14px;
+  text-align: center;
+}
+
+.aoc-orb-panel-empty-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 999px;
+  border: 1px dashed var(--aoc-border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aoc-accent);
+}
+
+.aoc-orb-panel-empty-title {
+  font-size: calc(13px * var(--aoc-font-scale, 1));
+  font-weight: 700;
+  color: var(--aoc-ink);
+}
+
+.aoc-orb-panel-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--aoc-border);
+  flex-shrink: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aoc-slot-stage-panel {
+    animation: none;
+  }
+}
+
+.aoc-slot-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 124px;
+  overflow-y: auto;
+}
+
+.aoc-slot-chip {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 6px;
+  border-radius: 7px;
+  border: 1px solid var(--aoc-border);
+  background: rgba(255, 255, 255, 0.03);
+  min-width: 0;
+}
+
+.aoc-slot-chip.aoc-orb-item-row {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 11px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(13, 18, 30, 0.54);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+
+.aoc-theme-parchment .aoc-slot-chip.aoc-orb-item-row {
+  border-color: rgba(124, 92, 48, 0.24);
+  background: rgba(255, 252, 245, 0.72);
+}
+
+.aoc-slot-chip-top {
   display: flex;
   align-items: center;
   gap: 5px;
-  color: var(--aoc-ink-muted);
-  font-size: calc(11px * var(--aoc-font-scale, 1));
-  padding: 6px 0 2px;
+  min-width: 0;
+}
+
+.aoc-slot-chip-top .aoc-thumb-sm {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+}
+
+.aoc-slot-chip-top .aoc-slot-item-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: calc(11.5px * var(--aoc-font-scale, 1));
+  font-weight: 600;
+  color: var(--aoc-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aoc-slot-chip-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-width: 0;
 }
 
 .aoc-slot-filled-body {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
 }
 
@@ -6799,7 +9552,7 @@ select.aoc-input {
 
 .aoc-slot-item-name {
   font-weight: 700;
-  font-size: calc(12.5px * var(--aoc-font-scale, 1));
+  font-size: calc(11.5px * var(--aoc-font-scale, 1));
   color: var(--aoc-ink);
   white-space: nowrap;
   overflow: hidden;
@@ -6809,8 +9562,147 @@ select.aoc-input {
 .aoc-slot-sub {
   display: flex;
   align-items: center;
-  gap: 4px;
+  gap: 3px;
   flex-wrap: wrap;
+}
+
+.aoc-slot-qty-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.aoc-slot-mini-btn {
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border-radius: 4px;
+  border: 1px solid var(--aoc-border);
+  background: var(--aoc-btn-bg);
+  color: var(--aoc-ink-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.aoc-slot-mini-btn:hover {
+  border-color: var(--aoc-accent);
+  color: var(--aoc-ink);
+}
+
+.aoc-slot-qty-num {
+  min-width: 16px;
+  text-align: center;
+  font-size: calc(10.5px * var(--aoc-font-scale, 1));
+  font-weight: 700;
+  color: var(--aoc-ink);
+}
+
+/* v0.4.0 Sky Window Switch, Credentials Pill, Polarization Banner & Volatility Meter */
+.aoc-sky-window-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--aoc-border);
+  background: var(--aoc-btn-bg);
+  color: var(--aoc-ink-secondary);
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.aoc-sky-window-btn.is-open {
+  border-color: var(--aoc-accent);
+  background: var(--aoc-accent-soft);
+  color: var(--aoc-ink);
+}
+
+.aoc-cred-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  max-width: 132px;
+  padding: 0 8px;
+  border-radius: 999px;
+  border: 1px solid var(--aoc-border);
+  background: var(--aoc-panel-bg);
+  color: var(--aoc-ink-secondary);
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.aoc-polar-banner {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(226, 152, 74, 0.45);
+  background: rgba(226, 152, 74, 0.12);
+  color: var(--aoc-ink);
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  line-height: 1.35;
+}
+
+.aoc-vol-meter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 7px;
+  border-radius: 7px;
+  border: 1px solid var(--aoc-border);
+  background: var(--aoc-panel-bg);
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  white-space: nowrap;
+}
+
+.aoc-vol-meter > span {
+  white-space: nowrap;
+}
+
+.aoc-vol-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.aoc-vol-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--aoc-border-strong);
+}
+
+.aoc-vol-dot.is-lit { background: var(--aoc-accent); }
+.aoc-vol-dot.is-hot { background: var(--aoc-bad); }
+
+.aoc-grimoire-tabs {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.aoc-prof-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid var(--aoc-border);
+  background: rgba(212, 165, 106, 0.12);
+  color: var(--aoc-accent);
+  font-size: 10px;
+  font-weight: 700;
 }
 
 /* Compact Target Bar under Arena (strictly baseline-leveled against host select/input resets) */
@@ -6969,13 +9861,29 @@ select.aoc-input {
 }
 
 .aoc-warnings-row {
+  position: absolute;
+  left: 96px;
+  right: 96px;
+  top: 60px;
+  z-index: 9;
   display: flex;
   flex-wrap: wrap;
+  justify-content: center;
   gap: 5px;
-  /* Reserve the same alert band before/after filling slots so the centered stage never jumps */
-  height: 58px;
-  min-height: 58px;
+  max-height: 58px;
   overflow-y: auto;
+  pointer-events: none;
+}
+
+.aoc-warnings-row > * {
+  pointer-events: none;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+}
+
+.aoc-warnings-row:empty {
+  display: none;
 }
 
 .aoc-alert {
@@ -7945,15 +10853,18 @@ select.aoc-input {
     height: 19px;
   }
 
-  /* Mobile Arena: Stage (top) + Compact 2x2 Slots below, natural flow with zero overlap */
+  /* Mobile Arena: Astrolabe (top) + 4 Floating Orbs in a single crisp row below + Full-Stage Glass Expansion */
   .aoc-arena {
+    position: relative;
     flex: 0 0 auto;
     height: auto;
-    min-height: auto;
+    min-height: 296px;
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     align-items: start;
+    justify-items: center;
     gap: 6px;
+    padding: 4px 2px 6px;
   }
 
   .aoc-stage-tray {
@@ -7963,31 +10874,52 @@ select.aoc-input {
   }
 
   .aoc-stage-center {
-    grid-column: 1 / 3;
+    grid-column: 1 / 5;
     order: -1;
-    padding: 2px 0;
+    padding: 0;
   }
 
   .aoc-stage-wrap,
   .aoc-stage-svg {
-    width: 168px;
-    height: 168px;
+    width: 224px;
+    height: 224px;
   }
 
-  .aoc-slot-col {
-    gap: 6px;
+  .aoc-slot-orb,
+  .aoc-slot-orb[data-aoc-corner="tl"],
+  .aoc-slot-orb[data-aoc-corner="tr"],
+  .aoc-slot-orb[data-aoc-corner="bl"],
+  .aoc-slot-orb[data-aoc-corner="br"] {
+    position: static;
+    top: auto;
+    right: auto;
+    bottom: auto;
+    left: auto;
   }
 
-  .aoc-slot {
-    height: 68px;
-    min-height: 68px;
-    padding: 6px 7px;
+  .aoc-orb-sphere {
+    width: 52px;
+    height: 52px;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .aoc-slot-stage-panel {
+    inset: 2px 0;
+    padding: 10px;
+  }
+
+  .aoc-cred-pill,
+  .aoc-actor-pill,
+  .aoc-sky-window-btn .aoc-desktop-text {
+    display: none;
   }
 
   .aoc-warnings-row {
-    height: auto;
-    min-height: 58px;
-    max-height: 72px;
+    left: 8px;
+    right: 8px;
+    top: 46px;
+    max-height: 54px;
   }
 
   .aoc-col-preview {
@@ -8385,6 +11317,7 @@ function createCraftingWorkbench(options) {
     updateBusy: false,
     updateError: '',
     alchemySolvent: prefs.alchemySolvent === 'oil' ? 'oil' : 'water',
+    openSkyWindow: Boolean(prefs.openSkyWindow),
     customPromptEnabled: Boolean(prefs.customPromptEnabled),
     customPromptMode: prefs.customPromptMode === 'append' ? 'append' : 'replace',
     customPromptText: (typeof prefs.customPromptText === 'string' && prefs.customPromptText.trim())
@@ -8400,26 +11333,32 @@ function createCraftingWorkbench(options) {
     invFilter: 'all',
     drawerOpen: false,
     pendingTargetSlot: null,
+    expandedSlot: null,
+    lastRenderedExpandedSlot: null,
     skyPopoverOpen: false,
     settingsPopoverOpen: false,
     preprocessOpen: false,
     inspectorOpen: false,
     blueprintPopoverOpen: false,
+    grimoireTab: 'blueprints',
     preprocessItem: null,
     preprocessMethodId: 'grind',
     preprocessQty: 1,
     slots: {
-      primary: null,
-      secondary: null,
-      medium: null,
-      catalyst: null
+      primary: [],
+      secondary: [],
+      medium: [],
+      catalyst: []
     },
     inventory: [],
     blueprints: [],
+    rawItems: [],
     filteredCount: 0,
     plainCount: 0,
     sourceShape: 'empty',
     actorStats: null,
+    craftCredentials: null,
+    actorGrimoire: null,
     statusMessage: '',
     pendingConfirm: null,
     dropPulseTimer: null,
@@ -8489,7 +11428,7 @@ function createCraftingWorkbench(options) {
             '<button type="button" class="aoc-var-chip" data-aoc-action="insert-prompt-var" data-aoc-value="{{目标}}">{{目标}}</button>' +
             '<button type="button" class="aoc-var-chip" data-aoc-action="insert-prompt-var" data-aoc-value="{{品质}}">{{品质}}</button>' +
             '<button type="button" class="aoc-var-chip" data-aoc-action="insert-prompt-var" data-aoc-value="{{征兆}}">{{征兆}}</button>' +
-            '<button type="button" class="aoc-var-chip" data-aoc-action="insert-prompt-var" data-aoc-value="{{加值}}">{{加值}}</button>' +
+            '<button type="button" class="aoc-var-chip" data-aoc-action="insert-prompt-var" data-aoc-value="{{DC修正}}">{{DC修正}}</button>' +
           '</div>' +
           '<div class="aoc-settings-actions">' +
             '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="reset-custom-prompt">恢复默认</button>' +
@@ -8661,10 +11600,22 @@ function createCraftingWorkbench(options) {
     });
     state.inventory = scanned.items;
     state.blueprints = Array.isArray(scanned.blueprints) ? scanned.blueprints : [];
+    state.rawItems = Array.isArray(scanned.rawItems) ? scanned.rawItems : [];
     state.filteredCount = scanned.filteredCount;
     state.plainCount = scanned.plainCount || 0;
     state.sourceShape = scanned.sourceShape;
     state.actorStats = scanned.actorStats;
+    state.craftCredentials = scanned.craftCredentials || null;
+
+    const actorName = (scanned.craftCredentials && scanned.craftCredentials.actorName) ||
+      (scanned.actorStats && scanned.actorStats.name) || '主角';
+    const loaded = loadActorGrimoire(actorName, win);
+    const synced = syncGrimoireWithBackpack(loaded, state.rawItems);
+    state.actorGrimoire = synced.grimoire;
+    if (synced.promotedRecipes && synced.promotedRecipes.length > 0) {
+      saveActorGrimoire(actorName, synced.grimoire, win);
+      state.statusMessage = '自研秘方已验证转正：' + synced.promotedRecipes.map((r) => '《' + r.targetName + '》').join('、');
+    }
   }
 
   function clearFlyoutTimers() {
@@ -8868,15 +11819,23 @@ function createCraftingWorkbench(options) {
 
   function computeCurrentReaction() {
     const skyContext = provider ? provider.getSkyContext() : null;
+    const verifiedRecipe = findVerifiedSelfRecipe(state.actorGrimoire, {
+      discipline: state.discipline,
+      targetName: state.targetName,
+      slots: state.slots
+    });
     const reaction = evaluateCraftingReaction({
       discipline: state.discipline,
       craftTier: state.craftTier,
       slots: state.slots,
       skyContext,
+      openSkyWindow: state.openSkyWindow,
       targetQuality: state.targetQuality,
       quantity: state.quantity,
       hasBlueprint: state.hasBlueprint,
-      actorStats: state.actorStats
+      hasVerifiedSelfRecipe: Boolean(verifiedRecipe),
+      actorStats: state.actorStats,
+      actorGrimoire: state.actorGrimoire
     });
     const composed = composeBlackboxAndRiddle(reaction, {
       alchemySolvent: state.alchemySolvent
@@ -8893,7 +11852,7 @@ function createCraftingWorkbench(options) {
           customPromptText: state.customPromptText
         })
       : '';
-    return { skyContext, reaction, composed, actionText };
+    return { skyContext, reaction, composed, actionText, verifiedRecipe };
   }
 
   function triggerDropPulse(slotKey, itemEntry) {
@@ -9005,6 +11964,24 @@ function createCraftingWorkbench(options) {
       }
     }
 
+    let credPillHtml = '';
+    const discCred = state.craftCredentials && state.craftCredentials.byDiscipline
+      ? state.craftCredentials.byDiscipline[state.discipline]
+      : null;
+    if (discCred && (discCred.tier > 0 || (discCred.recognizedBonuses && discCred.recognizedBonuses.length > 0))) {
+      const bonusCount = (discCred.recognizedBonuses || []).length;
+      const labelText = discCred.tierLabel + (bonusCount > 0 ? ' · 增益×' + bonusCount : '');
+      const fullTitle = '只读识别角色生产资历（不重复计入神秘学DC修正）：' +
+        [discCred.tierLabel, ...(discCred.sources || []), ...(discCred.recognizedBonuses || []).map((b) => b.label + ' ' + b.note)].join(' / ');
+      credPillHtml = '<span class="aoc-cred-pill aoc-tabular" data-aoc-role="cred-pill" title="' + aocEscapeHtml(fullTitle) + '">' + aocEscapeHtml(labelText) + '</span>';
+    }
+
+    const skyWinBtnHtml =
+      '<button type="button" class="aoc-sky-window-btn' + (state.openSkyWindow ? ' is-open' : '') + '" data-aoc-action="toggle-sky-window" aria-pressed="' + (state.openSkyWindow ? 'true' : 'false') + '" title="室内工坊默认屏蔽天象；点击推开天窗引入室外星潮与气象矩阵">' +
+        renderAocIcon('windowOpen', 12) +
+        '<span class="aoc-desktop-text">' + (state.openSkyWindow ? '已开窗' : '引天象') + '</span>' +
+      '</button>';
+
     const isOpenMode = state.revealMode === 'open';
     $header.innerHTML =
       '<div class="aoc-header-left">' +
@@ -9016,15 +11993,17 @@ function createCraftingWorkbench(options) {
           '<span>' + aocEscapeHtml(skyCapsuleText) + '</span>' +
           renderAocIcon('chevronDown', 12) +
         '</button>' +
+        skyWinBtnHtml +
         manualPresetHtml +
       '</div>' +
       '<div class="aoc-header-right">' +
+        credPillHtml +
         actorPillHtml +
         '<div class="aoc-reveal-switch" role="group" aria-label="炉内预览视角">' +
           '<button type="button" class="aoc-reveal-opt' + (!isOpenMode ? ' aoc-active' : '') + '" data-aoc-action="set-reveal" data-aoc-value="blackbox" title="默认纯黑箱感官模式">' +
             renderAocIcon('eyeClosed', 12) + ' 黑箱' +
           '</button>' +
-          '<button type="button" class="aoc-reveal-opt' + (isOpenMode ? ' aoc-active' : '') + '" data-aoc-action="set-reveal" data-aoc-value="open" title="切换明牌解析三原素与检定加值">' +
+          '<button type="button" class="aoc-reveal-opt' + (isOpenMode ? ' aoc-active' : '') + '" data-aoc-action="set-reveal" data-aoc-value="open" title="切换明牌解析三原素与DC修正">' +
             renderAocIcon('eyeOpen', 12) + ' 明牌' +
           '</button>' +
         '</div>' +
@@ -9428,10 +12407,10 @@ function createCraftingWorkbench(options) {
   function renderStepper(reaction) {
     const shell = getDisciplineShell(state.discipline);
     const hasPreprocessed = reaction.entries.some((e) => e.item.preprocessMeta && e.item.preprocessMeta.applied);
-    const hasPrimary = Boolean(state.slots.primary);
-    const hasSecondary = Boolean(state.slots.secondary);
-    const hasMedium = Boolean(state.slots.medium);
-    const hasCatalyst = Boolean(state.slots.catalyst);
+    const hasPrimary = normalizeSlotItems(state.slots.primary).length > 0;
+    const hasSecondary = normalizeSlotItems(state.slots.secondary).length > 0;
+    const hasMedium = normalizeSlotItems(state.slots.medium).length > 0;
+    const hasCatalyst = normalizeSlotItems(state.slots.catalyst).length > 0;
 
     $stepper.innerHTML = shell.steps.map((step) => {
       let stateCls = '';
@@ -9510,84 +12489,221 @@ function createCraftingWorkbench(options) {
       bodyHtml;
   }
 
-  function renderSlotCard(slotDef) {
+  function renderSlotOrb(slotDef, corner) {
     const key = slotDef.key;
-    const item = state.slots[key];
+    const items = normalizeSlotItems(state.slots[key]);
+    const isExpanded = state.expandedSlot === key;
     const isTarget = state.pendingTargetSlot === key;
-    const cls = 'aoc-slot' + (item ? ' aoc-slot-filled' : '') + (isTarget ? ' aoc-slot-target' : '');
+    const shortTagMap = { primary: '主材', secondary: '副材', medium: '中和媒', catalyst: '引星' };
+    const shortTag = shortTagMap[key] || slotDef.title.slice(0, 2);
+    const totalUseQty = items.reduce((acc, it) => acc + Math.max(1, parseInt(it.useQty, 10) || 1), 0);
 
-    if (!item) {
-      return '<div class="' + cls + '" data-aoc-slot="' + key + '" data-aoc-action="pick-slot">' +
-        '<div class="aoc-slot-head">' +
-          '<span class="aoc-slot-title">' + aocEscapeHtml(slotDef.title) + '</span>' +
-          (slotDef.required ? '<span class="aoc-badge aoc-badge-accent">必填</span>' : '<span class="aoc-badge">选填</span>') +
-        '</div>' +
-        '<div class="aoc-slot-empty">' + renderAocIcon('plus', 13) + ' <span>' + aocEscapeHtml(slotDef.hint) + '</span></div>' +
+    const cls = 'aoc-slot aoc-slot-orb' +
+      (items.length > 0 ? ' aoc-slot-filled' : '') +
+      (isTarget ? ' aoc-slot-target' : '') +
+      (isExpanded ? ' aoc-slot-expanded' : '');
+
+    let coreHtml = '';
+    let leadPrima = 'plain';
+    if (items.length === 0) {
+      coreHtml = '<span class="aoc-orb-plus">' + renderAocIcon('plus', 15) + '</span>';
+    } else if (items.length === 1) {
+      const emb = resolveMaterialVisualEmblem(items[0].profile);
+      leadPrima = emb.prima;
+      coreHtml = '<span class="aoc-orb-glyph aoc-orb-glyph-single" data-aoc-prima="' + emb.prima + '">' +
+        renderAocIcon(emb.key, 24) +
+      '</span>';
+    } else {
+      const emb0 = resolveMaterialVisualEmblem(items[0].profile);
+      leadPrima = emb0.prima;
+      coreHtml = '<span class="aoc-orb-cluster aoc-orb-cluster-' + Math.min(3, items.length) + '">' +
+        items.slice(0, 3).map((it) => {
+          const emb = resolveMaterialVisualEmblem(it.profile);
+          return '<span class="aoc-orb-glyph" data-aoc-prima="' + emb.prima + '">' + renderAocIcon(emb.key, 15) + '</span>';
+        }).join('') +
+      '</span>';
+    }
+
+    const badgeHtml = items.length > 0
+      ? '<span class="aoc-orb-count aoc-tabular">' + (totalUseQty > items.length ? totalUseQty : items.length) + '</span>'
+      : (slotDef.required ? '<span class="aoc-orb-req-dot" aria-hidden="true"></span>' : '');
+
+    const slotItemAttr = items.length > 0
+      ? ' data-aoc-slot-item="' + aocEscapeHtml(items[0].displayName) + '"'
+      : '';
+
+    return '<button type="button" class="' + cls + '" data-aoc-corner="' + corner + '" data-aoc-slot="' + key + '" data-aoc-prima="' + leadPrima + '" data-aoc-action="pick-slot"' + slotItemAttr + ' aria-expanded="' + (isExpanded ? 'true' : 'false') + '" aria-label="' + aocEscapeHtml(slotDef.title + '（已装 ' + items.length + '/' + MAX_ITEMS_PER_SLOT + '）') + '">' +
+      '<span class="aoc-orb-sphere">' +
+        coreHtml +
+        badgeHtml +
+      '</span>' +
+      '<span class="aoc-orb-label">' + aocEscapeHtml(shortTag) + '</span>' +
+    '</button>';
+  }
+
+  function renderExpandedSlotPanel(shell) {
+    const key = state.expandedSlot;
+    if (!key || !shell.slots[key]) {
+      state.lastRenderedExpandedSlot = null;
+      return '';
+    }
+    const shouldAnimate = state.lastRenderedExpandedSlot !== key;
+    state.lastRenderedExpandedSlot = key;
+    const slotDef = shell.slots[key];
+    const items = normalizeSlotItems(state.slots[key]);
+    const slotOrder = ['primary', 'secondary', 'medium', 'catalyst'];
+
+    const tabsHtml = slotOrder.map((sk) => {
+      const def = shell.slots[sk];
+      const cnt = normalizeSlotItems(state.slots[sk]).length;
+      const act = sk === key ? ' aoc-active' : '';
+      return '<button type="button" class="aoc-orb-panel-tab' + act + '" data-aoc-action="expand-slot" data-aoc-slot="' + sk + '">' +
+        '<span>' + aocEscapeHtml(def.title) + '</span>' +
+        '<span class="aoc-orb-tab-num aoc-tabular">' + cnt + '</span>' +
+      '</button>';
+    }).join('');
+
+    let bodyHtml = '';
+    if (items.length === 0) {
+      bodyHtml =
+        '<div class="aoc-orb-panel-empty">' +
+          '<div class="aoc-orb-panel-empty-icon">' + renderAocIcon('plus', 18) + '</div>' +
+          '<div class="aoc-orb-panel-empty-title">' + aocEscapeHtml(slotDef.title) + ' 尚未投入原料</div>' +
+          '<div class="aoc-muted">' + aocEscapeHtml(slotDef.hint) + ' · 支持同槽混投最多 ' + MAX_ITEMS_PER_SLOT + ' 种材料，点击左侧素材匣或直接拖入此处</div>' +
+          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-active aoc-mobile-only" data-aoc-action="open-drawer">' +
+            renderAocIcon('drawer', 12) + ' 打开素材匣选材' +
+          '</button>' +
+        '</div>';
+    } else {
+      bodyHtml = '<div class="aoc-orb-panel-list">' +
+        items.map((item, idx) => {
+          const prepBadge = item.preprocessMeta && item.preprocessMeta.applied
+            ? '<span class="aoc-badge aoc-badge-good">前道·' + aocEscapeHtml(item.preprocessMeta.methodLabel) + '</span>'
+            : '';
+          const prof = getMaterialProficiency(state.actorGrimoire, item.profile && item.profile.name);
+          const profBadge = prof && prof.tier > 0
+            ? '<span class="aoc-prof-tag">' + aocEscapeHtml(prof.label) + '</span>'
+            : '';
+          const stars = (item.profile && Array.isArray(item.profile.stars)) ? item.profile.stars : [];
+          const starText = stars.length > 0
+            ? stars.map((s) => s.starName).join(' / ')
+            : (item.profile && item.profile.domain === 'plain' ? '凡尘原料' : '');
+          const occultSub = [starText, item.profile && item.profile.essenceHead].filter(Boolean).join(' · ');
+
+          return '<div class="aoc-slot-chip aoc-orb-item-row" data-aoc-slot="' + key + '" data-aoc-item-idx="' + idx + '" data-aoc-slot-item="' + aocEscapeHtml(item.displayName) + '">' +
+            renderMaterialThumb(item.profile, false) +
+            '<div class="aoc-orb-item-main">' +
+              '<div class="aoc-orb-item-head">' +
+                '<span class="aoc-slot-item-name">' + aocEscapeHtml(item.displayName) + '</span>' +
+                '<span class="aoc-badge aoc-badge-accent aoc-tabular">' + aocEscapeHtml(item.quality) + '</span>' +
+                prepBadge +
+                profBadge +
+              '</div>' +
+              (occultSub ? '<div class="aoc-orb-item-sub">' + aocEscapeHtml(occultSub) + '</div>' : '') +
+            '</div>' +
+            '<div class="aoc-slot-qty-ctrl">' +
+              '<button type="button" class="aoc-slot-mini-btn" data-aoc-action="adjust-slot-qty" data-aoc-slot="' + key + '" data-aoc-value="' + idx + ':-1" aria-label="减少一件">' + renderAocIcon('minus', 10) + '</button>' +
+              '<span class="aoc-slot-qty-num aoc-tabular">' + (item.useQty || 1) + '</span>' +
+              '<button type="button" class="aoc-slot-mini-btn" data-aoc-action="adjust-slot-qty" data-aoc-slot="' + key + '" data-aoc-value="' + idx + ':1" aria-label="增加一件">' + renderAocIcon('plus', 10) + '</button>' +
+              '<button type="button" class="aoc-slot-mini-btn" data-aoc-action="peek-slot" data-aoc-slot="' + key + '" data-aoc-value="' + idx + '" aria-label="查看详情">' + renderAocIcon('loupe', 10) + '</button>' +
+              '<button type="button" class="aoc-slot-mini-btn aoc-slot-mini-close" data-aoc-action="remove-slot-item" data-aoc-slot="' + key + '" data-aoc-value="' + idx + '" aria-label="移出材料">' + renderAocIcon('close', 10) + '</button>' +
+            '</div>' +
+          '</div>';
+        }).join('') +
       '</div>';
     }
 
-    const prepBadge = item.preprocessMeta && item.preprocessMeta.applied
-      ? '<span class="aoc-badge aoc-badge-good">前道</span>'
-      : '';
-    const slotMiniTags = renderInlineMiniTags(item, 1);
-
-    return '<div class="' + cls + '" data-aoc-slot="' + key + '" data-aoc-action="pick-slot" data-aoc-slot-item="' + aocEscapeHtml(item.displayName) + '">' +
-      '<div class="aoc-slot-head">' +
-        '<span class="aoc-slot-title">' + aocEscapeHtml(slotDef.title) + '</span>' +
-        '<span class="aoc-inv-top-right">' +
-          '<button type="button" class="aoc-peek-btn" data-aoc-action="peek-slot" data-aoc-slot="' + key + '" aria-label="查看槽位材料详情">' + renderAocIcon('loupe', 11) + '</button>' +
-          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-slot" data-aoc-slot="' + key + '" aria-label="清空槽位" style="min-height:20px;padding:0 4px;">' + renderAocIcon('close', 11) + '</button>' +
-        '</span>' +
-      '</div>' +
-      '<div class="aoc-slot-filled-body">' +
-        renderMaterialThumb(item.profile, true) +
-        '<div class="aoc-slot-meta">' +
-          '<div class="aoc-slot-item-name">' + aocEscapeHtml(item.displayName) + '</div>' +
-          '<div class="aoc-slot-sub">' +
-            '<span class="aoc-badge aoc-tabular">' + aocEscapeHtml(item.quality) + ' ×' + (item.useQty || 1) + '</span>' +
-            prepBadge +
-            slotMiniTags +
-          '</div>' +
+    return '<div class="aoc-slot aoc-slot-stage-panel' + (shouldAnimate ? ' aoc-panel-entering' : '') + '" data-aoc-role="slot-stage-panel" data-aoc-slot="' + key + '">' +
+      '<div class="aoc-orb-panel-head">' +
+        '<div class="aoc-orb-panel-tabs">' + tabsHtml + '</div>' +
+        '<div class="aoc-orb-panel-actions">' +
+          (items.length > 0
+            ? '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-slot" data-aoc-slot="' + key + '" aria-label="清空本槽">' + renderAocIcon('trash', 11) + ' 清空</button>'
+            : '') +
+          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="collapse-slot" aria-label="收起悬浮槽">' + renderAocIcon('close', 12) + '</button>' +
         '</div>' +
+      '</div>' +
+      '<div class="aoc-orb-panel-body">' + bodyHtml + '</div>' +
+      '<div class="aoc-orb-panel-foot">' +
+        '<span class="aoc-muted">当前装填 ' + items.length + '/' + MAX_ITEMS_PER_SLOT + ' · 左侧点选或拖入原料可继续追加</span>' +
+        '<button type="button" class="aoc-btn aoc-btn-sm" data-aoc-action="collapse-slot">收起回星盘</button>' +
       '</div>' +
     '</div>';
   }
 
   function renderBlueprintPopover() {
     const bps = Array.isArray(state.blueprints) ? state.blueprints : [];
-    if (bps.length > 0) {
+    const selfRecipes = (state.actorGrimoire && Array.isArray(state.actorGrimoire.recipes)) ? state.actorGrimoire.recipes : [];
+    const totalCount = bps.length + selfRecipes.length;
+
+    if (totalCount > 0) {
       $bpPillSlot.innerHTML =
-        '<button type="button" class="aoc-btn aoc-btn-sm aoc-bp-pill" data-aoc-action="toggle-bp-popover" title="查看背包已持有的生产图纸">' +
-          renderAocIcon('scroll', 12) + ' 图纸库(' + bps.length + ')' +
+        '<button type="button" class="aoc-btn aoc-btn-sm aoc-bp-pill" data-aoc-action="toggle-bp-popover" title="查看背包图纸与角色自研秘方簿">' +
+          renderAocIcon('book', 12) + ' 秘方/图纸(' + totalCount + ')' +
         '</button>';
     } else {
       $bpPillSlot.innerHTML = '';
       state.blueprintPopoverOpen = false;
     }
 
-    $bpPopover.classList.toggle('aoc-visible', Boolean(state.blueprintPopoverOpen && bps.length > 0));
-    if (!state.blueprintPopoverOpen || bps.length === 0) return;
+    $bpPopover.classList.toggle('aoc-visible', Boolean(state.blueprintPopoverOpen && totalCount > 0));
+    if (!state.blueprintPopoverOpen || totalCount === 0) return;
 
-    const cardsHtml = bps.map((bp, idx) => {
-      const matHint = bp.mentionedMaterials && bp.mentionedMaterials.length > 0
-        ? '<div class="aoc-muted">提及原料：' + aocEscapeHtml(bp.mentionedMaterials.join(' · ')) + '</div>'
-        : '';
-      return '<div class="aoc-bp-card">' +
-        '<div class="aoc-bp-card-head">' +
-          '<span class="aoc-bp-card-title">' + aocEscapeHtml(bp.name) + ' <span class="aoc-badge aoc-badge-accent">' + aocEscapeHtml(bp.quality) + '</span></span>' +
-          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-active" data-aoc-action="apply-blueprint" data-aoc-value="' + idx + '">套用目标</button>' +
-        '</div>' +
-        (bp.summary ? '<div class="aoc-bp-card-summary">' + aocEscapeHtml(bp.summary) + '</div>' : '') +
-        matHint +
-      '</div>';
-    }).join('');
+    const activeTab = (state.grimoireTab === 'recipes' && selfRecipes.length > 0) || bps.length === 0 ? 'recipes' : 'blueprints';
+
+    let bodyHtml = '';
+    if (activeTab === 'blueprints') {
+      bodyHtml = bps.length > 0
+        ? bps.map((bp, idx) => {
+            const matHint = bp.mentionedMaterials && bp.mentionedMaterials.length > 0
+              ? '<div class="aoc-muted">提及原料：' + aocEscapeHtml(bp.mentionedMaterials.join(' · ')) + '</div>'
+              : '';
+            return '<div class="aoc-bp-card">' +
+              '<div class="aoc-bp-card-head">' +
+                '<span class="aoc-bp-card-title">' + aocEscapeHtml(bp.name) + ' <span class="aoc-badge aoc-badge-accent">' + aocEscapeHtml(bp.quality) + '</span></span>' +
+                '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-active" data-aoc-action="apply-blueprint" data-aoc-value="' + idx + '">套用目标</button>' +
+              '</div>' +
+              (bp.summary ? '<div class="aoc-bp-card-summary">' + aocEscapeHtml(bp.summary) + '</div>' : '') +
+              matHint +
+            '</div>';
+          }).join('')
+        : '<div class="aoc-muted">背包暂无标准生产图纸。</div>';
+    } else {
+      bodyHtml = selfRecipes.length > 0
+        ? selfRecipes.map((rec) => {
+            const badgeHtml = rec.status === 'verified'
+              ? '<span class="aoc-badge aoc-badge-good">已认证 · 可批量</span>'
+              : '<span class="aoc-badge">待验证（成器入包自动转正）</span>';
+            const snap = rec.slotsSnapshot || {};
+            const flatMats = ['primary', 'secondary', 'medium', 'catalyst'].reduce((acc, sk) => {
+              const arr = Array.isArray(snap[sk]) ? snap[sk] : [];
+              for (let k = 0; k < arr.length; k++) acc.push((arr[k].displayName || arr[k].name) + '×' + (arr[k].useQty || 1));
+              return acc;
+            }, []);
+            const matSummary = flatMats.join(' + ');
+            return '<div class="aoc-bp-card">' +
+              '<div class="aoc-bp-card-head">' +
+                '<span class="aoc-bp-card-title">' + aocEscapeHtml(rec.targetName) + ' ' + badgeHtml + '</span>' +
+                '<span class="aoc-inv-top-right">' +
+                  '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-active" data-aoc-action="apply-self-recipe" data-aoc-value="' + aocEscapeHtml(rec.id) + '">一键装填</button>' +
+                  '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="delete-self-recipe" data-aoc-value="' + aocEscapeHtml(rec.id) + '" aria-label="删除自研秘方">' + renderAocIcon('trash', 11) + '</button>' +
+                '</span>' +
+              '</div>' +
+              '<div class="aoc-muted">' + aocEscapeHtml(matSummary) + '</div>' +
+            '</div>';
+          }).join('')
+        : '<div class="aoc-muted">尚无自研秘方，发起一次生产后自动记入本角色手札。</div>';
+    }
 
     $bpPopover.innerHTML =
       '<div class="aoc-inv-title-row">' +
-        '<span class="aoc-section-label">' + renderAocIcon('scroll', 14) + ' 背包已持有图纸（只读识别）</span>' +
+        '<div class="aoc-grimoire-tabs">' +
+          '<button type="button" class="aoc-btn aoc-btn-sm' + (activeTab === 'blueprints' ? ' aoc-btn-active' : '') + '" data-aoc-action="set-grimoire-tab" data-aoc-value="blueprints">背包图纸(' + bps.length + ')</button>' +
+          '<button type="button" class="aoc-btn aoc-btn-sm' + (activeTab === 'recipes' ? ' aoc-btn-active' : '') + '" data-aoc-action="set-grimoire-tab" data-aoc-value="recipes">自研秘方(' + selfRecipes.length + ')</button>' +
+        '</div>' +
         '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="close-popovers">' + renderAocIcon('close', 12) + '</button>' +
       '</div>' +
-      cardsHtml;
+      bodyHtml;
   }
 
   function renderArenaAndTargetBar(reaction, composed) {
@@ -9595,25 +12711,22 @@ function createCraftingWorkbench(options) {
     const stageState = resolveStageVisualState(reaction);
     const bb = composed.blackbox;
 
-    // Update dynamic vessel hue & glow CSS variables on shell
     $shell.style.setProperty('--aoc-vessel-hue', bb.vesselHex || '#6eb5c0');
     $shell.style.setProperty('--aoc-vessel-glow', hexToRgbaGlow(bb.vesselHex || '#6eb5c0', 0.28));
 
+    $arena.classList.toggle('aoc-arena-has-expanded', Boolean(state.expandedSlot));
     $arena.innerHTML =
-      '<div class="aoc-slot-col">' +
-        renderSlotCard(shell.slots.primary) +
-        renderSlotCard(shell.slots.medium) +
-      '</div>' +
+      renderSlotOrb(shell.slots.primary, 'tl') +
+      renderSlotOrb(shell.slots.secondary, 'tr') +
       '<div class="aoc-stage-center">' +
         '<div class="aoc-stage-wrap" data-aoc-stage-state="' + stageState + '">' +
           '<div class="aoc-stage-aura"></div>' +
           renderDisciplineStageSvg(state.discipline, reaction, state.slots, { alchemySolvent: state.alchemySolvent }) +
         '</div>' +
       '</div>' +
-      '<div class="aoc-slot-col">' +
-        renderSlotCard(shell.slots.secondary) +
-        renderSlotCard(shell.slots.catalyst) +
-      '</div>';
+      renderSlotOrb(shell.slots.medium, 'bl') +
+      renderSlotOrb(shell.slots.catalyst, 'br') +
+      renderExpandedSlotPanel(shell);
 
     if ($stageCaption) {
       $stageCaption.innerHTML =
@@ -9676,9 +12789,9 @@ function createCraftingWorkbench(options) {
 
     const headHtml = isOpen
       ? '<div class="aoc-preview-head">' +
-          '<span class="aoc-preview-title">' + renderAocIcon('eyeOpen', 13) + ' 明牌算子与检定加值解析</span>' +
+          '<span class="aoc-preview-title">' + renderAocIcon('eyeOpen', 13) + ' 明牌算子与 DC 修正解析</span>' +
           '<span class="aoc-badge' + (tp.inGoldenMercuryBand ? ' aoc-badge-good' : '') + '">' +
-            (tp.inGoldenMercuryBand ? '黄金汞桥' : '三原素分布') +
+            (reaction.mutationMeta && reaction.mutationMeta.name ? aocEscapeHtml(reaction.mutationMeta.name) : (tp.inGoldenMercuryBand ? '黄金汞桥' : '三原素分布')) +
           '</span>' +
         '</div>'
       : '<div class="aoc-preview-head">' +
@@ -9708,22 +12821,49 @@ function createCraftingWorkbench(options) {
         '</div>' +
       '</div>';
 
+    const vol = Number(reaction.volatility) || 0;
+    const volDots = [1, 2, 3, 4, 5].map((n) => {
+      const cls = n <= vol ? (vol >= 4 ? ' is-hot' : ' is-lit') : '';
+      return '<span class="aoc-vol-dot' + cls + '"></span>';
+    }).join('');
+    const volMeterHtml =
+      '<div class="aoc-vol-meter" title="炉压波动感官">' +
+        '<span>' + renderAocIcon('flame', 11) + ' ' + aocEscapeHtml(bb.volatilityLabel || '平缓可控') + '</span>' +
+        '<span class="aoc-vol-dots" aria-hidden="true">' + volDots + '</span>' +
+      '</div>';
+
+    const polarHtml = reaction.polarization
+      ? '<div class="aoc-polar-banner" data-aoc-role="polarization-banner">' +
+          renderAocIcon('crown', 13) +
+          '<span><strong>' + aocEscapeHtml(reaction.polarization.name) + '</strong>' +
+            (isOpen ? ' · ' + aocEscapeHtml(reaction.polarization.rangeAdvice) : ' · 单极星芒高悬') +
+          '</span>' +
+        '</div>'
+      : '';
+
     let bottomHtml = '';
     if (!isOpen) {
       const fragsHtml = (bb.fragments || []).map((f) => '<span class="aoc-fragment">' + aocEscapeHtml(f) + '</span>').join('');
       bottomHtml =
+        volMeterHtml +
+        polarHtml +
         '<div class="aoc-thermo-wrap">' +
           '<div class="aoc-thermo-bar" title="炉温感应"><div class="aoc-thermo-fill" style="width:' + bb.thermalLevel + '%;"></div></div>' +
           '<div class="aoc-fragment-list">' + fragsHtml + '</div>' +
+          (reaction.ready && bb.lossSensory ? '<div class="aoc-muted" style="font-size:10.5px;line-height:1.35;">' + aocEscapeHtml(bb.lossSensory) + '</div>' : '') +
         '</div>';
     } else {
-      const bonusSignText = reaction.checkBonus > 0
-        ? '检定加成 ' + formatCheckBonus(reaction.checkBonus)
-        : (reaction.checkBonus < 0 ? '检定减值 ' + formatCheckBonus(reaction.checkBonus) : '检定 ±0');
+      const dcMod = Number(reaction.dcMod) || 0;
+      const dcBigText = dcMod < 0
+        ? '配伍 ' + formatDcMod(dcMod) + '（增益）'
+        : (dcMod > 0 ? '配伍 ' + formatDcMod(dcMod) + '（增难）' : '配伍 DC ±0');
       bottomHtml =
-        '<div class="aoc-open-bonus-card" data-aoc-role="open-bonus-banner">' +
-          '<span class="aoc-bonus-big">' + aocEscapeHtml(bonusSignText) + '</span>' +
-          '<span class="aoc-bonus-sub">原版基准 DC 保持不变 (' + reaction.baseDc + ')</span>' +
+        volMeterHtml +
+        polarHtml +
+        '<div class="aoc-open-bonus-card" data-aoc-role="open-bonus-banner" data-aoc-dcmod="' + dcMod + '">' +
+          '<span class="aoc-bonus-big">' + aocEscapeHtml(dcBigText) + '</span>' +
+          '<span class="aoc-bonus-sub">原版基准 DC ' + reaction.baseDc + ' · 保底 ≥' + reaction.dcFloor + '</span>' +
+          (reaction.directedSubstate ? '<span class="aoc-bonus-sub">' + aocEscapeHtml(reaction.directedSubstate.label) + '</span>' : '') +
           (reaction.clampNote ? '<span class="aoc-bonus-sub">' + aocEscapeHtml(reaction.clampNote) + '</span>' : '') +
         '</div>';
     }
@@ -9749,20 +12889,20 @@ function createCraftingWorkbench(options) {
         '</div>' +
         '<div class="aoc-riddle-box">' +
           '<div>' + aocEscapeHtml(bb.sensoryVisual) + '</div>' +
-          '<div class="aoc-muted" style="margin-top:4px;">' + aocEscapeHtml(bb.balanceHint + ' ' + bb.skyWhisper) + '</div>' +
+          '<div class="aoc-muted" style="margin-top:4px;">' + aocEscapeHtml(bb.balanceHint + ' ' + bb.skyWhisper + ' ' + (bb.lossSensory || '')) + '</div>' +
         '</div>';
       return;
     }
 
     const opRowsHtml = reaction.allModifiers.length > 0
       ? reaction.allModifiers.map((op) => {
-          const badgeCls = op.delta > 0 ? 'aoc-badge-good' : 'aoc-badge-danger';
+          const badgeCls = op.delta < 0 ? 'aoc-badge-good' : (op.delta > 0 ? 'aoc-badge-danger' : 'aoc-badge-accent');
           return '<div class="aoc-op-item">' +
-            '<div class="aoc-op-top"><span>' + aocEscapeHtml(op.name) + '</span><span class="aoc-badge ' + badgeCls + '">' + aocEscapeHtml(formatCheckBonusLabel(op.delta)) + '</span></div>' +
+            '<div class="aoc-op-top"><span>' + aocEscapeHtml(op.name) + '</span><span class="aoc-badge ' + badgeCls + '">' + aocEscapeHtml(formatDcModLabel(op.delta)) + '</span></div>' +
             '<div class="aoc-muted">' + aocEscapeHtml(op.detail) + '</div>' +
           '</div>';
         }).join('')
-      : '<div class="aoc-muted">当前未触发特殊神秘学配伍算子（检定 ±0）。</div>';
+      : '<div class="aoc-muted">当前未触发特殊神秘学配伍算子（DC ±0）。</div>';
 
     $inspector.innerHTML =
       '<div class="aoc-inv-title-row">' +
@@ -9857,16 +12997,26 @@ function createCraftingWorkbench(options) {
 
   function pickAutoTargetSlot() {
     if (state.pendingTargetSlot) return state.pendingTargetSlot;
-    if (!state.slots.primary) return 'primary';
-    if (!state.slots.secondary) return 'secondary';
-    if (!state.slots.medium) return 'medium';
-    if (!state.slots.catalyst) return 'catalyst';
+    if (normalizeSlotItems(state.slots.primary).length === 0) return 'primary';
+    if (normalizeSlotItems(state.slots.secondary).length === 0) return 'secondary';
+    if (normalizeSlotItems(state.slots.medium).length === 0) return 'medium';
+    if (normalizeSlotItems(state.slots.catalyst).length === 0) return 'catalyst';
     return 'primary';
   }
 
   function assignItemToSlot(slotKey, itemEntry, assignOpts) {
     if (!itemEntry || ['primary', 'secondary', 'medium', 'catalyst'].indexOf(slotKey) < 0) return false;
-    const check = canAllocateToSlot(state.inventory, state, slotKey, itemEntry, assignOpts);
+    const currentList = normalizeSlotItems(state.slots[slotKey]);
+    const existingIdx = currentList.findIndex((it) =>
+      it.stackId && itemEntry.stackId && it.stackId === itemEntry.stackId &&
+      Boolean(it.preprocessMeta && it.preprocessMeta.applied) === Boolean(itemEntry.preprocessMeta && itemEntry.preprocessMeta.applied)
+    );
+    const shouldReplace = Boolean(assignOpts && assignOpts.replaceSlot) || (existingIdx < 0 && currentList.length >= MAX_ITEMS_PER_SLOT);
+
+    const check = canAllocateToSlot(state.inventory, state, slotKey, itemEntry, {
+      ...(assignOpts || {}),
+      replaceSlot: shouldReplace
+    });
     if (!check.ok) {
       state.statusMessage = check.reason || '该材料可用余量不足，已被其他槽位占用。';
       renderAll();
@@ -9876,10 +13026,18 @@ function createCraftingWorkbench(options) {
       state.preprocessItem = null;
       state.preprocessOpen = false;
     }
-    state.slots[slotKey] = {
-      ...itemEntry,
-      useQty: itemEntry.useQty || 1
-    };
+    if (shouldReplace) {
+      state.slots[slotKey] = [{ ...itemEntry, useQty: itemEntry.useQty || 1 }];
+    } else if (existingIdx >= 0) {
+      const next = currentList.slice();
+      next[existingIdx] = {
+        ...next[existingIdx],
+        useQty: (next[existingIdx].useQty || 1) + (itemEntry.useQty || 1)
+      };
+      state.slots[slotKey] = next;
+    } else {
+      state.slots[slotKey] = [...currentList, { ...itemEntry, useQty: itemEntry.useQty || 1 }];
+    }
     if (slotKey === 'primary' && itemEntry.quality) {
       state.targetQuality = itemEntry.quality;
       $targetQualitySelect.value = state.targetQuality;
@@ -9894,7 +13052,19 @@ function createCraftingWorkbench(options) {
     return true;
   }
 
-  async function dispatchActionText(actionText, mode, sourceLabel) {
+  function recordCurrentAttemptToGrimoire() {
+    const actorName = (state.craftCredentials && state.craftCredentials.actorName) ||
+      (state.actorStats && state.actorStats.name) || '主角';
+    const nextGrim = recordCraftAttempt(state.actorGrimoire, {
+      discipline: state.discipline,
+      targetName: state.targetName,
+      targetQuality: state.targetQuality,
+      slots: state.slots
+    });
+    state.actorGrimoire = saveActorGrimoire(actorName, nextGrim, win);
+  }
+
+  async function dispatchActionText(actionText, mode, sourceLabel, isMainReaction) {
     if (!actionText) return;
     hideItemFlyout(true);
     const res = await writeTextToChatInput(actionText, { mode: mode || 'auto', win });
@@ -9902,7 +13072,8 @@ function createCraftingWorkbench(options) {
       state.pendingConfirm = {
         actionText,
         existingPreview: res.existingPreview || '（已有内容）',
-        sourceLabel: sourceLabel || '生产行动文本'
+        sourceLabel: sourceLabel || '生产行动文本',
+        isMainReaction: Boolean(isMainReaction)
       };
       state.statusMessage = '检测到聊天输入框非空，请选择追加、替换或仅复制。';
       renderAll();
@@ -9910,6 +13081,7 @@ function createCraftingWorkbench(options) {
     }
     state.pendingConfirm = null;
     if (res.status === 'written') {
+      if (isMainReaction) recordCurrentAttemptToGrimoire();
       state.statusMessage = '已将' + (sourceLabel || '生产行动文本') + '填入聊天输入框。';
       renderAll();
       const wrap = overlay.querySelector('.aoc-stage-wrap');
@@ -9928,6 +13100,7 @@ function createCraftingWorkbench(options) {
       return;
     }
     if (res.status === 'copied' || res.status === 'copied-no-textarea') {
+      if (isMainReaction) recordCurrentAttemptToGrimoire();
       state.statusMessage = res.status === 'copied-no-textarea'
         ? '未定位到聊天输入框，已复制到剪贴板。'
         : '已将行动文本复制到剪贴板。';
@@ -9958,6 +13131,7 @@ function createCraftingWorkbench(options) {
         state.skyPopoverOpen = false;
         state.settingsPopoverOpen = false;
         state.blueprintPopoverOpen = false;
+        state.expandedSlot = null;
         if (state.preprocessOpen) {
           state.preprocessOpen = false;
           state.preprocessItem = null;
@@ -10029,10 +13203,62 @@ function createCraftingWorkbench(options) {
         if ($customPromptTextarea) $customPromptTextarea.value = '';
         saveAocPrefs({ customPromptText: '' }, win);
         renderAll();
+      } else if (action === 'toggle-sky-window') {
+        state.openSkyWindow = !state.openSkyWindow;
+        saveAocPrefs({ openSkyWindow: state.openSkyWindow }, win);
+        state.statusMessage = state.openSkyWindow
+          ? '已推开工坊天窗，室外天象与星潮正汇入反应阵列。'
+          : '已闭合工坊天窗，室内静谧庇护屏蔽外界天象波动。';
+        renderAll();
       } else if (action === 'toggle-bp-popover') {
         state.blueprintPopoverOpen = !state.blueprintPopoverOpen;
         state.skyPopoverOpen = false;
         state.settingsPopoverOpen = false;
+        renderAll();
+      } else if (action === 'set-grimoire-tab') {
+        state.grimoireTab = val === 'recipes' ? 'recipes' : 'blueprints';
+        renderBlueprintPopover();
+      } else if (action === 'apply-self-recipe') {
+        const rec = state.actorGrimoire && Array.isArray(state.actorGrimoire.recipes)
+          ? state.actorGrimoire.recipes.find((r) => r.id === val)
+          : null;
+        if (rec) {
+          state.discipline = CRAFT_DISCIPLINES[rec.discipline] ? rec.discipline : state.discipline;
+          state.targetName = rec.targetName || '';
+          $targetNameInput.value = state.targetName;
+          if (rec.quality && QUALITY_TIERS.some((q) => q.id === rec.quality)) {
+            state.targetQuality = rec.quality;
+            $targetQualitySelect.value = state.targetQuality;
+          }
+          state.slots = { primary: [], secondary: [], medium: [], catalyst: [] };
+          const missing = [];
+          const snap = rec.slotsSnapshot || {};
+          const skList = ['primary', 'secondary', 'medium', 'catalyst'];
+          for (let sIdx = 0; sIdx < skList.length; sIdx++) {
+            const sk = skList[sIdx];
+            const arr = Array.isArray(snap[sk]) ? snap[sk] : [];
+            for (let i = 0; i < arr.length; i++) {
+              const m = arr[i];
+              const found = state.inventory.find((it) =>
+                (it.profile && it.profile.name === m.name) || it.displayName === m.displayName || it.displayName === m.name
+              );
+              if (found) {
+                state.slots[sk].push({ ...found, useQty: Math.max(1, m.useQty || 1) });
+              } else {
+                missing.push(m.displayName || m.name);
+              }
+            }
+          }
+          state.blueprintPopoverOpen = false;
+          state.statusMessage = missing.length > 0
+            ? '已装填自研秘方《' + rec.targetName + '》，缺少原料：' + missing.join('、')
+            : '已一键装填自研秘方《' + rec.targetName + '》' + (rec.status === 'verified' ? '（已认证，可批量投产）。' : '（待验证）。');
+          renderAll();
+        }
+      } else if (action === 'delete-self-recipe') {
+        const actorName = (state.craftCredentials && state.craftCredentials.actorName) ||
+          (state.actorStats && state.actorStats.name) || '主角';
+        state.actorGrimoire = saveActorGrimoire(actorName, deleteSelfRecipe(state.actorGrimoire, val), win);
         renderAll();
       } else if (action === 'apply-blueprint') {
         const bpIdx = parseInt(val, 10);
@@ -10067,7 +13293,9 @@ function createCraftingWorkbench(options) {
         }
       } else if (action === 'peek-slot' && slotKey) {
         ev.stopPropagation();
-        const item = state.slots[slotKey];
+        const list = normalizeSlotItems(state.slots[slotKey]);
+        const idx = val != null ? parseInt(val, 10) : 0;
+        const item = list[Number.isFinite(idx) && idx >= 0 ? idx : 0] || list[0];
         const anchor = actionEl.closest('.aoc-slot') || actionEl;
         if (item) {
           const key = item.stackId || item.displayName;
@@ -10076,6 +13304,45 @@ function createCraftingWorkbench(options) {
           } else {
             showItemFlyout(item, anchor, true);
           }
+        }
+      } else if (action === 'adjust-slot-qty' && slotKey && val) {
+        ev.stopPropagation();
+        const parts = String(val).split(':');
+        const idx = parseInt(parts[0], 10);
+        const delta = parseInt(parts[1], 10);
+        const list = normalizeSlotItems(state.slots[slotKey]).slice();
+        const target = list[idx];
+        if (target && Number.isFinite(delta)) {
+          const nextQty = (target.useQty || 1) + delta;
+          if (nextQty <= 0) {
+            list.splice(idx, 1);
+            state.slots[slotKey] = list;
+            state.statusMessage = '';
+            renderAll();
+          } else {
+            const simSlots = { ...state.slots, [slotKey]: list.map((it, i) => (i === idx ? { ...it, useQty: nextQty } : it)) };
+            const simAlloc = computeSlotAllocations(state.inventory, { ...state, slots: simSlots });
+            if (simAlloc.hasShortage) {
+              state.statusMessage = '该材料可用余量不足，无法再增加件数。';
+              renderAll();
+            } else {
+              state.slots[slotKey] = simSlots[slotKey];
+              state.statusMessage = '';
+              renderAll();
+            }
+          }
+        }
+      } else if (action === 'remove-slot-item' && slotKey) {
+        ev.stopPropagation();
+        const idx = parseInt(val, 10);
+        const list = normalizeSlotItems(state.slots[slotKey]).slice();
+        if (Number.isFinite(idx) && idx >= 0 && idx < list.length) {
+          list.splice(idx, 1);
+          state.slots[slotKey] = list;
+          state.pendingConfirm = null;
+          state.statusMessage = '';
+          hideItemFlyout(true);
+          renderAll();
         }
       } else if (action === 'close-flyout') {
         ev.stopPropagation();
@@ -10097,6 +13364,7 @@ function createCraftingWorkbench(options) {
         renderAll();
       } else if (action === 'set-discipline' && CRAFT_DISCIPLINES[val]) {
         state.discipline = val;
+        state.expandedSlot = null;
         const methods = listPreprocessMethods(val);
         state.preprocessMethodId = methods[0].id;
         saveAocPrefs({ discipline: val }, win);
@@ -10106,8 +13374,12 @@ function createCraftingWorkbench(options) {
         saveAocPrefs({ revealMode: state.revealMode }, win);
         renderAll();
         if (state.flyoutItemKey && $flyout.classList.contains('aoc-flyout-visible')) {
+          const allSlotItems = ['primary', 'secondary', 'medium', 'catalyst'].reduce(
+            (acc, k) => acc.concat(normalizeSlotItems(state.slots[k])),
+            []
+          );
           const activeItem = findInventoryByStackId(state.flyoutItemKey) ||
-            Object.values(state.slots).find((s) => s && (s.stackId === state.flyoutItemKey || s.displayName === state.flyoutItemKey));
+            allSlotItems.find((s) => s && (s.stackId === state.flyoutItemKey || s.displayName === state.flyoutItemKey));
           if (activeItem) {
             $flyout.innerHTML = renderItemFlyoutMarkup(activeItem);
           }
@@ -10143,7 +13415,7 @@ function createCraftingWorkbench(options) {
           }
           let target = 'primary';
           if (stepIdx === 1) target = 'primary';
-          else if (stepIdx === 2) target = !state.slots.secondary ? 'secondary' : 'medium';
+          else if (stepIdx === 2) target = normalizeSlotItems(state.slots.secondary).length === 0 ? 'secondary' : 'medium';
           else if (stepIdx === 3) target = 'catalyst';
           state.pendingTargetSlot = target;
           if ((win.innerWidth || 1280) <= 959) {
@@ -10152,10 +13424,24 @@ function createCraftingWorkbench(options) {
           renderAll();
         }
       } else if (action === 'pick-slot' && slotKey) {
-        state.pendingTargetSlot = slotKey;
-        if ((win.innerWidth || 1280) <= 959) {
-          state.drawerOpen = true;
+        if (state.expandedSlot === slotKey) {
+          state.expandedSlot = null;
+        } else {
+          state.expandedSlot = slotKey;
+          state.pendingTargetSlot = slotKey;
         }
+        hideItemFlyout(true);
+        renderAll();
+      } else if (action === 'expand-slot' && slotKey) {
+        ev.stopPropagation();
+        state.expandedSlot = slotKey;
+        state.pendingTargetSlot = slotKey;
+        hideItemFlyout(true);
+        renderAll();
+      } else if (action === 'collapse-slot') {
+        ev.stopPropagation();
+        state.expandedSlot = null;
+        hideItemFlyout(true);
         renderAll();
       } else if (action === 'assign-slot') {
         ev.stopPropagation();
@@ -10163,13 +13449,14 @@ function createCraftingWorkbench(options) {
         if (found) assignItemToSlot(slotKey, found);
       } else if (action === 'clear-slot' && slotKey) {
         ev.stopPropagation();
-        state.slots[slotKey] = null;
+        state.slots[slotKey] = [];
         state.pendingConfirm = null;
         state.statusMessage = '';
         hideItemFlyout(true);
         renderAll();
       } else if (action === 'clear-all-slots') {
-        state.slots = { primary: null, secondary: null, medium: null, catalyst: null };
+        state.slots = { primary: [], secondary: [], medium: [], catalyst: [] };
+        state.expandedSlot = null;
         state.preprocessItem = null;
         state.preprocessOpen = false;
         state.pendingConfirm = null;
@@ -10241,16 +13528,16 @@ function createCraftingWorkbench(options) {
         renderAll();
       } else if (action === 'produce') {
         const { actionText } = computeCurrentReaction();
-        dispatchActionText(actionText, 'auto', '生产制作文本');
+        dispatchActionText(actionText, 'auto', '生产制作文本', true);
       } else if (action === 'copy-action') {
         const { actionText } = computeCurrentReaction();
-        dispatchActionText(actionText, 'copy', '生产制作文本');
+        dispatchActionText(actionText, 'copy', '生产制作文本', true);
       } else if (action === 'confirm-append' && state.pendingConfirm) {
-        dispatchActionText(state.pendingConfirm.actionText, 'append', state.pendingConfirm.sourceLabel);
+        dispatchActionText(state.pendingConfirm.actionText, 'append', state.pendingConfirm.sourceLabel, state.pendingConfirm.isMainReaction);
       } else if (action === 'confirm-replace' && state.pendingConfirm) {
-        dispatchActionText(state.pendingConfirm.actionText, 'replace', state.pendingConfirm.sourceLabel);
+        dispatchActionText(state.pendingConfirm.actionText, 'replace', state.pendingConfirm.sourceLabel, state.pendingConfirm.isMainReaction);
       } else if (action === 'confirm-copy' && state.pendingConfirm) {
-        dispatchActionText(state.pendingConfirm.actionText, 'copy', state.pendingConfirm.sourceLabel);
+        dispatchActionText(state.pendingConfirm.actionText, 'copy', state.pendingConfirm.sourceLabel, state.pendingConfirm.isMainReaction);
       } else if (action === 'confirm-cancel') {
         state.pendingConfirm = null;
         state.statusMessage = '已取消写入，保留原草稿。';
@@ -10283,10 +13570,19 @@ function createCraftingWorkbench(options) {
       const found = findInventoryByStackId(invCard.getAttribute('data-aoc-stack'));
       return found ? { item: found, anchor: invCard } : null;
     }
+    const chipEl = target.closest('.aoc-slot-chip[data-aoc-slot]');
+    if (chipEl) {
+      const slotKey = chipEl.getAttribute('data-aoc-slot');
+      const idx = parseInt(chipEl.getAttribute('data-aoc-item-idx'), 10);
+      const list = slotKey ? normalizeSlotItems(state.slots[slotKey]) : [];
+      const item = list[Number.isFinite(idx) ? idx : 0] || list[0];
+      return item ? { item, anchor: chipEl.closest('.aoc-slot') || chipEl } : null;
+    }
     const filledSlot = target.closest('.aoc-slot-filled[data-aoc-slot]');
     if (filledSlot) {
       const slotKey = filledSlot.getAttribute('data-aoc-slot');
-      const item = slotKey ? state.slots[slotKey] : null;
+      const list = slotKey ? normalizeSlotItems(state.slots[slotKey]) : [];
+      const item = list[0] || null;
       return item ? { item, anchor: filledSlot } : null;
     }
     return null;
@@ -10549,9 +13845,12 @@ function createCraftingWorkbench(options) {
         discipline: state.discipline,
         invScope: state.invScope,
         craftTier: state.craftTier,
+        openSkyWindow: state.openSkyWindow,
         inventoryCount: state.inventory.length,
         blueprintsCount: state.blueprints.length,
         blueprints: state.blueprints,
+        craftCredentials: state.craftCredentials,
+        actorGrimoire: state.actorGrimoire,
         plainCount: state.plainCount,
         filteredCount: state.filteredCount,
         sourceShape: state.sourceShape,

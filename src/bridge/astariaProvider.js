@@ -11,88 +11,195 @@ const {
   buildMatcherIndex,
   matchInventoryItem
 } = require('../core/itemMatcher.js');
-const { resolveTopWindow } = require('./hostBridge.js');
+const { resolveTopWindow, readHostStatData } = require('./hostBridge.js');
+
+const WEEKDAY_CN_MAP = Object.freeze({
+  '日': 0, '天': 0, '七': 0,
+  '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6
+});
+
+function inferBasicWeatherType(label, envAxes) {
+  const s = String(label || '');
+  if (/雷|电|闪电|雷暴|惊雷|磁暴/.test(s)) return 'thunder';
+  if (/雪|暴雪|冰晶|寒潮|霜帷|暴风雪|冰雹/.test(s)) return 'snow';
+  if (/雾|霾|霭|迷雾|晨雾|薄雾/.test(s)) return 'fog';
+  if (/雨|骤雨|细雨|暴雨|阵雨|梅雨|毛雨/.test(s)) return 'rain';
+  if (envAxes && typeof envAxes.celsius === 'number' && envAxes.celsius <= -6) return 'snow';
+  return 'clear';
+}
+
+function parseWorldTimeSignals(statData) {
+  if (!statData || typeof statData !== 'object') return null;
+  const world = statData.世界 || statData.环境 || statData;
+  const rawTime = world && (world.时间 || world.当前时间 || world.日期);
+  const text = Array.isArray(rawTime) ? String(rawTime[0] || '') : String(rawTime || '');
+  if (!text) return null;
+
+  let month = null;
+  let day = null;
+  let weekday = null;
+  let hour = null;
+  let minute = null;
+
+  const md = text.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
+  if (md) {
+    month = parseInt(md[1], 10);
+    day = parseInt(md[2], 10);
+  } else {
+    const iso = text.match(/\d{3,4}[-/.](\d{1,2})[-/.](\d{1,2})/);
+    if (iso) {
+      month = parseInt(iso[1], 10);
+      day = parseInt(iso[2], 10);
+    }
+  }
+  const wk = text.match(/(?:星期|周)([日天一二三四五六七])/);
+  if (wk && WEEKDAY_CN_MAP[wk[1]] != null) {
+    weekday = WEEKDAY_CN_MAP[wk[1]];
+  }
+  const hm = text.match(/(\d{1,2})\s*[:：]\s*(\d{2})/);
+  if (hm) {
+    hour = parseInt(hm[1], 10);
+    minute = parseInt(hm[2], 10);
+  }
+  let period = null;
+  if (hour != null) {
+    if (hour >= 5 && hour < 10) period = 'morning';
+    else if (hour >= 10 && hour < 16) period = 'noon';
+    else if (hour >= 16 && hour < 20) period = 'dusk';
+    else period = 'night';
+  } else if (/晨|破晓|早/.test(text)) period = 'morning';
+  else if (/午|正午|昼/.test(text)) period = 'noon';
+  else if (/昏|傍晚|暮/.test(text)) period = 'dusk';
+  else if (/夜|子夜|晚/.test(text)) period = 'night';
+
+  if (month == null && weekday == null && hour == null && !period) return null;
+  return { month, day, weekday, hour, minute, period };
+}
 
 const MANUAL_SKY_PRESETS = aocDeepFreeze({
   none: {
     id: 'none',
     label: '离线均衡（无天时修正）',
     ready: false,
+    weatherType: 'clear',
     time: null,
     location: { regionName: '独立工作台', gateMode: 'sanctuary' },
     activeSkyOccult: [],
     ephemeris: null
   },
+  'morning-rain': {
+    id: 'morning-rain',
+    label: '模拟：朝雨润木（晨 · 雨）',
+    ready: true,
+    weatherType: 'rain',
+    time: { month: 4, day: 12, weekday: 2, hour: 7, minute: 30, period: 'morning' },
+    location: { regionName: '草木温室', gateMode: 'wild' },
+    activeSkyOccult: [{ source: 'weather', name: '朝雨润木', essenceHead: '润泽', stars: [{ starName: '破晓星', luminary: 'venus', tier: 'secondary' }], extremeTag: null }],
+    ephemeris: { active: true, threeMoons: {}, highlightedStars: [{ starName: '破晓星', luminary: 'venus', tier: 'secondary' }] }
+  },
   'red-moon': {
     id: 'red-moon',
-    label: '模拟：赤月盈满之夜',
+    label: '模拟：赤月盈满之夜（夜 · 晴）',
     ready: true,
-    time: { month: 7, day: 14, period: 'night' },
+    weatherType: 'clear',
+    time: { month: 7, day: 14, weekday: 0, hour: 22, minute: 0, period: 'night' },
     location: { regionName: '试演天幕', gateMode: 'wild' },
     activeSkyOccult: [],
     ephemeris: {
       active: true,
       threeMoons: {
-        redMoon: { visible: true, phaseText: '赤月盈满', tidalStrength: 2 },
-        silverMoon: { visible: true, phaseText: '弦月', tidalStrength: 0 },
-        cyanMoon: { visible: true, phaseText: '弦月', tidalStrength: 0 }
+        redMoon: { visible: true, illum: 96, phaseText: '赤月盈满', tidalStrength: 2 },
+        silverMoon: { visible: true, illum: 48, phaseText: '弦月', tidalStrength: 0 },
+        cyanMoon: { visible: true, illum: 50, phaseText: '弦月', tidalStrength: 0 }
       },
       highlightedStars: [{ starName: '赤月', luminary: 'mars', tier: 'secondary' }]
     }
   },
   'silver-moon': {
     id: 'silver-moon',
-    label: '模拟：银月盈满之夜',
+    label: '模拟：银月霜帷之夜（夜 · 雪）',
     ready: true,
-    time: { month: 11, day: 15, period: 'night' },
+    weatherType: 'snow',
+    time: { month: 11, day: 15, weekday: 3, hour: 23, minute: 45, period: 'night' },
     location: { regionName: '试演天幕', gateMode: 'wild' },
     activeSkyOccult: [],
     ephemeris: {
       active: true,
       threeMoons: {
-        redMoon: { visible: true, phaseText: '残月', tidalStrength: 0 },
-        silverMoon: { visible: true, phaseText: '银月满辉', tidalStrength: 2 },
-        cyanMoon: { visible: true, phaseText: '弦月', tidalStrength: 0 }
+        redMoon: { visible: true, illum: 15, phaseText: '残月', tidalStrength: 0 },
+        silverMoon: { visible: true, illum: 98, phaseText: '银月满辉', tidalStrength: 2 },
+        cyanMoon: { visible: true, illum: 45, phaseText: '弦月', tidalStrength: 0 }
+      },
+      highlightedStars: [{ starName: '银月', luminary: 'saturn', tier: 'secondary' }]
+    }
+  },
+  'silver-crescent': {
+    id: 'silver-crescent',
+    label: '模拟：银月「弓与翼」残月夜',
+    ready: true,
+    weatherType: 'clear',
+    time: { month: 1, day: 26, weekday: 4, hour: 21, minute: 0, period: 'night' },
+    location: { regionName: '北境观星台', gateMode: 'wild' },
+    activeSkyOccult: [],
+    ephemeris: {
+      active: true,
+      threeMoons: {
+        silverMoon: { visible: true, illum: 16, phaseText: '残月·弓与翼', tidalStrength: 0 }
       },
       highlightedStars: [{ starName: '银月', luminary: 'saturn', tier: 'secondary' }]
     }
   },
   'cyan-moon': {
     id: 'cyan-moon',
-    label: '模拟：青月魔潮满夜',
+    label: '模拟：青月魔潮满夜（夜 · 雾）',
     ready: true,
-    time: { month: 4, day: 15, period: 'night' },
+    weatherType: 'fog',
+    time: { month: 4, day: 15, weekday: 5, hour: 22, minute: 30, period: 'night' },
     location: { regionName: '试演天幕', gateMode: 'wild' },
     activeSkyOccult: [],
     ephemeris: {
       active: true,
       threeMoons: {
-        redMoon: { visible: true, phaseText: '弦月', tidalStrength: 0 },
-        silverMoon: { visible: true, phaseText: '弦月', tidalStrength: 0 },
-        cyanMoon: { visible: true, phaseText: '青月魔潮', tidalStrength: 2 }
+        redMoon: { visible: true, illum: 45, phaseText: '弦月', tidalStrength: 0 },
+        silverMoon: { visible: true, illum: 40, phaseText: '弦月', tidalStrength: 0 },
+        cyanMoon: { visible: true, illum: 99, phaseText: '青月魔潮', tidalStrength: 2 }
       },
       highlightedStars: [{ starName: '青月', luminary: 'jupiter', tier: 'secondary' }]
     }
   },
+  'thunder-night': {
+    id: 'thunder-night',
+    label: '模拟：紫魄惊电雷夜（夜 · 雷）',
+    ready: true,
+    weatherType: 'thunder',
+    time: { month: 9, day: 8, weekday: 6, hour: 23, minute: 10, period: 'night' },
+    location: { regionName: '磁暴高塔', gateMode: 'wild' },
+    activeSkyOccult: [{ source: 'weather', name: '紫魄惊雷', essenceHead: '雷暴', stars: [{ starName: '紫魄星', luminary: 'saturn', tier: 'secondary' }], extremeTag: 'storm' }],
+    ephemeris: { active: true, threeMoons: {}, highlightedStars: [{ starName: '紫魄星', luminary: 'saturn', tier: 'secondary' }] }
+  },
   meteor: {
     id: 'meteor',
-    label: '模拟：流星雨（炽炬星同源）',
+    label: '模拟：流星雨（炽炬/天帷同源）',
     ready: true,
-    time: { month: 8, day: 12, period: 'night' },
+    weatherType: 'clear',
+    time: { month: 10, day: 12, weekday: 0, hour: 22, minute: 0, period: 'night' },
     location: { regionName: '试演天幕', gateMode: 'wild' },
     activeSkyOccult: [
       {
         source: 'phenology',
         name: '流星雨',
         essenceHead: '炽盛',
-        stars: [{ starName: '炽炬星', luminary: 'mars', tier: 'primary' }],
+        stars: [
+          { starName: '炽炬星', luminary: 'mars', tier: 'primary' },
+          { starName: '天帷星', luminary: 'jupiter', tier: 'primary' }
+        ],
         extremeTag: null
       }
     ],
     ephemeris: {
       active: true,
       threeMoons: {
-        redMoon: { visible: true, phaseText: '盈凸月', tidalStrength: 1 }
+        redMoon: { visible: true, illum: 78, phaseText: '盈凸月', tidalStrength: 1 }
       },
       highlightedStars: [{ starName: '炽炬星', luminary: 'mars', tier: 'primary' }]
     }
@@ -101,7 +208,8 @@ const MANUAL_SKY_PRESETS = aocDeepFreeze({
     id: 'blizzard',
     label: '模拟：暴风雪（露天酷寒对冲）',
     ready: true,
-    time: { month: 12, day: 20, period: 'night' },
+    weatherType: 'snow',
+    time: { month: 12, day: 20, weekday: 3, hour: 21, minute: 0, period: 'night' },
     location: { regionName: '诺斯加德荒原', gateMode: 'wild' },
     activeSkyOccult: [
       {
@@ -115,7 +223,7 @@ const MANUAL_SKY_PRESETS = aocDeepFreeze({
     ephemeris: {
       active: true,
       threeMoons: {
-        silverMoon: { visible: true, phaseText: '银月高悬', tidalStrength: 1 }
+        silverMoon: { visible: true, illum: 82, phaseText: '银月高悬', tidalStrength: 1 }
       },
       highlightedStars: [{ starName: '白极星', luminary: 'saturn', tier: 'primary' }]
     }
@@ -124,7 +232,8 @@ const MANUAL_SKY_PRESETS = aocDeepFreeze({
     id: 'scorch',
     label: '模拟：沙海融化（露天酷暑对冲）',
     ready: true,
-    time: { month: 7, day: 25, period: 'noon' },
+    weatherType: 'clear',
+    time: { month: 7, day: 25, weekday: 0, hour: 12, minute: 10, period: 'noon' },
     location: { regionName: '赤砂荒漠', gateMode: 'wild' },
     activeSkyOccult: [
       {
@@ -138,7 +247,7 @@ const MANUAL_SKY_PRESETS = aocDeepFreeze({
     ephemeris: {
       active: true,
       threeMoons: {
-        redMoon: { visible: true, phaseText: '赤月白昼', tidalStrength: 1 }
+        redMoon: { visible: true, illum: 75, phaseText: '赤月白昼', tidalStrength: 1 }
       },
       highlightedStars: [{ starName: '太阳', luminary: 'sun', tier: 'primary' }]
     }
@@ -343,7 +452,7 @@ function readLiveCatalog(astariaApi) {
   return aocDeepFreeze(Array.from(mergedMap.values()));
 }
 
-function buildLiveSkyContext(astariaApi) {
+function buildLiveSkyContext(astariaApi, fallbackWin) {
   try {
     const snap = astariaApi && astariaApi.store && typeof astariaApi.store.getSnapshot === 'function'
       ? astariaApi.store.getSnapshot()
@@ -436,6 +545,7 @@ function buildLiveSkyContext(astariaApi) {
         const ts = calcMoonTidalStrength(celestial.redMoon, false);
         threeMoons.redMoon = {
           visible: Number(celestial.redMoon.illum) > 5,
+          illum: Number.isFinite(Number(celestial.redMoon.illum)) ? Number(celestial.redMoon.illum) : undefined,
           phaseText: celestial.redMoon.label || (ts >= 1 ? '赤月盈辉' : '赤月'),
           tidalStrength: ts
         };
@@ -445,6 +555,7 @@ function buildLiveSkyContext(astariaApi) {
         const ts = calcMoonTidalStrength(celestial.silverMoon, false);
         threeMoons.silverMoon = {
           visible: Number(celestial.silverMoon.illum) > 5,
+          illum: Number.isFinite(Number(celestial.silverMoon.illum)) ? Number(celestial.silverMoon.illum) : undefined,
           phaseText: celestial.silverMoon.label || (ts >= 1 ? '银月盈辉' : '银月'),
           tidalStrength: ts
         };
@@ -455,6 +566,7 @@ function buildLiveSkyContext(astariaApi) {
         const ts = calcMoonTidalStrength(bm, true);
         threeMoons.cyanMoon = {
           visible: Number(bm.illum) > 5,
+          illum: Number.isFinite(Number(bm.illum)) ? Number(bm.illum) : undefined,
           phaseText: bm.label || (ts >= 1 ? '青月魔潮' : '青月'),
           tidalStrength: ts
         };
@@ -473,16 +585,23 @@ function buildLiveSkyContext(astariaApi) {
       }
     }
 
+    const worldSignals = parseWorldTimeSignals(readHostStatData(fallbackWin));
+    const resolvedTime = timeObj
+      ? {
+          month: Number(timeObj.month) || (worldSignals && worldSignals.month) || 1,
+          day: Number(timeObj.day) || (worldSignals && worldSignals.day) || 1,
+          weekday: Number.isFinite(Number(timeObj.weekday)) ? Number(timeObj.weekday) : (worldSignals ? worldSignals.weekday : null),
+          hour: Number.isFinite(Number(timeObj.hour)) ? Number(timeObj.hour) : (worldSignals ? worldSignals.hour : null),
+          minute: Number.isFinite(Number(timeObj.minute)) ? Number(timeObj.minute) : (worldSignals ? worldSignals.minute : 0),
+          period: timeObj.periodId || timeObj.period || (worldSignals && worldSignals.period) || 'noon'
+        }
+      : worldSignals;
+
     return aocDeepFreeze({
       ready: true,
       source: 'astaria-live',
-      time: timeObj
-        ? {
-            month: Number(timeObj.month) || 1,
-            day: Number(timeObj.day) || 1,
-            period: timeObj.periodId || timeObj.period || 'noon'
-          }
-        : null,
+      weatherType: inferBasicWeatherType(weatherLabel, env && env.axes),
+      time: resolvedTime,
       location: locObj
         ? {
             regionName: locObj.raw || locObj.regionName || locObj.regionId || '阿斯塔利亚',
@@ -597,15 +716,18 @@ function createOccultWorldProvider(fallbackWin, initialManualPreset) {
       attachToAstariaIfAvailable();
       const aw = getAstariaGlobal();
       if (aw && aw.api) {
-        const liveSky = buildLiveSkyContext(aw.api);
+        const liveSky = buildLiveSkyContext(aw.api, topWin);
         if (liveSky) return liveSky;
       }
       const preset = MANUAL_SKY_PRESETS[manualPresetId] || MANUAL_SKY_PRESETS.none;
+      const worldSignals = parseWorldTimeSignals(readHostStatData(topWin));
+      const mergedTime = preset.time || worldSignals || null;
       return aocDeepFreeze({
         ready: preset.ready,
         source: 'standalone-fallback',
         manualPresetId: preset.id,
-        time: preset.time,
+        weatherType: preset.weatherType || 'clear',
+        time: mergedTime,
         location: preset.location,
         activeSkyOccult: preset.activeSkyOccult,
         ephemeris: preset.ephemeris
@@ -654,6 +776,8 @@ function createOccultWorldProvider(fallbackWin, initialManualPreset) {
 
 module.exports = {
   MANUAL_SKY_PRESETS,
+  inferBasicWeatherType,
+  parseWorldTimeSignals,
   inferExtremeTag,
   calcMoonTidalStrength,
   sanitizeCatalogImageUrl,

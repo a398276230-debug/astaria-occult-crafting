@@ -186,8 +186,9 @@ function buildPlainMaterialProfile(baseName, rawItem, qualityText) {
     aspectKeywords: ['素朴成器'],
     stars: [],
     imageUrl: null,
-    // Mathematical guardrail: strictly zero TriPrima so pure plain crafting never fakes +2 occult harmony
+    // Mathematical guardrail: strictly zero TriPrima so pure plain crafting never fakes occult harmony
     triPrima: { sulfur: 0, mercury: 0, salt: 0 },
+    field: { temp: 0, flux: 0 },
     polarity: { heat: 0, order: 0 }
   };
 }
@@ -362,6 +363,7 @@ function parseWildBlueLampProfile(baseName, descriptionText, categoryText, quali
     stars: finalStars,
     imageUrl: null,
     triPrima: parsed.triPrima,
+    field: parsed.field,
     polarity: parsed.polarity
   };
 }
@@ -391,6 +393,7 @@ function applyExplicitOccultOverride(catalogProfile, explicitOccultText) {
       aspectKeywords: parsed.aspectKeywords.length > 0 ? parsed.aspectKeywords : catalogProfile.aspectKeywords,
       stars: parsed.stars,
       triPrima: parsed.triPrima,
+      field: parsed.field,
       polarity: parsed.polarity
     },
     overridden: true

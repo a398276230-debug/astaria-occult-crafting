@@ -1,9 +1,10 @@
 'use strict';
 
-const AOC_VERSION = '0.3.2';
+const AOC_VERSION = '0.4.0';
 const AOC_MOD_ID = 'astaria-occult-crafting';
 const AOC_SCRIPT_NAME = '阿斯塔利亚 · 神秘学生产调剂台';
 const AOC_STORAGE_KEY = 'aoc_prefs_v1';
+const AOC_GRIMOIRE_STORAGE_KEY = 'aoc_grimoire_v1';
 const AOC_DEFAULT_UPDATE_REPO = 'a398276230-debug/astaria-occult-crafting';
 const AOC_SCRIPT_UUID = 'c9d4e7a1-5b82-4f39-9c10-6a2b8e4d7f31';
 
@@ -12,7 +13,8 @@ const AOC_BUILD_META = Object.freeze({
   modId: AOC_MOD_ID,
   scriptName: AOC_SCRIPT_NAME,
   storageKey: AOC_STORAGE_KEY,
-  specVersion: 'v0.3'
+  grimoireStorageKey: AOC_GRIMOIRE_STORAGE_KEY,
+  specVersion: 'v0.4'
 });
 
 function aocClamp(value, min, max) {
@@ -51,6 +53,7 @@ module.exports = {
   AOC_MOD_ID,
   AOC_SCRIPT_NAME,
   AOC_STORAGE_KEY,
+  AOC_GRIMOIRE_STORAGE_KEY,
   AOC_DEFAULT_UPDATE_REPO,
   AOC_SCRIPT_UUID,
   AOC_BUILD_META,

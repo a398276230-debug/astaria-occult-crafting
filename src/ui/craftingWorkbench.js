@@ -14,16 +14,26 @@ const {
   applyPreprocessTransform
 } = require('../core/preprocessEngine.js');
 const {
+  MAX_ITEMS_PER_SLOT,
+  normalizeSlotItems,
   computeSlotAllocations,
   canAllocateToSlot,
   canAllocateToPreprocess
 } = require('../core/slotAllocation.js');
+const {
+  normalizeActorKey,
+  getMaterialProficiency,
+  syncGrimoireWithBackpack,
+  recordCraftAttempt,
+  findVerifiedSelfRecipe,
+  deleteSelfRecipe
+} = require('../core/grimoireEngine.js');
 const { evaluateCraftingReaction } = require('../core/reactionOperators.js');
 const { composeBlackboxAndRiddle, LUMINARY_COLOR_PALETTE } = require('../core/riddleComposer.js');
 const {
   DEFAULT_CUSTOM_PROMPT_TEMPLATE,
-  formatCheckBonus,
-  formatCheckBonusLabel,
+  formatDcMod,
+  formatDcModLabel,
   buildReactionActionText,
   buildPreprocessActionText
 } = require('../core/actionTextBuilder.js');
@@ -31,7 +41,9 @@ const {
   resolveTopWindow,
   readHostStatData,
   loadAocPrefs,
-  saveAocPrefs
+  saveAocPrefs,
+  loadActorGrimoire,
+  saveActorGrimoire
 } = require('../bridge/hostBridge.js');
 const { scanInventoryForCrafting } = require('../bridge/inventoryScanner.js');
 const { writeTextToChatInput } = require('../bridge/chatInputWriter.js');
@@ -116,6 +128,7 @@ function createCraftingWorkbench(options) {
     updateBusy: false,
     updateError: '',
     alchemySolvent: prefs.alchemySolvent === 'oil' ? 'oil' : 'water',
+    openSkyWindow: Boolean(prefs.openSkyWindow),
     customPromptEnabled: Boolean(prefs.customPromptEnabled),
     customPromptMode: prefs.customPromptMode === 'append' ? 'append' : 'replace',
     customPromptText: (typeof prefs.customPromptText === 'string' && prefs.customPromptText.trim())
@@ -131,26 +144,32 @@ function createCraftingWorkbench(options) {
     invFilter: 'all',
     drawerOpen: false,
     pendingTargetSlot: null,
+    expandedSlot: null,
+    lastRenderedExpandedSlot: null,
     skyPopoverOpen: false,
     settingsPopoverOpen: false,
     preprocessOpen: false,
     inspectorOpen: false,
     blueprintPopoverOpen: false,
+    grimoireTab: 'blueprints',
     preprocessItem: null,
     preprocessMethodId: 'grind',
     preprocessQty: 1,
     slots: {
-      primary: null,
-      secondary: null,
-      medium: null,
-      catalyst: null
+      primary: [],
+      secondary: [],
+      medium: [],
+      catalyst: []
     },
     inventory: [],
     blueprints: [],
+    rawItems: [],
     filteredCount: 0,
     plainCount: 0,
     sourceShape: 'empty',
     actorStats: null,
+    craftCredentials: null,
+    actorGrimoire: null,
     statusMessage: '',
     pendingConfirm: null,
     dropPulseTimer: null,
@@ -220,7 +239,7 @@ function createCraftingWorkbench(options) {
             '<button type="button" class="aoc-var-chip" data-aoc-action="insert-prompt-var" data-aoc-value="{{目标}}">{{目标}}</button>' +
             '<button type="button" class="aoc-var-chip" data-aoc-action="insert-prompt-var" data-aoc-value="{{品质}}">{{品质}}</button>' +
             '<button type="button" class="aoc-var-chip" data-aoc-action="insert-prompt-var" data-aoc-value="{{征兆}}">{{征兆}}</button>' +
-            '<button type="button" class="aoc-var-chip" data-aoc-action="insert-prompt-var" data-aoc-value="{{加值}}">{{加值}}</button>' +
+            '<button type="button" class="aoc-var-chip" data-aoc-action="insert-prompt-var" data-aoc-value="{{DC修正}}">{{DC修正}}</button>' +
           '</div>' +
           '<div class="aoc-settings-actions">' +
             '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="reset-custom-prompt">恢复默认</button>' +
@@ -392,10 +411,22 @@ function createCraftingWorkbench(options) {
     });
     state.inventory = scanned.items;
     state.blueprints = Array.isArray(scanned.blueprints) ? scanned.blueprints : [];
+    state.rawItems = Array.isArray(scanned.rawItems) ? scanned.rawItems : [];
     state.filteredCount = scanned.filteredCount;
     state.plainCount = scanned.plainCount || 0;
     state.sourceShape = scanned.sourceShape;
     state.actorStats = scanned.actorStats;
+    state.craftCredentials = scanned.craftCredentials || null;
+
+    const actorName = (scanned.craftCredentials && scanned.craftCredentials.actorName) ||
+      (scanned.actorStats && scanned.actorStats.name) || '主角';
+    const loaded = loadActorGrimoire(actorName, win);
+    const synced = syncGrimoireWithBackpack(loaded, state.rawItems);
+    state.actorGrimoire = synced.grimoire;
+    if (synced.promotedRecipes && synced.promotedRecipes.length > 0) {
+      saveActorGrimoire(actorName, synced.grimoire, win);
+      state.statusMessage = '自研秘方已验证转正：' + synced.promotedRecipes.map((r) => '《' + r.targetName + '》').join('、');
+    }
   }
 
   function clearFlyoutTimers() {
@@ -599,15 +630,23 @@ function createCraftingWorkbench(options) {
 
   function computeCurrentReaction() {
     const skyContext = provider ? provider.getSkyContext() : null;
+    const verifiedRecipe = findVerifiedSelfRecipe(state.actorGrimoire, {
+      discipline: state.discipline,
+      targetName: state.targetName,
+      slots: state.slots
+    });
     const reaction = evaluateCraftingReaction({
       discipline: state.discipline,
       craftTier: state.craftTier,
       slots: state.slots,
       skyContext,
+      openSkyWindow: state.openSkyWindow,
       targetQuality: state.targetQuality,
       quantity: state.quantity,
       hasBlueprint: state.hasBlueprint,
-      actorStats: state.actorStats
+      hasVerifiedSelfRecipe: Boolean(verifiedRecipe),
+      actorStats: state.actorStats,
+      actorGrimoire: state.actorGrimoire
     });
     const composed = composeBlackboxAndRiddle(reaction, {
       alchemySolvent: state.alchemySolvent
@@ -624,7 +663,7 @@ function createCraftingWorkbench(options) {
           customPromptText: state.customPromptText
         })
       : '';
-    return { skyContext, reaction, composed, actionText };
+    return { skyContext, reaction, composed, actionText, verifiedRecipe };
   }
 
   function triggerDropPulse(slotKey, itemEntry) {
@@ -736,6 +775,24 @@ function createCraftingWorkbench(options) {
       }
     }
 
+    let credPillHtml = '';
+    const discCred = state.craftCredentials && state.craftCredentials.byDiscipline
+      ? state.craftCredentials.byDiscipline[state.discipline]
+      : null;
+    if (discCred && (discCred.tier > 0 || (discCred.recognizedBonuses && discCred.recognizedBonuses.length > 0))) {
+      const bonusCount = (discCred.recognizedBonuses || []).length;
+      const labelText = discCred.tierLabel + (bonusCount > 0 ? ' · 增益×' + bonusCount : '');
+      const fullTitle = '只读识别角色生产资历（不重复计入神秘学DC修正）：' +
+        [discCred.tierLabel, ...(discCred.sources || []), ...(discCred.recognizedBonuses || []).map((b) => b.label + ' ' + b.note)].join(' / ');
+      credPillHtml = '<span class="aoc-cred-pill aoc-tabular" data-aoc-role="cred-pill" title="' + aocEscapeHtml(fullTitle) + '">' + aocEscapeHtml(labelText) + '</span>';
+    }
+
+    const skyWinBtnHtml =
+      '<button type="button" class="aoc-sky-window-btn' + (state.openSkyWindow ? ' is-open' : '') + '" data-aoc-action="toggle-sky-window" aria-pressed="' + (state.openSkyWindow ? 'true' : 'false') + '" title="室内工坊默认屏蔽天象；点击推开天窗引入室外星潮与气象矩阵">' +
+        renderAocIcon('windowOpen', 12) +
+        '<span class="aoc-desktop-text">' + (state.openSkyWindow ? '已开窗' : '引天象') + '</span>' +
+      '</button>';
+
     const isOpenMode = state.revealMode === 'open';
     $header.innerHTML =
       '<div class="aoc-header-left">' +
@@ -747,15 +804,17 @@ function createCraftingWorkbench(options) {
           '<span>' + aocEscapeHtml(skyCapsuleText) + '</span>' +
           renderAocIcon('chevronDown', 12) +
         '</button>' +
+        skyWinBtnHtml +
         manualPresetHtml +
       '</div>' +
       '<div class="aoc-header-right">' +
+        credPillHtml +
         actorPillHtml +
         '<div class="aoc-reveal-switch" role="group" aria-label="炉内预览视角">' +
           '<button type="button" class="aoc-reveal-opt' + (!isOpenMode ? ' aoc-active' : '') + '" data-aoc-action="set-reveal" data-aoc-value="blackbox" title="默认纯黑箱感官模式">' +
             renderAocIcon('eyeClosed', 12) + ' 黑箱' +
           '</button>' +
-          '<button type="button" class="aoc-reveal-opt' + (isOpenMode ? ' aoc-active' : '') + '" data-aoc-action="set-reveal" data-aoc-value="open" title="切换明牌解析三原素与检定加值">' +
+          '<button type="button" class="aoc-reveal-opt' + (isOpenMode ? ' aoc-active' : '') + '" data-aoc-action="set-reveal" data-aoc-value="open" title="切换明牌解析三原素与DC修正">' +
             renderAocIcon('eyeOpen', 12) + ' 明牌' +
           '</button>' +
         '</div>' +
@@ -1159,10 +1218,10 @@ function createCraftingWorkbench(options) {
   function renderStepper(reaction) {
     const shell = getDisciplineShell(state.discipline);
     const hasPreprocessed = reaction.entries.some((e) => e.item.preprocessMeta && e.item.preprocessMeta.applied);
-    const hasPrimary = Boolean(state.slots.primary);
-    const hasSecondary = Boolean(state.slots.secondary);
-    const hasMedium = Boolean(state.slots.medium);
-    const hasCatalyst = Boolean(state.slots.catalyst);
+    const hasPrimary = normalizeSlotItems(state.slots.primary).length > 0;
+    const hasSecondary = normalizeSlotItems(state.slots.secondary).length > 0;
+    const hasMedium = normalizeSlotItems(state.slots.medium).length > 0;
+    const hasCatalyst = normalizeSlotItems(state.slots.catalyst).length > 0;
 
     $stepper.innerHTML = shell.steps.map((step) => {
       let stateCls = '';
@@ -1241,84 +1300,221 @@ function createCraftingWorkbench(options) {
       bodyHtml;
   }
 
-  function renderSlotCard(slotDef) {
+  function renderSlotOrb(slotDef, corner) {
     const key = slotDef.key;
-    const item = state.slots[key];
+    const items = normalizeSlotItems(state.slots[key]);
+    const isExpanded = state.expandedSlot === key;
     const isTarget = state.pendingTargetSlot === key;
-    const cls = 'aoc-slot' + (item ? ' aoc-slot-filled' : '') + (isTarget ? ' aoc-slot-target' : '');
+    const shortTagMap = { primary: '主材', secondary: '副材', medium: '中和媒', catalyst: '引星' };
+    const shortTag = shortTagMap[key] || slotDef.title.slice(0, 2);
+    const totalUseQty = items.reduce((acc, it) => acc + Math.max(1, parseInt(it.useQty, 10) || 1), 0);
 
-    if (!item) {
-      return '<div class="' + cls + '" data-aoc-slot="' + key + '" data-aoc-action="pick-slot">' +
-        '<div class="aoc-slot-head">' +
-          '<span class="aoc-slot-title">' + aocEscapeHtml(slotDef.title) + '</span>' +
-          (slotDef.required ? '<span class="aoc-badge aoc-badge-accent">必填</span>' : '<span class="aoc-badge">选填</span>') +
-        '</div>' +
-        '<div class="aoc-slot-empty">' + renderAocIcon('plus', 13) + ' <span>' + aocEscapeHtml(slotDef.hint) + '</span></div>' +
+    const cls = 'aoc-slot aoc-slot-orb' +
+      (items.length > 0 ? ' aoc-slot-filled' : '') +
+      (isTarget ? ' aoc-slot-target' : '') +
+      (isExpanded ? ' aoc-slot-expanded' : '');
+
+    let coreHtml = '';
+    let leadPrima = 'plain';
+    if (items.length === 0) {
+      coreHtml = '<span class="aoc-orb-plus">' + renderAocIcon('plus', 15) + '</span>';
+    } else if (items.length === 1) {
+      const emb = resolveMaterialVisualEmblem(items[0].profile);
+      leadPrima = emb.prima;
+      coreHtml = '<span class="aoc-orb-glyph aoc-orb-glyph-single" data-aoc-prima="' + emb.prima + '">' +
+        renderAocIcon(emb.key, 24) +
+      '</span>';
+    } else {
+      const emb0 = resolveMaterialVisualEmblem(items[0].profile);
+      leadPrima = emb0.prima;
+      coreHtml = '<span class="aoc-orb-cluster aoc-orb-cluster-' + Math.min(3, items.length) + '">' +
+        items.slice(0, 3).map((it) => {
+          const emb = resolveMaterialVisualEmblem(it.profile);
+          return '<span class="aoc-orb-glyph" data-aoc-prima="' + emb.prima + '">' + renderAocIcon(emb.key, 15) + '</span>';
+        }).join('') +
+      '</span>';
+    }
+
+    const badgeHtml = items.length > 0
+      ? '<span class="aoc-orb-count aoc-tabular">' + (totalUseQty > items.length ? totalUseQty : items.length) + '</span>'
+      : (slotDef.required ? '<span class="aoc-orb-req-dot" aria-hidden="true"></span>' : '');
+
+    const slotItemAttr = items.length > 0
+      ? ' data-aoc-slot-item="' + aocEscapeHtml(items[0].displayName) + '"'
+      : '';
+
+    return '<button type="button" class="' + cls + '" data-aoc-corner="' + corner + '" data-aoc-slot="' + key + '" data-aoc-prima="' + leadPrima + '" data-aoc-action="pick-slot"' + slotItemAttr + ' aria-expanded="' + (isExpanded ? 'true' : 'false') + '" aria-label="' + aocEscapeHtml(slotDef.title + '（已装 ' + items.length + '/' + MAX_ITEMS_PER_SLOT + '）') + '">' +
+      '<span class="aoc-orb-sphere">' +
+        coreHtml +
+        badgeHtml +
+      '</span>' +
+      '<span class="aoc-orb-label">' + aocEscapeHtml(shortTag) + '</span>' +
+    '</button>';
+  }
+
+  function renderExpandedSlotPanel(shell) {
+    const key = state.expandedSlot;
+    if (!key || !shell.slots[key]) {
+      state.lastRenderedExpandedSlot = null;
+      return '';
+    }
+    const shouldAnimate = state.lastRenderedExpandedSlot !== key;
+    state.lastRenderedExpandedSlot = key;
+    const slotDef = shell.slots[key];
+    const items = normalizeSlotItems(state.slots[key]);
+    const slotOrder = ['primary', 'secondary', 'medium', 'catalyst'];
+
+    const tabsHtml = slotOrder.map((sk) => {
+      const def = shell.slots[sk];
+      const cnt = normalizeSlotItems(state.slots[sk]).length;
+      const act = sk === key ? ' aoc-active' : '';
+      return '<button type="button" class="aoc-orb-panel-tab' + act + '" data-aoc-action="expand-slot" data-aoc-slot="' + sk + '">' +
+        '<span>' + aocEscapeHtml(def.title) + '</span>' +
+        '<span class="aoc-orb-tab-num aoc-tabular">' + cnt + '</span>' +
+      '</button>';
+    }).join('');
+
+    let bodyHtml = '';
+    if (items.length === 0) {
+      bodyHtml =
+        '<div class="aoc-orb-panel-empty">' +
+          '<div class="aoc-orb-panel-empty-icon">' + renderAocIcon('plus', 18) + '</div>' +
+          '<div class="aoc-orb-panel-empty-title">' + aocEscapeHtml(slotDef.title) + ' 尚未投入原料</div>' +
+          '<div class="aoc-muted">' + aocEscapeHtml(slotDef.hint) + ' · 支持同槽混投最多 ' + MAX_ITEMS_PER_SLOT + ' 种材料，点击左侧素材匣或直接拖入此处</div>' +
+          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-active aoc-mobile-only" data-aoc-action="open-drawer">' +
+            renderAocIcon('drawer', 12) + ' 打开素材匣选材' +
+          '</button>' +
+        '</div>';
+    } else {
+      bodyHtml = '<div class="aoc-orb-panel-list">' +
+        items.map((item, idx) => {
+          const prepBadge = item.preprocessMeta && item.preprocessMeta.applied
+            ? '<span class="aoc-badge aoc-badge-good">前道·' + aocEscapeHtml(item.preprocessMeta.methodLabel) + '</span>'
+            : '';
+          const prof = getMaterialProficiency(state.actorGrimoire, item.profile && item.profile.name);
+          const profBadge = prof && prof.tier > 0
+            ? '<span class="aoc-prof-tag">' + aocEscapeHtml(prof.label) + '</span>'
+            : '';
+          const stars = (item.profile && Array.isArray(item.profile.stars)) ? item.profile.stars : [];
+          const starText = stars.length > 0
+            ? stars.map((s) => s.starName).join(' / ')
+            : (item.profile && item.profile.domain === 'plain' ? '凡尘原料' : '');
+          const occultSub = [starText, item.profile && item.profile.essenceHead].filter(Boolean).join(' · ');
+
+          return '<div class="aoc-slot-chip aoc-orb-item-row" data-aoc-slot="' + key + '" data-aoc-item-idx="' + idx + '" data-aoc-slot-item="' + aocEscapeHtml(item.displayName) + '">' +
+            renderMaterialThumb(item.profile, false) +
+            '<div class="aoc-orb-item-main">' +
+              '<div class="aoc-orb-item-head">' +
+                '<span class="aoc-slot-item-name">' + aocEscapeHtml(item.displayName) + '</span>' +
+                '<span class="aoc-badge aoc-badge-accent aoc-tabular">' + aocEscapeHtml(item.quality) + '</span>' +
+                prepBadge +
+                profBadge +
+              '</div>' +
+              (occultSub ? '<div class="aoc-orb-item-sub">' + aocEscapeHtml(occultSub) + '</div>' : '') +
+            '</div>' +
+            '<div class="aoc-slot-qty-ctrl">' +
+              '<button type="button" class="aoc-slot-mini-btn" data-aoc-action="adjust-slot-qty" data-aoc-slot="' + key + '" data-aoc-value="' + idx + ':-1" aria-label="减少一件">' + renderAocIcon('minus', 10) + '</button>' +
+              '<span class="aoc-slot-qty-num aoc-tabular">' + (item.useQty || 1) + '</span>' +
+              '<button type="button" class="aoc-slot-mini-btn" data-aoc-action="adjust-slot-qty" data-aoc-slot="' + key + '" data-aoc-value="' + idx + ':1" aria-label="增加一件">' + renderAocIcon('plus', 10) + '</button>' +
+              '<button type="button" class="aoc-slot-mini-btn" data-aoc-action="peek-slot" data-aoc-slot="' + key + '" data-aoc-value="' + idx + '" aria-label="查看详情">' + renderAocIcon('loupe', 10) + '</button>' +
+              '<button type="button" class="aoc-slot-mini-btn aoc-slot-mini-close" data-aoc-action="remove-slot-item" data-aoc-slot="' + key + '" data-aoc-value="' + idx + '" aria-label="移出材料">' + renderAocIcon('close', 10) + '</button>' +
+            '</div>' +
+          '</div>';
+        }).join('') +
       '</div>';
     }
 
-    const prepBadge = item.preprocessMeta && item.preprocessMeta.applied
-      ? '<span class="aoc-badge aoc-badge-good">前道</span>'
-      : '';
-    const slotMiniTags = renderInlineMiniTags(item, 1);
-
-    return '<div class="' + cls + '" data-aoc-slot="' + key + '" data-aoc-action="pick-slot" data-aoc-slot-item="' + aocEscapeHtml(item.displayName) + '">' +
-      '<div class="aoc-slot-head">' +
-        '<span class="aoc-slot-title">' + aocEscapeHtml(slotDef.title) + '</span>' +
-        '<span class="aoc-inv-top-right">' +
-          '<button type="button" class="aoc-peek-btn" data-aoc-action="peek-slot" data-aoc-slot="' + key + '" aria-label="查看槽位材料详情">' + renderAocIcon('loupe', 11) + '</button>' +
-          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-slot" data-aoc-slot="' + key + '" aria-label="清空槽位" style="min-height:20px;padding:0 4px;">' + renderAocIcon('close', 11) + '</button>' +
-        '</span>' +
-      '</div>' +
-      '<div class="aoc-slot-filled-body">' +
-        renderMaterialThumb(item.profile, true) +
-        '<div class="aoc-slot-meta">' +
-          '<div class="aoc-slot-item-name">' + aocEscapeHtml(item.displayName) + '</div>' +
-          '<div class="aoc-slot-sub">' +
-            '<span class="aoc-badge aoc-tabular">' + aocEscapeHtml(item.quality) + ' ×' + (item.useQty || 1) + '</span>' +
-            prepBadge +
-            slotMiniTags +
-          '</div>' +
+    return '<div class="aoc-slot aoc-slot-stage-panel' + (shouldAnimate ? ' aoc-panel-entering' : '') + '" data-aoc-role="slot-stage-panel" data-aoc-slot="' + key + '">' +
+      '<div class="aoc-orb-panel-head">' +
+        '<div class="aoc-orb-panel-tabs">' + tabsHtml + '</div>' +
+        '<div class="aoc-orb-panel-actions">' +
+          (items.length > 0
+            ? '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-slot" data-aoc-slot="' + key + '" aria-label="清空本槽">' + renderAocIcon('trash', 11) + ' 清空</button>'
+            : '') +
+          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="collapse-slot" aria-label="收起悬浮槽">' + renderAocIcon('close', 12) + '</button>' +
         '</div>' +
+      '</div>' +
+      '<div class="aoc-orb-panel-body">' + bodyHtml + '</div>' +
+      '<div class="aoc-orb-panel-foot">' +
+        '<span class="aoc-muted">当前装填 ' + items.length + '/' + MAX_ITEMS_PER_SLOT + ' · 左侧点选或拖入原料可继续追加</span>' +
+        '<button type="button" class="aoc-btn aoc-btn-sm" data-aoc-action="collapse-slot">收起回星盘</button>' +
       '</div>' +
     '</div>';
   }
 
   function renderBlueprintPopover() {
     const bps = Array.isArray(state.blueprints) ? state.blueprints : [];
-    if (bps.length > 0) {
+    const selfRecipes = (state.actorGrimoire && Array.isArray(state.actorGrimoire.recipes)) ? state.actorGrimoire.recipes : [];
+    const totalCount = bps.length + selfRecipes.length;
+
+    if (totalCount > 0) {
       $bpPillSlot.innerHTML =
-        '<button type="button" class="aoc-btn aoc-btn-sm aoc-bp-pill" data-aoc-action="toggle-bp-popover" title="查看背包已持有的生产图纸">' +
-          renderAocIcon('scroll', 12) + ' 图纸库(' + bps.length + ')' +
+        '<button type="button" class="aoc-btn aoc-btn-sm aoc-bp-pill" data-aoc-action="toggle-bp-popover" title="查看背包图纸与角色自研秘方簿">' +
+          renderAocIcon('book', 12) + ' 秘方/图纸(' + totalCount + ')' +
         '</button>';
     } else {
       $bpPillSlot.innerHTML = '';
       state.blueprintPopoverOpen = false;
     }
 
-    $bpPopover.classList.toggle('aoc-visible', Boolean(state.blueprintPopoverOpen && bps.length > 0));
-    if (!state.blueprintPopoverOpen || bps.length === 0) return;
+    $bpPopover.classList.toggle('aoc-visible', Boolean(state.blueprintPopoverOpen && totalCount > 0));
+    if (!state.blueprintPopoverOpen || totalCount === 0) return;
 
-    const cardsHtml = bps.map((bp, idx) => {
-      const matHint = bp.mentionedMaterials && bp.mentionedMaterials.length > 0
-        ? '<div class="aoc-muted">提及原料：' + aocEscapeHtml(bp.mentionedMaterials.join(' · ')) + '</div>'
-        : '';
-      return '<div class="aoc-bp-card">' +
-        '<div class="aoc-bp-card-head">' +
-          '<span class="aoc-bp-card-title">' + aocEscapeHtml(bp.name) + ' <span class="aoc-badge aoc-badge-accent">' + aocEscapeHtml(bp.quality) + '</span></span>' +
-          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-active" data-aoc-action="apply-blueprint" data-aoc-value="' + idx + '">套用目标</button>' +
-        '</div>' +
-        (bp.summary ? '<div class="aoc-bp-card-summary">' + aocEscapeHtml(bp.summary) + '</div>' : '') +
-        matHint +
-      '</div>';
-    }).join('');
+    const activeTab = (state.grimoireTab === 'recipes' && selfRecipes.length > 0) || bps.length === 0 ? 'recipes' : 'blueprints';
+
+    let bodyHtml = '';
+    if (activeTab === 'blueprints') {
+      bodyHtml = bps.length > 0
+        ? bps.map((bp, idx) => {
+            const matHint = bp.mentionedMaterials && bp.mentionedMaterials.length > 0
+              ? '<div class="aoc-muted">提及原料：' + aocEscapeHtml(bp.mentionedMaterials.join(' · ')) + '</div>'
+              : '';
+            return '<div class="aoc-bp-card">' +
+              '<div class="aoc-bp-card-head">' +
+                '<span class="aoc-bp-card-title">' + aocEscapeHtml(bp.name) + ' <span class="aoc-badge aoc-badge-accent">' + aocEscapeHtml(bp.quality) + '</span></span>' +
+                '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-active" data-aoc-action="apply-blueprint" data-aoc-value="' + idx + '">套用目标</button>' +
+              '</div>' +
+              (bp.summary ? '<div class="aoc-bp-card-summary">' + aocEscapeHtml(bp.summary) + '</div>' : '') +
+              matHint +
+            '</div>';
+          }).join('')
+        : '<div class="aoc-muted">背包暂无标准生产图纸。</div>';
+    } else {
+      bodyHtml = selfRecipes.length > 0
+        ? selfRecipes.map((rec) => {
+            const badgeHtml = rec.status === 'verified'
+              ? '<span class="aoc-badge aoc-badge-good">已认证 · 可批量</span>'
+              : '<span class="aoc-badge">待验证（成器入包自动转正）</span>';
+            const snap = rec.slotsSnapshot || {};
+            const flatMats = ['primary', 'secondary', 'medium', 'catalyst'].reduce((acc, sk) => {
+              const arr = Array.isArray(snap[sk]) ? snap[sk] : [];
+              for (let k = 0; k < arr.length; k++) acc.push((arr[k].displayName || arr[k].name) + '×' + (arr[k].useQty || 1));
+              return acc;
+            }, []);
+            const matSummary = flatMats.join(' + ');
+            return '<div class="aoc-bp-card">' +
+              '<div class="aoc-bp-card-head">' +
+                '<span class="aoc-bp-card-title">' + aocEscapeHtml(rec.targetName) + ' ' + badgeHtml + '</span>' +
+                '<span class="aoc-inv-top-right">' +
+                  '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-active" data-aoc-action="apply-self-recipe" data-aoc-value="' + aocEscapeHtml(rec.id) + '">一键装填</button>' +
+                  '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="delete-self-recipe" data-aoc-value="' + aocEscapeHtml(rec.id) + '" aria-label="删除自研秘方">' + renderAocIcon('trash', 11) + '</button>' +
+                '</span>' +
+              '</div>' +
+              '<div class="aoc-muted">' + aocEscapeHtml(matSummary) + '</div>' +
+            '</div>';
+          }).join('')
+        : '<div class="aoc-muted">尚无自研秘方，发起一次生产后自动记入本角色手札。</div>';
+    }
 
     $bpPopover.innerHTML =
       '<div class="aoc-inv-title-row">' +
-        '<span class="aoc-section-label">' + renderAocIcon('scroll', 14) + ' 背包已持有图纸（只读识别）</span>' +
+        '<div class="aoc-grimoire-tabs">' +
+          '<button type="button" class="aoc-btn aoc-btn-sm' + (activeTab === 'blueprints' ? ' aoc-btn-active' : '') + '" data-aoc-action="set-grimoire-tab" data-aoc-value="blueprints">背包图纸(' + bps.length + ')</button>' +
+          '<button type="button" class="aoc-btn aoc-btn-sm' + (activeTab === 'recipes' ? ' aoc-btn-active' : '') + '" data-aoc-action="set-grimoire-tab" data-aoc-value="recipes">自研秘方(' + selfRecipes.length + ')</button>' +
+        '</div>' +
         '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="close-popovers">' + renderAocIcon('close', 12) + '</button>' +
       '</div>' +
-      cardsHtml;
+      bodyHtml;
   }
 
   function renderArenaAndTargetBar(reaction, composed) {
@@ -1326,25 +1522,22 @@ function createCraftingWorkbench(options) {
     const stageState = resolveStageVisualState(reaction);
     const bb = composed.blackbox;
 
-    // Update dynamic vessel hue & glow CSS variables on shell
     $shell.style.setProperty('--aoc-vessel-hue', bb.vesselHex || '#6eb5c0');
     $shell.style.setProperty('--aoc-vessel-glow', hexToRgbaGlow(bb.vesselHex || '#6eb5c0', 0.28));
 
+    $arena.classList.toggle('aoc-arena-has-expanded', Boolean(state.expandedSlot));
     $arena.innerHTML =
-      '<div class="aoc-slot-col">' +
-        renderSlotCard(shell.slots.primary) +
-        renderSlotCard(shell.slots.medium) +
-      '</div>' +
+      renderSlotOrb(shell.slots.primary, 'tl') +
+      renderSlotOrb(shell.slots.secondary, 'tr') +
       '<div class="aoc-stage-center">' +
         '<div class="aoc-stage-wrap" data-aoc-stage-state="' + stageState + '">' +
           '<div class="aoc-stage-aura"></div>' +
           renderDisciplineStageSvg(state.discipline, reaction, state.slots, { alchemySolvent: state.alchemySolvent }) +
         '</div>' +
       '</div>' +
-      '<div class="aoc-slot-col">' +
-        renderSlotCard(shell.slots.secondary) +
-        renderSlotCard(shell.slots.catalyst) +
-      '</div>';
+      renderSlotOrb(shell.slots.medium, 'bl') +
+      renderSlotOrb(shell.slots.catalyst, 'br') +
+      renderExpandedSlotPanel(shell);
 
     if ($stageCaption) {
       $stageCaption.innerHTML =
@@ -1407,9 +1600,9 @@ function createCraftingWorkbench(options) {
 
     const headHtml = isOpen
       ? '<div class="aoc-preview-head">' +
-          '<span class="aoc-preview-title">' + renderAocIcon('eyeOpen', 13) + ' 明牌算子与检定加值解析</span>' +
+          '<span class="aoc-preview-title">' + renderAocIcon('eyeOpen', 13) + ' 明牌算子与 DC 修正解析</span>' +
           '<span class="aoc-badge' + (tp.inGoldenMercuryBand ? ' aoc-badge-good' : '') + '">' +
-            (tp.inGoldenMercuryBand ? '黄金汞桥' : '三原素分布') +
+            (reaction.mutationMeta && reaction.mutationMeta.name ? aocEscapeHtml(reaction.mutationMeta.name) : (tp.inGoldenMercuryBand ? '黄金汞桥' : '三原素分布')) +
           '</span>' +
         '</div>'
       : '<div class="aoc-preview-head">' +
@@ -1439,22 +1632,49 @@ function createCraftingWorkbench(options) {
         '</div>' +
       '</div>';
 
+    const vol = Number(reaction.volatility) || 0;
+    const volDots = [1, 2, 3, 4, 5].map((n) => {
+      const cls = n <= vol ? (vol >= 4 ? ' is-hot' : ' is-lit') : '';
+      return '<span class="aoc-vol-dot' + cls + '"></span>';
+    }).join('');
+    const volMeterHtml =
+      '<div class="aoc-vol-meter" title="炉压波动感官">' +
+        '<span>' + renderAocIcon('flame', 11) + ' ' + aocEscapeHtml(bb.volatilityLabel || '平缓可控') + '</span>' +
+        '<span class="aoc-vol-dots" aria-hidden="true">' + volDots + '</span>' +
+      '</div>';
+
+    const polarHtml = reaction.polarization
+      ? '<div class="aoc-polar-banner" data-aoc-role="polarization-banner">' +
+          renderAocIcon('crown', 13) +
+          '<span><strong>' + aocEscapeHtml(reaction.polarization.name) + '</strong>' +
+            (isOpen ? ' · ' + aocEscapeHtml(reaction.polarization.rangeAdvice) : ' · 单极星芒高悬') +
+          '</span>' +
+        '</div>'
+      : '';
+
     let bottomHtml = '';
     if (!isOpen) {
       const fragsHtml = (bb.fragments || []).map((f) => '<span class="aoc-fragment">' + aocEscapeHtml(f) + '</span>').join('');
       bottomHtml =
+        volMeterHtml +
+        polarHtml +
         '<div class="aoc-thermo-wrap">' +
           '<div class="aoc-thermo-bar" title="炉温感应"><div class="aoc-thermo-fill" style="width:' + bb.thermalLevel + '%;"></div></div>' +
           '<div class="aoc-fragment-list">' + fragsHtml + '</div>' +
+          (reaction.ready && bb.lossSensory ? '<div class="aoc-muted" style="font-size:10.5px;line-height:1.35;">' + aocEscapeHtml(bb.lossSensory) + '</div>' : '') +
         '</div>';
     } else {
-      const bonusSignText = reaction.checkBonus > 0
-        ? '检定加成 ' + formatCheckBonus(reaction.checkBonus)
-        : (reaction.checkBonus < 0 ? '检定减值 ' + formatCheckBonus(reaction.checkBonus) : '检定 ±0');
+      const dcMod = Number(reaction.dcMod) || 0;
+      const dcBigText = dcMod < 0
+        ? '配伍 ' + formatDcMod(dcMod) + '（增益）'
+        : (dcMod > 0 ? '配伍 ' + formatDcMod(dcMod) + '（增难）' : '配伍 DC ±0');
       bottomHtml =
-        '<div class="aoc-open-bonus-card" data-aoc-role="open-bonus-banner">' +
-          '<span class="aoc-bonus-big">' + aocEscapeHtml(bonusSignText) + '</span>' +
-          '<span class="aoc-bonus-sub">原版基准 DC 保持不变 (' + reaction.baseDc + ')</span>' +
+        volMeterHtml +
+        polarHtml +
+        '<div class="aoc-open-bonus-card" data-aoc-role="open-bonus-banner" data-aoc-dcmod="' + dcMod + '">' +
+          '<span class="aoc-bonus-big">' + aocEscapeHtml(dcBigText) + '</span>' +
+          '<span class="aoc-bonus-sub">原版基准 DC ' + reaction.baseDc + ' · 保底 ≥' + reaction.dcFloor + '</span>' +
+          (reaction.directedSubstate ? '<span class="aoc-bonus-sub">' + aocEscapeHtml(reaction.directedSubstate.label) + '</span>' : '') +
           (reaction.clampNote ? '<span class="aoc-bonus-sub">' + aocEscapeHtml(reaction.clampNote) + '</span>' : '') +
         '</div>';
     }
@@ -1480,20 +1700,20 @@ function createCraftingWorkbench(options) {
         '</div>' +
         '<div class="aoc-riddle-box">' +
           '<div>' + aocEscapeHtml(bb.sensoryVisual) + '</div>' +
-          '<div class="aoc-muted" style="margin-top:4px;">' + aocEscapeHtml(bb.balanceHint + ' ' + bb.skyWhisper) + '</div>' +
+          '<div class="aoc-muted" style="margin-top:4px;">' + aocEscapeHtml(bb.balanceHint + ' ' + bb.skyWhisper + ' ' + (bb.lossSensory || '')) + '</div>' +
         '</div>';
       return;
     }
 
     const opRowsHtml = reaction.allModifiers.length > 0
       ? reaction.allModifiers.map((op) => {
-          const badgeCls = op.delta > 0 ? 'aoc-badge-good' : 'aoc-badge-danger';
+          const badgeCls = op.delta < 0 ? 'aoc-badge-good' : (op.delta > 0 ? 'aoc-badge-danger' : 'aoc-badge-accent');
           return '<div class="aoc-op-item">' +
-            '<div class="aoc-op-top"><span>' + aocEscapeHtml(op.name) + '</span><span class="aoc-badge ' + badgeCls + '">' + aocEscapeHtml(formatCheckBonusLabel(op.delta)) + '</span></div>' +
+            '<div class="aoc-op-top"><span>' + aocEscapeHtml(op.name) + '</span><span class="aoc-badge ' + badgeCls + '">' + aocEscapeHtml(formatDcModLabel(op.delta)) + '</span></div>' +
             '<div class="aoc-muted">' + aocEscapeHtml(op.detail) + '</div>' +
           '</div>';
         }).join('')
-      : '<div class="aoc-muted">当前未触发特殊神秘学配伍算子（检定 ±0）。</div>';
+      : '<div class="aoc-muted">当前未触发特殊神秘学配伍算子（DC ±0）。</div>';
 
     $inspector.innerHTML =
       '<div class="aoc-inv-title-row">' +
@@ -1588,16 +1808,26 @@ function createCraftingWorkbench(options) {
 
   function pickAutoTargetSlot() {
     if (state.pendingTargetSlot) return state.pendingTargetSlot;
-    if (!state.slots.primary) return 'primary';
-    if (!state.slots.secondary) return 'secondary';
-    if (!state.slots.medium) return 'medium';
-    if (!state.slots.catalyst) return 'catalyst';
+    if (normalizeSlotItems(state.slots.primary).length === 0) return 'primary';
+    if (normalizeSlotItems(state.slots.secondary).length === 0) return 'secondary';
+    if (normalizeSlotItems(state.slots.medium).length === 0) return 'medium';
+    if (normalizeSlotItems(state.slots.catalyst).length === 0) return 'catalyst';
     return 'primary';
   }
 
   function assignItemToSlot(slotKey, itemEntry, assignOpts) {
     if (!itemEntry || ['primary', 'secondary', 'medium', 'catalyst'].indexOf(slotKey) < 0) return false;
-    const check = canAllocateToSlot(state.inventory, state, slotKey, itemEntry, assignOpts);
+    const currentList = normalizeSlotItems(state.slots[slotKey]);
+    const existingIdx = currentList.findIndex((it) =>
+      it.stackId && itemEntry.stackId && it.stackId === itemEntry.stackId &&
+      Boolean(it.preprocessMeta && it.preprocessMeta.applied) === Boolean(itemEntry.preprocessMeta && itemEntry.preprocessMeta.applied)
+    );
+    const shouldReplace = Boolean(assignOpts && assignOpts.replaceSlot) || (existingIdx < 0 && currentList.length >= MAX_ITEMS_PER_SLOT);
+
+    const check = canAllocateToSlot(state.inventory, state, slotKey, itemEntry, {
+      ...(assignOpts || {}),
+      replaceSlot: shouldReplace
+    });
     if (!check.ok) {
       state.statusMessage = check.reason || '该材料可用余量不足，已被其他槽位占用。';
       renderAll();
@@ -1607,10 +1837,18 @@ function createCraftingWorkbench(options) {
       state.preprocessItem = null;
       state.preprocessOpen = false;
     }
-    state.slots[slotKey] = {
-      ...itemEntry,
-      useQty: itemEntry.useQty || 1
-    };
+    if (shouldReplace) {
+      state.slots[slotKey] = [{ ...itemEntry, useQty: itemEntry.useQty || 1 }];
+    } else if (existingIdx >= 0) {
+      const next = currentList.slice();
+      next[existingIdx] = {
+        ...next[existingIdx],
+        useQty: (next[existingIdx].useQty || 1) + (itemEntry.useQty || 1)
+      };
+      state.slots[slotKey] = next;
+    } else {
+      state.slots[slotKey] = [...currentList, { ...itemEntry, useQty: itemEntry.useQty || 1 }];
+    }
     if (slotKey === 'primary' && itemEntry.quality) {
       state.targetQuality = itemEntry.quality;
       $targetQualitySelect.value = state.targetQuality;
@@ -1625,7 +1863,19 @@ function createCraftingWorkbench(options) {
     return true;
   }
 
-  async function dispatchActionText(actionText, mode, sourceLabel) {
+  function recordCurrentAttemptToGrimoire() {
+    const actorName = (state.craftCredentials && state.craftCredentials.actorName) ||
+      (state.actorStats && state.actorStats.name) || '主角';
+    const nextGrim = recordCraftAttempt(state.actorGrimoire, {
+      discipline: state.discipline,
+      targetName: state.targetName,
+      targetQuality: state.targetQuality,
+      slots: state.slots
+    });
+    state.actorGrimoire = saveActorGrimoire(actorName, nextGrim, win);
+  }
+
+  async function dispatchActionText(actionText, mode, sourceLabel, isMainReaction) {
     if (!actionText) return;
     hideItemFlyout(true);
     const res = await writeTextToChatInput(actionText, { mode: mode || 'auto', win });
@@ -1633,7 +1883,8 @@ function createCraftingWorkbench(options) {
       state.pendingConfirm = {
         actionText,
         existingPreview: res.existingPreview || '（已有内容）',
-        sourceLabel: sourceLabel || '生产行动文本'
+        sourceLabel: sourceLabel || '生产行动文本',
+        isMainReaction: Boolean(isMainReaction)
       };
       state.statusMessage = '检测到聊天输入框非空，请选择追加、替换或仅复制。';
       renderAll();
@@ -1641,6 +1892,7 @@ function createCraftingWorkbench(options) {
     }
     state.pendingConfirm = null;
     if (res.status === 'written') {
+      if (isMainReaction) recordCurrentAttemptToGrimoire();
       state.statusMessage = '已将' + (sourceLabel || '生产行动文本') + '填入聊天输入框。';
       renderAll();
       const wrap = overlay.querySelector('.aoc-stage-wrap');
@@ -1659,6 +1911,7 @@ function createCraftingWorkbench(options) {
       return;
     }
     if (res.status === 'copied' || res.status === 'copied-no-textarea') {
+      if (isMainReaction) recordCurrentAttemptToGrimoire();
       state.statusMessage = res.status === 'copied-no-textarea'
         ? '未定位到聊天输入框，已复制到剪贴板。'
         : '已将行动文本复制到剪贴板。';
@@ -1689,6 +1942,7 @@ function createCraftingWorkbench(options) {
         state.skyPopoverOpen = false;
         state.settingsPopoverOpen = false;
         state.blueprintPopoverOpen = false;
+        state.expandedSlot = null;
         if (state.preprocessOpen) {
           state.preprocessOpen = false;
           state.preprocessItem = null;
@@ -1760,10 +2014,62 @@ function createCraftingWorkbench(options) {
         if ($customPromptTextarea) $customPromptTextarea.value = '';
         saveAocPrefs({ customPromptText: '' }, win);
         renderAll();
+      } else if (action === 'toggle-sky-window') {
+        state.openSkyWindow = !state.openSkyWindow;
+        saveAocPrefs({ openSkyWindow: state.openSkyWindow }, win);
+        state.statusMessage = state.openSkyWindow
+          ? '已推开工坊天窗，室外天象与星潮正汇入反应阵列。'
+          : '已闭合工坊天窗，室内静谧庇护屏蔽外界天象波动。';
+        renderAll();
       } else if (action === 'toggle-bp-popover') {
         state.blueprintPopoverOpen = !state.blueprintPopoverOpen;
         state.skyPopoverOpen = false;
         state.settingsPopoverOpen = false;
+        renderAll();
+      } else if (action === 'set-grimoire-tab') {
+        state.grimoireTab = val === 'recipes' ? 'recipes' : 'blueprints';
+        renderBlueprintPopover();
+      } else if (action === 'apply-self-recipe') {
+        const rec = state.actorGrimoire && Array.isArray(state.actorGrimoire.recipes)
+          ? state.actorGrimoire.recipes.find((r) => r.id === val)
+          : null;
+        if (rec) {
+          state.discipline = CRAFT_DISCIPLINES[rec.discipline] ? rec.discipline : state.discipline;
+          state.targetName = rec.targetName || '';
+          $targetNameInput.value = state.targetName;
+          if (rec.quality && QUALITY_TIERS.some((q) => q.id === rec.quality)) {
+            state.targetQuality = rec.quality;
+            $targetQualitySelect.value = state.targetQuality;
+          }
+          state.slots = { primary: [], secondary: [], medium: [], catalyst: [] };
+          const missing = [];
+          const snap = rec.slotsSnapshot || {};
+          const skList = ['primary', 'secondary', 'medium', 'catalyst'];
+          for (let sIdx = 0; sIdx < skList.length; sIdx++) {
+            const sk = skList[sIdx];
+            const arr = Array.isArray(snap[sk]) ? snap[sk] : [];
+            for (let i = 0; i < arr.length; i++) {
+              const m = arr[i];
+              const found = state.inventory.find((it) =>
+                (it.profile && it.profile.name === m.name) || it.displayName === m.displayName || it.displayName === m.name
+              );
+              if (found) {
+                state.slots[sk].push({ ...found, useQty: Math.max(1, m.useQty || 1) });
+              } else {
+                missing.push(m.displayName || m.name);
+              }
+            }
+          }
+          state.blueprintPopoverOpen = false;
+          state.statusMessage = missing.length > 0
+            ? '已装填自研秘方《' + rec.targetName + '》，缺少原料：' + missing.join('、')
+            : '已一键装填自研秘方《' + rec.targetName + '》' + (rec.status === 'verified' ? '（已认证，可批量投产）。' : '（待验证）。');
+          renderAll();
+        }
+      } else if (action === 'delete-self-recipe') {
+        const actorName = (state.craftCredentials && state.craftCredentials.actorName) ||
+          (state.actorStats && state.actorStats.name) || '主角';
+        state.actorGrimoire = saveActorGrimoire(actorName, deleteSelfRecipe(state.actorGrimoire, val), win);
         renderAll();
       } else if (action === 'apply-blueprint') {
         const bpIdx = parseInt(val, 10);
@@ -1798,7 +2104,9 @@ function createCraftingWorkbench(options) {
         }
       } else if (action === 'peek-slot' && slotKey) {
         ev.stopPropagation();
-        const item = state.slots[slotKey];
+        const list = normalizeSlotItems(state.slots[slotKey]);
+        const idx = val != null ? parseInt(val, 10) : 0;
+        const item = list[Number.isFinite(idx) && idx >= 0 ? idx : 0] || list[0];
         const anchor = actionEl.closest('.aoc-slot') || actionEl;
         if (item) {
           const key = item.stackId || item.displayName;
@@ -1807,6 +2115,45 @@ function createCraftingWorkbench(options) {
           } else {
             showItemFlyout(item, anchor, true);
           }
+        }
+      } else if (action === 'adjust-slot-qty' && slotKey && val) {
+        ev.stopPropagation();
+        const parts = String(val).split(':');
+        const idx = parseInt(parts[0], 10);
+        const delta = parseInt(parts[1], 10);
+        const list = normalizeSlotItems(state.slots[slotKey]).slice();
+        const target = list[idx];
+        if (target && Number.isFinite(delta)) {
+          const nextQty = (target.useQty || 1) + delta;
+          if (nextQty <= 0) {
+            list.splice(idx, 1);
+            state.slots[slotKey] = list;
+            state.statusMessage = '';
+            renderAll();
+          } else {
+            const simSlots = { ...state.slots, [slotKey]: list.map((it, i) => (i === idx ? { ...it, useQty: nextQty } : it)) };
+            const simAlloc = computeSlotAllocations(state.inventory, { ...state, slots: simSlots });
+            if (simAlloc.hasShortage) {
+              state.statusMessage = '该材料可用余量不足，无法再增加件数。';
+              renderAll();
+            } else {
+              state.slots[slotKey] = simSlots[slotKey];
+              state.statusMessage = '';
+              renderAll();
+            }
+          }
+        }
+      } else if (action === 'remove-slot-item' && slotKey) {
+        ev.stopPropagation();
+        const idx = parseInt(val, 10);
+        const list = normalizeSlotItems(state.slots[slotKey]).slice();
+        if (Number.isFinite(idx) && idx >= 0 && idx < list.length) {
+          list.splice(idx, 1);
+          state.slots[slotKey] = list;
+          state.pendingConfirm = null;
+          state.statusMessage = '';
+          hideItemFlyout(true);
+          renderAll();
         }
       } else if (action === 'close-flyout') {
         ev.stopPropagation();
@@ -1828,6 +2175,7 @@ function createCraftingWorkbench(options) {
         renderAll();
       } else if (action === 'set-discipline' && CRAFT_DISCIPLINES[val]) {
         state.discipline = val;
+        state.expandedSlot = null;
         const methods = listPreprocessMethods(val);
         state.preprocessMethodId = methods[0].id;
         saveAocPrefs({ discipline: val }, win);
@@ -1837,8 +2185,12 @@ function createCraftingWorkbench(options) {
         saveAocPrefs({ revealMode: state.revealMode }, win);
         renderAll();
         if (state.flyoutItemKey && $flyout.classList.contains('aoc-flyout-visible')) {
+          const allSlotItems = ['primary', 'secondary', 'medium', 'catalyst'].reduce(
+            (acc, k) => acc.concat(normalizeSlotItems(state.slots[k])),
+            []
+          );
           const activeItem = findInventoryByStackId(state.flyoutItemKey) ||
-            Object.values(state.slots).find((s) => s && (s.stackId === state.flyoutItemKey || s.displayName === state.flyoutItemKey));
+            allSlotItems.find((s) => s && (s.stackId === state.flyoutItemKey || s.displayName === state.flyoutItemKey));
           if (activeItem) {
             $flyout.innerHTML = renderItemFlyoutMarkup(activeItem);
           }
@@ -1874,7 +2226,7 @@ function createCraftingWorkbench(options) {
           }
           let target = 'primary';
           if (stepIdx === 1) target = 'primary';
-          else if (stepIdx === 2) target = !state.slots.secondary ? 'secondary' : 'medium';
+          else if (stepIdx === 2) target = normalizeSlotItems(state.slots.secondary).length === 0 ? 'secondary' : 'medium';
           else if (stepIdx === 3) target = 'catalyst';
           state.pendingTargetSlot = target;
           if ((win.innerWidth || 1280) <= 959) {
@@ -1883,10 +2235,24 @@ function createCraftingWorkbench(options) {
           renderAll();
         }
       } else if (action === 'pick-slot' && slotKey) {
-        state.pendingTargetSlot = slotKey;
-        if ((win.innerWidth || 1280) <= 959) {
-          state.drawerOpen = true;
+        if (state.expandedSlot === slotKey) {
+          state.expandedSlot = null;
+        } else {
+          state.expandedSlot = slotKey;
+          state.pendingTargetSlot = slotKey;
         }
+        hideItemFlyout(true);
+        renderAll();
+      } else if (action === 'expand-slot' && slotKey) {
+        ev.stopPropagation();
+        state.expandedSlot = slotKey;
+        state.pendingTargetSlot = slotKey;
+        hideItemFlyout(true);
+        renderAll();
+      } else if (action === 'collapse-slot') {
+        ev.stopPropagation();
+        state.expandedSlot = null;
+        hideItemFlyout(true);
         renderAll();
       } else if (action === 'assign-slot') {
         ev.stopPropagation();
@@ -1894,13 +2260,14 @@ function createCraftingWorkbench(options) {
         if (found) assignItemToSlot(slotKey, found);
       } else if (action === 'clear-slot' && slotKey) {
         ev.stopPropagation();
-        state.slots[slotKey] = null;
+        state.slots[slotKey] = [];
         state.pendingConfirm = null;
         state.statusMessage = '';
         hideItemFlyout(true);
         renderAll();
       } else if (action === 'clear-all-slots') {
-        state.slots = { primary: null, secondary: null, medium: null, catalyst: null };
+        state.slots = { primary: [], secondary: [], medium: [], catalyst: [] };
+        state.expandedSlot = null;
         state.preprocessItem = null;
         state.preprocessOpen = false;
         state.pendingConfirm = null;
@@ -1972,16 +2339,16 @@ function createCraftingWorkbench(options) {
         renderAll();
       } else if (action === 'produce') {
         const { actionText } = computeCurrentReaction();
-        dispatchActionText(actionText, 'auto', '生产制作文本');
+        dispatchActionText(actionText, 'auto', '生产制作文本', true);
       } else if (action === 'copy-action') {
         const { actionText } = computeCurrentReaction();
-        dispatchActionText(actionText, 'copy', '生产制作文本');
+        dispatchActionText(actionText, 'copy', '生产制作文本', true);
       } else if (action === 'confirm-append' && state.pendingConfirm) {
-        dispatchActionText(state.pendingConfirm.actionText, 'append', state.pendingConfirm.sourceLabel);
+        dispatchActionText(state.pendingConfirm.actionText, 'append', state.pendingConfirm.sourceLabel, state.pendingConfirm.isMainReaction);
       } else if (action === 'confirm-replace' && state.pendingConfirm) {
-        dispatchActionText(state.pendingConfirm.actionText, 'replace', state.pendingConfirm.sourceLabel);
+        dispatchActionText(state.pendingConfirm.actionText, 'replace', state.pendingConfirm.sourceLabel, state.pendingConfirm.isMainReaction);
       } else if (action === 'confirm-copy' && state.pendingConfirm) {
-        dispatchActionText(state.pendingConfirm.actionText, 'copy', state.pendingConfirm.sourceLabel);
+        dispatchActionText(state.pendingConfirm.actionText, 'copy', state.pendingConfirm.sourceLabel, state.pendingConfirm.isMainReaction);
       } else if (action === 'confirm-cancel') {
         state.pendingConfirm = null;
         state.statusMessage = '已取消写入，保留原草稿。';
@@ -2014,10 +2381,19 @@ function createCraftingWorkbench(options) {
       const found = findInventoryByStackId(invCard.getAttribute('data-aoc-stack'));
       return found ? { item: found, anchor: invCard } : null;
     }
+    const chipEl = target.closest('.aoc-slot-chip[data-aoc-slot]');
+    if (chipEl) {
+      const slotKey = chipEl.getAttribute('data-aoc-slot');
+      const idx = parseInt(chipEl.getAttribute('data-aoc-item-idx'), 10);
+      const list = slotKey ? normalizeSlotItems(state.slots[slotKey]) : [];
+      const item = list[Number.isFinite(idx) ? idx : 0] || list[0];
+      return item ? { item, anchor: chipEl.closest('.aoc-slot') || chipEl } : null;
+    }
     const filledSlot = target.closest('.aoc-slot-filled[data-aoc-slot]');
     if (filledSlot) {
       const slotKey = filledSlot.getAttribute('data-aoc-slot');
-      const item = slotKey ? state.slots[slotKey] : null;
+      const list = slotKey ? normalizeSlotItems(state.slots[slotKey]) : [];
+      const item = list[0] || null;
       return item ? { item, anchor: filledSlot } : null;
     }
     return null;
@@ -2280,9 +2656,12 @@ function createCraftingWorkbench(options) {
         discipline: state.discipline,
         invScope: state.invScope,
         craftTier: state.craftTier,
+        openSkyWindow: state.openSkyWindow,
         inventoryCount: state.inventory.length,
         blueprintsCount: state.blueprints.length,
         blueprints: state.blueprints,
+        craftCredentials: state.craftCredentials,
+        actorGrimoire: state.actorGrimoire,
         plainCount: state.plainCount,
         filteredCount: state.filteredCount,
         sourceShape: state.sourceShape,

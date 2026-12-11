@@ -196,11 +196,11 @@ test('MVU effect object parsing: 虹冠羽 sample extracts 效果["性质与神�
     feather.profile.stars.map((s) => s.starName),
     ['太阳', '苍冕星']
   );
-  // 太阳 (sun, w=1.0: S=1.0, M=0.0, L=0.2) + 苍冕星 (jupiter secondary, w=0.7: S=0.07, M=0.42, L=0.42)
+  // 太阳 (sun primary unique fingerprint) + 苍冕星 (jupiter secondary unique fingerprint)
   assert.deepEqual(feather.profile.triPrima, {
-    sulfur: 1.07,
-    mercury: 0.42,
-    salt: 0.62
+    sulfur: 1.17,
+    mercury: 0.47,
+    salt: 0.82
   });
   assert.equal(JSON.stringify(statData), snapBefore);
 });
@@ -479,7 +479,7 @@ test('Real 5-item MVU backpack sample: extracts tags/effectEntries/materialDcNot
   assert.equal(frostFlower.materialDcNote, 'DC+4');
   assert.deepEqual(frostFlower.relatedBlueprints, []);
 
-  // Reaction math MUST keep baseDc immutable (10) and NEVER fold material DC+1/+2/+4 into baseDc or checkBonus
+  // Reaction math MUST keep baseDc immutable (10) and NEVER fold material DC+1/+2/+4 into baseDc or dcMod
   const reaction = evaluateCraftingReaction({
     discipline: 'alchemy',
     craftTier: 'final',
@@ -494,7 +494,9 @@ test('Real 5-item MVU backpack sample: extracts tags/effectEntries/materialDcNot
     }
   });
   assert.equal(reaction.baseDc, 10);
-  assert.equal(reaction.checkBonus, 5);
+  assert.equal(reaction.dcFloor, 5);
+  assert.ok(reaction.dcMod >= -5 && reaction.dcMod <= 8);
+  assert.equal(reaction.operators.some((o) => /材料DC修正/.test(o.name || '')), false);
 
   // Read-only invariant: host stat_data deeply unchanged
   assert.deepEqual(realStatData, beforeSnapshot);

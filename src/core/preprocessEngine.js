@@ -143,15 +143,18 @@ function applyPreprocessTransform(itemEntry, methodId, disciplineId, quantity) {
   const nextM = isPlain ? 0 : aocRound2(Math.max(0, origM + method.triDelta.mercury));
   const nextL = isPlain ? 0 : aocRound2(Math.max(0, origL + method.triDelta.salt));
 
-  // Soften extreme heat/cold toward neutral 0
-  const origHeat = origProfile.polarity ? origProfile.polarity.heat : 0;
-  const origOrder = origProfile.polarity ? origProfile.polarity.order : 0;
-  let nextHeat = isPlain ? 0 : origHeat;
-  if (!isPlain && Math.abs(origHeat) > 0.2) {
-    const sign = origHeat > 0 ? 1 : -1;
-    nextHeat = sign * Math.max(0, Math.abs(origHeat) - method.heatSoften);
+  // Soften extreme temp & flux toward calmer state
+  const origField = origProfile.field || {
+    temp: origProfile.polarity ? origProfile.polarity.heat : 0,
+    flux: origProfile.polarity ? -origProfile.polarity.order : 0
+  };
+  let nextTemp = isPlain ? 0 : origField.temp;
+  if (!isPlain && Math.abs(origField.temp) > 0.2) {
+    const sign = origField.temp > 0 ? 1 : -1;
+    nextTemp = sign * Math.max(0, Math.abs(origField.temp) - method.heatSoften);
   }
-  const nextOrder = isPlain ? 0 : aocRound2(origOrder + method.orderDelta);
+  const nextFlux = isPlain ? 0 : aocRound2(origField.flux - method.orderDelta);
+  const roundedTemp = aocRound2(nextTemp);
 
   const transformedProfile = {
     ...origProfile,
@@ -160,9 +163,13 @@ function applyPreprocessTransform(itemEntry, methodId, disciplineId, quantity) {
       mercury: nextM,
       salt: nextL
     },
+    field: {
+      temp: roundedTemp || 0,
+      flux: nextFlux || 0
+    },
     polarity: {
-      heat: aocRound2(nextHeat),
-      order: nextOrder
+      heat: roundedTemp || 0,
+      order: aocRound2(-nextFlux) || 0
     }
   };
 

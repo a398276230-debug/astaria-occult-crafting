@@ -13,6 +13,7 @@ const MODULE_ORDER = [
   'src/core/itemMatcher.js',
   'src/core/preprocessEngine.js',
   'src/core/slotAllocation.js',
+  'src/core/grimoireEngine.js',
   'src/core/reactionOperators.js',
   'src/core/riddleComposer.js',
   'src/core/actionTextBuilder.js',

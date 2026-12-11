@@ -45,7 +45,6 @@ const LUMINARY_COLOR_PALETTE = {
 };
 
 function sanitizeNoStatNumbers(text) {
-  // Hard guardrail: strip any accidental numeric game stat expressions like +15%, +20点, 1d20, 攻击力+5
   return String(text || '')
     .replace(/[+-]?\s*\d+\s*[%％]/g, '些许')
     .replace(/[+-]\s*\d+\s*(?:点|级|层|秒|回合|HP|MP|SP|DC)/gi, '若干')
@@ -91,20 +90,23 @@ function collectAspectThemes(reaction) {
 function describeVesselVisual(reaction, options) {
   const discId = reaction.discipline ? reaction.discipline.id : 'alchemy';
   const flags = reaction.flags || {};
-  const heat = reaction.polarity ? reaction.polarity.avgHeat : 0;
+  const temp = reaction.field ? reaction.field.avgTemp : (reaction.polarity ? reaction.polarity.avgHeat : 0);
   const isOilSolvent = discId === 'alchemy' && options && options.alchemySolvent === 'oil';
+  const vesselPlace = discId === 'forging'
+    ? '砧火中'
+    : (discId === 'cooking' ? '锅中' : (discId === 'tailoring' ? '绷面上' : '釜中'));
 
   if (flags.isCookingTaboo) {
     return '锅中汤汁泛起诡异的墨紫冷泡，蒸气带着刺鼻苦涩与寒意，宛如禁忌阴影在汤面翻卷';
   }
-  const vesselPlace = discId === 'forging'
-    ? '砧火中'
-    : (discId === 'cooking' ? '锅中' : (discId === 'tailoring' ? '绷面上' : '釜中'));
   if (flags.isThermalClash) {
     return vesselPlace + '冷焰与霜雾剧烈冲撞，壁面发出细密的脆响与爆裂火星，气机躁烈难驯';
   }
   if (flags.isThermalSublimated) {
     return '柔润灵媒化作桥梁托住冰火两极，' + vesselPlace + '浮起半澄半炽的双色光环，静极而生威';
+  }
+  if (reaction.polarization) {
+    return vesselPlace + '单极星韵炽盛欲溢，' + reaction.polarization.name + '的锐烈光痕几乎吞没其余杂色，器壁嗡鸣紧绷';
   }
   if (flags.hasOverload) {
     return '过载的同源星力在器皿深处呼啸堆叠，炉壁嗡鸣震颤，光晕刺目欲溢';
@@ -115,31 +117,36 @@ function describeVesselVisual(reaction, options) {
   if (flags.isDryStagnant) {
     return '器底干涩焦鸣，结晶与灰屑彼此排斥凝滞，似缺一缕灵液牵引成流';
   }
+  if (reaction.directedSubstate && reaction.directedSubstate.id === 'cold-core-fire') {
+    return vesselPlace + '外层冷髓稳稳锁住内里奔涌的炽芒，寒壳之下隐闻闷雷蓄势';
+  }
+  if (reaction.directedSubstate && reaction.directedSubstate.id === 'quench-shatter') {
+    return vesselPlace + '炽红底材骤遇极寒侵袭，白雾轰然蒸腾，器表凝出锋锐而危险的冰裂细纹';
+  }
 
   if (discId === 'forging') {
-    if (heat >= 1.5) return '炉火吐出致密的金赤长舌，金属胚体泛起匀称的熔纹，敲击间回声清越沉厚';
-    if (heat <= -1.0) return '寒淬水雾在胚体表面凝出细密霜纹，冷光内敛，刃脊似有月色流走';
+    if (temp >= 1.4) return '炉火吐出致密的金赤长舌，金属胚体泛起匀称的熔纹，敲击间回声清越沉厚';
+    if (temp <= -1.0) return '寒淬水雾在胚体表面凝出细密霜纹，冷光内敛，刃脊似有月色流走';
     return '砧台火色温润沉稳，铁髓与星辉在锤息间缓慢咬合，渐渐现出凝练纹理';
   }
   if (discId === 'cooking') {
-    if (heat >= 1.2) return '汤锅滚起细密金泡，焦香与草木辛韵随热气扶摇直上，令周遭空气微醺暖融';
-    if (heat <= -0.8) return '清汤表面浮着一层薄如晨露的冷香雾气，色泽澄明剔透，令人心神一静';
+    if (temp >= 1.2) return '汤锅滚起细密金泡，焦香与草木辛韵随热气扶摇直上，令周遭空气微醺暖融';
+    if (temp <= -0.8) return '清汤表面浮着一层薄如晨露的冷香雾气，色泽澄明剔透，令人心神一静';
     return '锅中沸腾匀称柔和，草木与果蜜的余香交织回环，化作温润不散的氤氲气雾';
   }
   if (discId === 'tailoring') {
-    if (heat >= 1.2) return '织梭穿梭间丝缕泛起微暖辉泽，针脚密实而暗藏锋芒，布面似有流火轻拂';
-    if (heat <= -0.8) return '丝线在冷光下显出银霜般柔滑的垂坠感，经纬交错处几乎吸尽周遭杂音';
+    if (temp >= 1.2) return '织梭穿梭间丝缕泛起微暖辉泽，针脚密实而暗藏锋芒，布面似有流火轻拂';
+    if (temp <= -0.8) return '丝线在冷光下显出银霜般柔滑的垂坠感，经纬交错处几乎吸尽周遭杂音';
     return '经纬线在梭影中轻柔贴合，料面流转着内敛而匀称的微光，触感温顺服帖';
   }
 
-  // Default: alchemy
   if (isOilSolvent) {
-    if (heat >= 1.5) return '釜中秘油泛起浓稠琥珀热纹，赤金油晕沿玻壁缓慢攀升，散出温厚而隐锐的脂香';
-    if (heat <= -1.0) return '釜中冷油凝出绸缎般的银霜油膜，寒意沉于脂底，微光蛰伏无声';
+    if (temp >= 1.4) return '釜中秘油泛起浓稠琥珀热纹，赤金油晕沿玻壁缓慢攀升，散出温厚而隐锐的脂香';
+    if (temp <= -1.0) return '釜中冷油凝出绸缎般的银霜油膜，寒意沉于脂底，微光蛰伏无声';
     return '釜内油相溶媒缓慢旋流，琥珀脂光将诸材秘性温润裹挟，气机绵密顺服';
   }
-  if (heat >= 1.5) return '釜中溶液翻涌着细密炽泡，金红微芒沿着玻壁螺旋攀升，散出干烈而锐利的气息';
-  if (heat <= -1.0) return '釜中清液凝出薄如蝉翼的镜面霜纹，寒雾贴着釜沿缓缓垂落，静谧无声';
+  if (temp >= 1.4) return '釜中溶液翻涌着细密炽泡，金红微芒沿着玻壁螺旋攀升，散出干烈而锐利的气息';
+  if (temp <= -1.0) return '釜中清液凝出薄如蝉翼的镜面霜纹，寒雾贴着釜沿缓缓垂落，静谧无声';
   return '釜内液面旋涡匀称，澄澈流光在硫汞盐的交汇处缓缓舒展，气机浑圆顺服';
 }
 
@@ -154,6 +161,9 @@ function describeMetaphorTail(reaction, themes) {
   }
   if (flags.isInverted) {
     return '携于身侧或启封之际，原本张扬的征兆悉数向内敛去，仿佛连周遭投落的光影与气息都会在「' + mainTheme + '」中慢上半拍。';
+  }
+  if (reaction.polarization) {
+    return '此物舍弃圆融中庸而直趋「' + reaction.polarization.name + '」一极，触动「' + mainTheme + '」时锋芒毕露却也伴随凛然躁意。';
   }
   if (flags.isThermalSublimated) {
     return '成品仿佛同时封入了极炽与极寒的呼吸，在触动「' + mainTheme + '」的刹那，能于静默与爆发之间自如折转。';
@@ -187,6 +197,8 @@ function composeBlackboxAndRiddle(reaction, options) {
         vesselHex: '#8d867a',
         thermalState: '静冷未燃',
         thermalLevel: 15,
+        volatilityLabel: '平缓可控',
+        lossSensory: '器壁洁净待料。',
         sensoryVisual: '器皿洁净待料，尚未引燃炉火。请择取主材与副材入槽。',
         balanceHint: '炉中空明，三原素尚未入席。',
         skyWhisper: '天幕静候开炉。',
@@ -206,31 +218,34 @@ function composeBlackboxAndRiddle(reaction, options) {
     : 'mercury';
   const palette = LUMINARY_COLOR_PALETTE[domLum] || LUMINARY_COLOR_PALETTE.mercury;
 
-  const avgHeat = reaction.polarity ? reaction.polarity.avgHeat : 0;
+  const avgTemp = reaction.field ? reaction.field.avgTemp : (reaction.polarity ? reaction.polarity.avgHeat : 0);
   const flags = reaction.flags || {};
+  const vol = Number(reaction.volatility) || 0;
 
-  // Thermal pointer 0..100
-  let thermalLevel = Math.round(aocClamp(50 + avgHeat * 14 + (flags.isThermalClash ? 18 : 0) + (flags.hasOverload ? 15 : 0), 8, 96));
+  let thermalLevel = Math.round(aocClamp(50 + avgTemp * 13 + vol * 6 + (flags.isThermalClash ? 12 : 0), 8, 96));
   let thermalState = '温润可控';
-  if (flags.isThermalClash || flags.hasOverload || flags.isCookingTaboo) {
+  if (vol >= 4 || flags.isThermalClash || flags.hasOverload || flags.isCookingTaboo) {
     thermalState = '狂躁欲裂';
-  } else if (avgHeat >= 1.8) {
+  } else if (vol >= 2) {
+    thermalState = '紧绷躁动';
+  } else if (avgTemp >= 1.5) {
     thermalState = '炽盛奔涌';
-  } else if (avgHeat >= 0.6) {
+  } else if (avgTemp >= 0.5) {
     thermalState = '温煦升腾';
-  } else if (avgHeat <= -1.6) {
+  } else if (avgTemp <= -1.5) {
     thermalState = '寒冽凝霜';
-  } else if (avgHeat <= -0.5) {
+  } else if (avgTemp <= -0.5) {
     thermalState = '清冷沉静';
   }
 
-  // Sensory balance hint (strictly no numbers!)
   let balanceHint = allPlain
     ? '凡尘胚料质朴稳重，无星曜偏性干涉，全凭匠艺本功成器。'
     : '器中气机平稳流转，静待合炼定型。';
   if (!allPlain) {
     if (reaction.triPrima && reaction.triPrima.inGoldenMercuryBand) {
       balanceHint = '液面旋涡匀称，硫汞盐气机浑圆顺服，毫无滞涩之感。';
+    } else if (reaction.polarization) {
+      balanceHint = '单极原素越线高悬，器内涌动着危险而纯粹的「' + reaction.polarization.name + '」极性。';
     } else if (flags.isDryStagnant) {
       balanceHint = '器底干涩焦鸣，烈性与凝滞相抗，似缺灵液牵引。';
     } else if (flags.isThermalClash) {
@@ -244,20 +259,27 @@ function composeBlackboxAndRiddle(reaction, options) {
     }
   }
 
-  // Sky whisper (no numbers!)
+  // Sky whisper: dcMod < 0 is favorable (-DC), dcMod > 0 is adverse (+DC)
   let skyWhisper = '室内灯火安宁，星潮未见明显起伏。';
   const skyMods = reaction.skyModifiers || [];
   if (skyMods.length > 0) {
-    const firstSky = skyMods[0];
-    if (firstSky.delta > 0) {
+    const netSky = skyMods.reduce((acc, m) => acc + (Number(m.delta) || 0), 0);
+    if (netSky < 0) {
       skyWhisper = '窗外天时星辉隐隐垂照釜面，炉中气机颇为顺服。';
-    } else {
+    } else if (netSky > 0) {
       skyWhisper = '外界天象气脉与炉火隐隐相拗，控火需格外留神。';
     }
   }
 
+  const lossSensory = reaction.silentLoss && reaction.silentLoss.sensory
+    ? sanitizeNoStatNumbers(reaction.silentLoss.sensory)
+    : '沸声与火色循规蹈矩，成色平正稳妥。';
+
   const themes = collectAspectThemes(reaction);
   const fragments = themes.slice(0, 3);
+  if (reaction.mutationMeta && reaction.mutationMeta.name && !allPlain) {
+    fragments[0] = reaction.mutationMeta.name;
+  }
   if (fragments.length < 2) {
     fragments.push(flags.isInverted ? '倒影' : '凝韵');
   }
@@ -278,6 +300,8 @@ function composeBlackboxAndRiddle(reaction, options) {
       vesselHex: allPlain ? '#8e887f' : palette.hex,
       thermalState: allPlain ? '常火平缓' : thermalState,
       thermalLevel: allPlain ? 42 : thermalLevel,
+      volatilityLabel: reaction.volatilityProfile ? reaction.volatilityProfile.label : '平缓可控',
+      lossSensory,
       sensoryVisual: phase1Visual + '。',
       balanceHint: sanitizeNoStatNumbers(balanceHint),
       skyWhisper: sanitizeNoStatNumbers(skyWhisper),
