@@ -7483,7 +7483,7 @@ function renderMaterialThumb(profile, small) {
   const imgHtml = imgUrl
     ? '<img class="aoc-thumb-img" src="' + aocEscapeHtml(imgUrl) + '" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" />'
     : '';
-  return '<span class="aoc-thumb' + sizeCls + '" data-aoc-prima="' + emblem.prima + '" title="' + aocEscapeHtml(emblem.label) + '">' +
+  return '<span class="aoc-thumb' + sizeCls + '" data-aoc-prima="' + emblem.prima + '">' +
     '<span class="aoc-thumb-emblem">' + renderAocIcon(emblem.key, iconSize) + '</span>' +
     imgHtml +
   '</span>';
@@ -7998,7 +7998,7 @@ function createCraftingWorkbench(options) {
       chips.push('<span class="aoc-mini-tag aoc-mini-tag-dc">' + aocEscapeHtml(item.materialDcNote) + '</span>');
     }
     if (Array.isArray(item.relatedBlueprints) && item.relatedBlueprints.length > 0) {
-      chips.push('<span class="aoc-mini-tag aoc-mini-tag-bp" title="关联背包图纸">' + renderAocIcon('scroll', 10) + '</span>');
+      chips.push('<span class="aoc-mini-tag aoc-mini-tag-bp" aria-label="关联背包图纸">' + renderAocIcon('scroll', 10) + '</span>');
     }
     return chips.join('');
   }
@@ -8211,16 +8211,9 @@ function createCraftingWorkbench(options) {
       const mOk = canAllocateToSlot(state.inventory, state, 'medium', item).ok;
       const cOk = canAllocateToSlot(state.inventory, state, 'catalyst', item).ok;
 
-      const tooltip = [
-        item.displayName + ' (' + item.quality + ' 剩余 ' + alloc.remainingCount + '/' + alloc.totalCount + ')',
-        Array.isArray(item.tags) && item.tags.length > 0 ? '标签：' + item.tags.join(' / ') : '',
-        isExhausted ? '该材料当前可用余量为 0（已全部上槽）' : '',
-        item.profile.occultRaw || item.profile.essenceHead
-      ].filter(Boolean).join('\n');
-
       const miniTagsHtml = renderInlineMiniTags(item);
 
-      return '<div class="' + cardCls + '" draggable="' + (isExhausted ? 'false' : 'true') + '" aria-disabled="' + (isExhausted ? 'true' : 'false') + '" tabindex="0" data-aoc-item="' + aocEscapeHtml(item.displayName) + '" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" data-aoc-remaining="' + alloc.remainingCount + '" data-aoc-total="' + alloc.totalCount + '" data-aoc-allocated="' + alloc.allocatedCount + '" data-aoc-exhausted="' + (isExhausted ? 'true' : 'false') + '" title="' + aocEscapeHtml(tooltip) + '">' +
+      return '<div class="' + cardCls + '" draggable="' + (isExhausted ? 'false' : 'true') + '" aria-disabled="' + (isExhausted ? 'true' : 'false') + '" tabindex="0" data-aoc-item="' + aocEscapeHtml(item.displayName) + '" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" data-aoc-remaining="' + alloc.remainingCount + '" data-aoc-total="' + alloc.totalCount + '" data-aoc-allocated="' + alloc.allocatedCount + '" data-aoc-exhausted="' + (isExhausted ? 'true' : 'false') + '">' +
         '<div class="aoc-inv-top-meta">' +
           sourceBadge +
           '<span class="aoc-inv-top-right">' +

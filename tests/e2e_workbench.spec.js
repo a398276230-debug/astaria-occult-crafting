@@ -293,7 +293,9 @@ async function runScenario(browser, config) {
   const rainbowCardInOccult = page.locator('.aoc-inv-card[data-aoc-item="虹冠羽"]');
   assert.equal(await rainbowCardInOccult.count(), 1, name + ': 虹冠羽 must appear in occult scope');
   assert.match(await rainbowCardInOccult.textContent(), /蓝灯自解/);
-  assert.doesNotMatch(await rainbowCardInOccult.getAttribute('title'), /\[object Object\]/);
+  // Material cards MUST NOT carry native HTML title="" (prevents ugly browser tooltip overlapping custom flyout)
+  assert.equal(await rainbowCardInOccult.getAttribute('title'), null, name + ': material card must not have native title tooltip');
+  assert.equal(await rainbowCardInOccult.locator('.aoc-thumb').getAttribute('title'), null, name + ': card thumb must not have native title tooltip');
   await page.locator('[data-aoc-action="set-inv-scope"][data-aoc-value="all"]').click();
   assert.equal(await page.locator('.aoc-inv-card').count(), 11, name + ': expected 11 craft items restored');
 
