@@ -138,31 +138,62 @@ function buildReactionActionText(params) {
   lines.push('- 天时与配伍：' + summary);
 
   // Immutable baseDC anchor + unambiguous -DC / +DC contract (Section 1.2)
-  const dcFloor = reaction.dcFloor || Math.max(4, Math.ceil(reaction.baseDc * 0.5));
+  const dcFloor = reaction.finalDcFloor || reaction.dcFloor || 4;
   lines.push(
     '- 原版品质基准DC：' + reaction.effectiveQuality + '品质基准值 ' + reaction.baseDc +
     '（保持原值，材料固有DC+X与角色技能/设施DC-X按原版协议照常计入）'
   );
 
   const dcMod = Number(reaction.dcMod) || 0;
-  let dcModExplain = '中性无修正；计入全部修正后最终DC保底不低于 ' + dcFloor + ' [即 max(4, ceil(基准DC×0.5))]';
-  if (dcMod < 0) {
-    dcModExplain = '并入本次<生产制作协议>第二阶段 {制作检定} 的“基础DC”行，使最终DC净降低 ' + Math.abs(dcMod) +
-      ' 点；计入全部修正后最终DC保底不低于 ' + dcFloor + ' [即 max(4, ceil(基准DC×0.5))]';
-  } else if (dcMod > 0) {
-    dcModExplain = '并入本次<生产制作协议>第二阶段 {制作检定} 的“基础DC”行，使最终DC净提高 ' + dcMod +
-      ' 点（切勿作减法抵消）；计入全部修正后最终DC保底不低于 ' + dcFloor + ' [即 max(4, ceil(基准DC×0.5))]';
+  const breakdown = reaction.dcBreakdown;
+  const details = [];
+  if (breakdown) {
+    details.push('星轨配伍 ' + formatCheckBonus(breakdown.ritualDcMod) + (breakdown.backlashDc ? '（含灵性反噬，已套阶位护栏）' : ''));
+    details.push('主副材固有阻力驯化 ' + formatCheckBonus(-breakdown.abTameDc) +
+      (breakdown.abTameDc && breakdown.materials.some((m) => m.source === 'anchor' && m.estimatedAdjustment > 0) ? '（含品质锚点估算）' : ''));
+    if (breakdown.auxCalibratedExemptDc) details.push('已标定辅媒自身免阻 ' + formatCheckBonus(-breakdown.auxCalibratedExemptDc));
+    if (breakdown.floorAdjustmentDc) details.push('保底回补 ' + formatCheckBonus(breakdown.floorAdjustmentDc));
   }
-  lines.push('- 神秘学配伍DC修正：' + formatDcMod(dcMod) + '（' + dcModExplain + '）');
+  lines.push('- 神秘学配伍DC修正：' + formatDcMod(dcMod) +
+    '（{制作检定}「基础DC」行照常全额计入材料原有 DC+X（仅下列未标定辅媒例外），再一次性' +
+    (dcMod < 0 ? '减去 ' + Math.abs(dcMod) : dcMod > 0 ? '加上 ' + dcMod : '计入零修正') +
+    '，记作 [神秘学驯材与配伍]DC[' + formatCheckBonus(dcMod) + ']；' +
+    (details.length ? details.join('、') + '，明细仅供核账、不得重复加减；' : '') +
+    '所有材料、技能、设施与免阻结算完毕后，最终DC保底不低于 ' + dcFloor + '；不足则按该保底结算）');
+
+  if (breakdown && breakdown.auxUncalibratedSlots.length) {
+    const auxNotes = breakdown.auxUncalibratedSlots.map(({ slotKey, slotIndex, exemptPercent }) =>
+      (slotKey === 'medium' ? 'C' : 'D') + ' 槽第 ' + (slotIndex + 1) + ' 项免计 ' + exemptPercent + '%');
+    lines.push('- 辅媒顺应免阻：' + auxNotes.join('、') +
+      ' 自身材料 DC 修正（基础免阻率 90%，按阶差折算）；只在对应材料项计入余下部分，本项未并入上方合并账单（不计入重复扣减），仍须遵守最终DC保底。');
+  }
 
   // Extreme Polarization Route (Section 3.2)
   if (reaction.polarization) {
     const pol = reaction.polarization;
-    const masteryNote = pol.masteryShift < 0 ? '，精益求精线额外 ' + pol.masteryShift : '';
-    lines.push(
-      '- 极端偏科路线：【' + pol.name + '】（词条倾向：' + pol.flavor +
-      '；若检定成功，建议数值锚定同品质 ' + pol.rangeAdvice + masteryNote + '）'
-    );
+    lines.push('- 极端偏科路线：【' + pol.name + '】（词条倾向：' + pol.flavor + '；成器后按检定等级与品质规则裁定）');
+  }
+
+  const shifts = reaction.masteryShifts;
+  if (shifts) {
+    const mastery = [['极端偏科', shifts.polarization], ['半成品提纯', shifts.refinement], ['极危工况', shifts.critical]]
+      .filter(([, shift]) => shift < 0);
+    if (mastery.length) {
+      lines.push('- 精益求精阈值修正：阈值额外降低 ' + -mastery.reduce((total, [, shift]) => total + shift, 0) +
+        '（' + mastery.map(([label, shift]) => label + ' ' + shift).join('、') + '；合计只计一次，不改成功DC）。');
+    }
+  }
+
+  if (reaction.protection) {
+    const { stars, normalFailureLossRate, naturalOne } = reaction.protection;
+    lines.push('- 稳态护炉契约：' + stars.join('、') + '守恒；常规失败投入物损耗降至 ' + normalFailureLossRate * 100 + '%。' +
+      (naturalOne ? '成品判定骰值为 ' + naturalOne.trigger + ' 时允许 ' + naturalOne.rerolls +
+        ' 次星轨重骰，沿用原骰池规则、以重骰结果为准；不得与同类重骰叠加。' : ''));
+  }
+  if (reaction.inscriptionAnchor) {
+    const anchor = reaction.inscriptionAnchor;
+    lines.push('- 微弱法则/铭文锚定（仅成器时作叙事方向）：' +
+      sanitizeNoStatNumbers(anchor.starName + ' · ' + anchor.theme + '（' + anchor.skyLabel + '）') + '；不预设具体属性或数值。');
   }
 
   // Volatility / Discipline-specific Risk Clause (Section 3.3)

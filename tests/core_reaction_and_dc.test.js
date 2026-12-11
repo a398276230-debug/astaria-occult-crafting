@@ -82,7 +82,7 @@ test('Operator 1: TriPrima Golden Bridge / Sublimation (-2 DC) vs Dry Stagnation
       medium: [makeSlot('山泉活水', '普通'), makeSlot('水银', '稀有')]
     }
   });
-  assert.ok(harmony.operators.some((op) => (op.id === 'triprima-harmony' || op.id === 'phase-sublimation-bridge') && op.delta <= -2));
+  assert.ok(harmony.operators.some((op) => (op.id === 'triprima-harmony' || op.id === 'phase-sublimation-bridge') && op.unscaledDelta === -2 && op.delta === -1.1));
   assert.equal(harmony.triPrima.inGoldenMercuryBand, true);
 
   // Dry Stagnation: 熔岩火岩 + 黑铅与铅白
@@ -122,7 +122,7 @@ test('Operator 2: Thermal Clash (+3 DC) converts to Thermal Sublimation (-2 DC) 
       medium: makeSlot('山泉活水', '普通')
     }
   });
-  assert.ok(sublimated.operators.some((op) => (op.id === 'phase-sublimation-bridge' || op.id === 'thermal-sublimation') && op.delta === -2));
+  assert.ok(sublimated.operators.some((op) => op.id === 'phase-sublimation-bridge' && op.unscaledDelta === -2 && op.delta === -1.1));
   assert.equal(sublimated.flags.isThermalSublimated, true);
 });
 
@@ -208,7 +208,7 @@ test('Operator 4 & 5: Mirror Inversion (+2 DC) and Four Discipline affinities (-
   assert.ok(tailor.operators.some((op) => op.id === 'discipline-tailoring' && op.delta === -1));
 });
 
-test('Sky Homology, Three Moons Tide, Extreme Weather Counter-Hedge, and immutable Base DC + dcMod [-5,+8] guardrails', () => {
+test('Sky Homology, Three Moons Tide, Extreme Weather Counter-Hedge, and immutable Base DC + tier-scaled dcMod guardrails', () => {
   const skyBoost = {
     ready: true,
     source: 'astaria-live',
@@ -248,7 +248,7 @@ test('Sky Homology, Three Moons Tide, Extreme Weather Counter-Hedge, and immutab
   assert.equal(commonClamped.dcMod, -2);
   assert.equal(commonClamped.wasClamped, true);
 
-  // 优良(10): dcFloor=5 => max favorable reduction is -5
+  // 优良(10): ritual cap -3, final floor 7; lower-tier medium attenuates favorable work.
   const goodClamped = evaluateCraftingReaction({
     discipline: 'alchemy',
     craftTier: 'final',
@@ -262,9 +262,10 @@ test('Sky Homology, Three Moons Tide, Extreme Weather Counter-Hedge, and immutab
     }
   });
   assert.equal(goodClamped.baseDc, 10);
-  assert.equal(goodClamped.dcMod, -5);
+  assert.equal(goodClamped.dcFloor, 7);
+  assert.equal(goodClamped.dcMod, -3);
 
-  // 稀有(16): capped at -5
+  // 稀有(16): final floor 12 and a lower-tier medium.
   const rareClamped = evaluateCraftingReaction({
     discipline: 'alchemy',
     craftTier: 'final',
@@ -278,9 +279,10 @@ test('Sky Homology, Three Moons Tide, Extreme Weather Counter-Hedge, and immutab
     }
   });
   assert.equal(rareClamped.baseDc, 16);
-  assert.equal(rareClamped.dcMod, -5);
+  assert.equal(rareClamped.dcFloor, 12);
+  assert.equal(rareClamped.dcMod, -4);
 
-  // Heavy penalty stack clamps at +8 while baseDc=22 remains unchanged
+  // Heavy penalty stack clamps at epic +10 while baseDc=22 remains unchanged.
   const blizzardSky = {
     ready: true,
     source: 'astaria-live',
@@ -304,9 +306,9 @@ test('Sky Homology, Three Moons Tide, Extreme Weather Counter-Hedge, and immutab
       catalyst: makeSlot('罪人盐', '史诗')
     }
   });
-  assert.ok(maxPenalty.rawDcMod > 8);
+  assert.ok(maxPenalty.rawDcMod > 10);
   assert.equal(maxPenalty.baseDc, 22);
-  assert.equal(maxPenalty.dcMod, 8);
+  assert.equal(maxPenalty.dcMod, 10);
   assert.ok(maxPenalty.controlledLicenseWarning);
 });
 

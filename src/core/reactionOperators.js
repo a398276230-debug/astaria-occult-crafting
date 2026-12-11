@@ -25,6 +25,27 @@ const SLOT_WEIGHTS = aocDeepFreeze({
 });
 const IN_SLOT_GAMMA = aocDeepFreeze([1.0, 0.55, 0.30]);
 
+const TIER_SCALING_TABLE = aocDeepFreeze([
+  { ritualCap: -2, backlashCap: 3, finalDcFloor: 4, tameABMax: 0, anchor: 0, minimumResistance: 0, masteryShift: -1 },
+  { ritualCap: -3, backlashCap: 5, finalDcFloor: 7, tameABMax: 0.25, anchor: 1, minimumResistance: 1, masteryShift: -1 },
+  { ritualCap: -5, backlashCap: 7, finalDcFloor: 12, tameABMax: 0.25, anchor: 3.5, minimumResistance: 3, masteryShift: -2 },
+  { ritualCap: -7, backlashCap: 10, finalDcFloor: 19, tameABMax: 0.28, anchor: 7, minimumResistance: 6, masteryShift: -3 },
+  { ritualCap: -10, backlashCap: 13, finalDcFloor: 32, tameABMax: 0.32, anchor: 12, minimumResistance: 10, masteryShift: -5 },
+  { ritualCap: -13, backlashCap: 16, finalDcFloor: 50, tameABMax: 0.35, anchor: 18, minimumResistance: 16, masteryShift: -6 }
+]);
+const AUX_EXEMPT_RATE = 0.9;
+const FULL_HARMONY_SCORE = 6;
+const CONSERVATION_STARS = new Set(['守望星', '老银色星环', '苍冕星', '后刻星', '长明星', '离调星']);
+
+function isAuxiliarySlot(slotKey) {
+  return slotKey === 'medium' || slotKey === 'catalyst';
+}
+
+function auxiliaryOutputFactor(targetTier, itemTier) {
+  const gap = targetTier - itemTier;
+  return gap <= 0 ? 1 : gap === 1 ? 0.85 : gap === 2 ? 0.55 : 0.25;
+}
+
 const PHASE_MUTATION_META = aocDeepFreeze({
   CONJUNCTION: {
     id: 'CONJUNCTION',
@@ -205,8 +226,8 @@ const POLARIZATION_ROUTES = aocDeepFreeze({
     name: '至纯圣硫',
     dcDelta: 2,
     volDelta: 1,
-    masteryShift: 0,
-    rangeAdvice: '52%–60% 上沿',
+    masteryShift: TIER_SCALING_TABLE[0].masteryShift,
+    rangeAdvice: '同品质效果上沿倾向',
     flavor: '祝圣净火、破邪真实、不熄恒温',
     flavorByDiscipline: {
       alchemy: '祝圣净火、破邪灵药、不熄恒温',
@@ -221,8 +242,8 @@ const POLARIZATION_ROUTES = aocDeepFreeze({
     name: '狂暴劫硫',
     dcDelta: 3,
     volDelta: 3,
-    masteryShift: -2,
-    rangeAdvice: '55%–60% 顶段',
+    masteryShift: TIER_SCALING_TABLE[0].masteryShift,
+    rangeAdvice: '同品质极性顶段倾向',
     flavor: '爆裂破甲、焚脉亢奋、高危高伤',
     flavorByDiscipline: {
       alchemy: '爆裂魔药、焚脉亢奋、烈性爆弹',
@@ -237,8 +258,8 @@ const POLARIZATION_ROUTES = aocDeepFreeze({
     name: '无定流汞',
     dcDelta: 2,
     volDelta: 2,
-    masteryShift: 0,
-    rangeAdvice: '52%–58% 灵动区间',
+    masteryShift: TIER_SCALING_TABLE[0].masteryShift,
+    rangeAdvice: '同品质灵动上沿倾向',
     flavor: '双相幻影、瞬发无痕、精神共鸣与迷梦',
     flavorByDiscipline: {
       alchemy: '双相幻药、瞬发迷雾、精神致幻',
@@ -253,8 +274,8 @@ const POLARIZATION_ROUTES = aocDeepFreeze({
     name: '等价律汞',
     dcDelta: 1,
     volDelta: 1,
-    masteryShift: 0,
-    rangeAdvice: '50%–56% 精密区间',
+    masteryShift: TIER_SCALING_TABLE[0].masteryShift,
+    rangeAdvice: '同品质精密上沿倾向',
     flavor: '精准控时、冷却缩减、魔力回流与绝对调和',
     flavorByDiscipline: {
       alchemy: '精准控时、魔力回流、绝对中和',
@@ -269,8 +290,8 @@ const POLARIZATION_ROUTES = aocDeepFreeze({
     name: '恒定死盐',
     dcDelta: 3,
     volDelta: 3,
-    masteryShift: -2,
-    rangeAdvice: '55%–60% 顶段',
+    masteryShift: TIER_SCALING_TABLE[0].masteryShift,
+    rangeAdvice: '同品质极性顶段倾向',
     flavor: '极寒封冻、剧毒沉淀、概念锁死与界限隔绝',
     flavorByDiscipline: {
       alchemy: '极寒封冻、剧毒沉淀、概念锁死',
@@ -285,8 +306,8 @@ const POLARIZATION_ROUTES = aocDeepFreeze({
     name: '温润生盐',
     dcDelta: 1,
     volDelta: 1,
-    masteryShift: 0,
-    rangeAdvice: '50%–56% 稳固区间',
+    masteryShift: TIER_SCALING_TABLE[0].masteryShift,
+    rangeAdvice: '同品质稳固上沿倾向',
     flavor: '厚重护盾、长效固本、生机结晶与坚韧耐久',
     flavorByDiscipline: {
       alchemy: '长效固本、生机结晶、缓冲护盾',
@@ -486,7 +507,7 @@ const VOLATILITY_PROFILES_BY_DISCIPLINE = aocDeepFreeze({
     },
     critical: {
       label: '狂躁险炉',
-      clause: '极危炸炉赌约：成器则词条直取同品质 55%–60% 极性巅峰（精益求精需求额外 -2）；一旦检定失败且原始 d20 <= 4，直接触发【炸炉重度反噬】（投入物 100% 销毁 + 资源消耗额外多扣 20% 精力/法力并描写气浪掀翻炼金台面的戏剧场面）'
+      clause: '极危炸炉赌约：成器则词条偏向鲜明极性；一旦检定失败且原始 d20 <= 4，直接触发【炸炉重度反噬】（投入物 100% 销毁 + 资源消耗额外多扣 20% 精力/法力并描写气浪掀翻炼金台面的戏剧场面）'
     }
   },
   forging: {
@@ -498,7 +519,7 @@ const VOLATILITY_PROFILES_BY_DISCIPLINE = aocDeepFreeze({
     },
     critical: {
       label: '狂躁劫炉',
-      clause: '极危锻裂赌约：成器则词条直取同品质 55%–60% 极性巅峰（精益求精需求额外 -2）；一旦检定失败且原始 d20 <= 4，直接触发【熔芯炸砧重度反噬】（投入物 100% 销毁 + 资源消耗额外多扣 20% 体力/法力并描写赤铁迸裂掀翻铁砧的戏剧场面）'
+      clause: '极危锻裂赌约：成器则词条偏向鲜明极性；一旦检定失败且原始 d20 <= 4，直接触发【熔芯炸砧重度反噬】（投入物 100% 销毁 + 资源消耗额外多扣 20% 体力/法力并描写赤铁迸裂掀翻铁砧的戏剧场面）'
     }
   },
   cooking: {
@@ -510,7 +531,7 @@ const VOLATILITY_PROFILES_BY_DISCIPLINE = aocDeepFreeze({
     },
     critical: {
       label: '狂沸溢锅',
-      clause: '极危猛灶赌约：成肴则词条直取同品质 55%–60% 极性巅峰（精益求精需求额外 -2）；一旦检定失败且原始 d20 <= 4，直接触发【爆锅窜焰重度反噬】（投入物 100% 销毁 + 资源消耗额外多扣 20% 精力/法力并描写滚油烈焰掀翻灶案的戏剧场面）'
+      clause: '极危猛灶赌约：成肴则词条偏向鲜明极性；一旦检定失败且原始 d20 <= 4，直接触发【爆锅窜焰重度反噬】（投入物 100% 销毁 + 资源消耗额外多扣 20% 精力/法力并描写滚油烈焰掀翻灶案的戏剧场面）'
     }
   },
   tailoring: {
@@ -522,7 +543,7 @@ const VOLATILITY_PROFILES_BY_DISCIPLINE = aocDeepFreeze({
     },
     critical: {
       label: '狂乱惊梭',
-      clause: '极危逆纹赌约：成衣则词条直取同品质 55%–60% 极性巅峰（精益求精需求额外 -2）；一旦检定失败且原始 d20 <= 4，直接触发【术式反噬焚帛】（投入物 100% 销毁 + 资源消耗额外多扣 20% 体力/法力并描写失控魔纹撕碎绣绷的戏剧场面）'
+      clause: '极危逆纹赌约：成衣则词条偏向鲜明极性；一旦检定失败且原始 d20 <= 4，直接触发【术式反噬焚帛】（投入物 100% 销毁 + 资源消耗额外多扣 20% 体力/法力并描写失控魔纹撕碎绣绷的戏剧场面）'
     }
   }
 });
@@ -1039,7 +1060,151 @@ function evaluateSkyMatrix(params) {
   };
 }
 
+// Compare the same operator with A/B alone and with each auxiliary slot separately.
+// Only newly enabled favorable work is attenuated; an unrelated auxiliary cannot tax A/B.
+function weightAuxiliaryOperators(modifiers, auxiliaries, rescore) {
+  const c = auxiliaries.medium;
+  const d = auxiliaries.catalyst;
+  if ((!c.length || c.every((part) => part.eta === 1)) && (!d.length || d.every((part) => part.eta === 1))) {
+    return modifiers;
+  }
+  const toMap = (list) => new Map(list.map((op) => [op.id, op.delta]));
+  const coreModifiers = rescore([], []);
+  const core = toMap(coreModifiers);
+  const withC = c.length && d.length ? toMap(rescore(c, [])) : null;
+  const withD = c.length && d.length ? toMap(rescore([], d)) : null;
+  const eta = (parts) => parts.length ? Math.min(...parts.map((part) => part.eta)) : 1;
+  const etaC = eta(c);
+  const etaD = eta(d);
+  const weightCredit = (id, full, score) => {
+    const cOnly = withC ? aocClamp(score(withC.get(id) || 0), 0, full) : (c.length ? full : 0);
+    const dOnly = withD ? aocClamp(score(withD.get(id) || 0), 0, full) : (d.length ? full : 0);
+    // Average the two insertion orders. Jointly enabled credit uses the weaker link,
+    // so a high-tier partner cannot launder a low-tier slot's contribution.
+    const shared = Math.max(0, full - Math.max(cOnly, dOnly));
+    const cCredit = (full + cOnly - dOnly - shared) / 2;
+    const dCredit = full - cCredit - shared;
+    return cCredit * etaC + dCredit * etaD + shared * Math.min(etaC, etaD);
+  };
+  const weighted = modifiers.map((op) => {
+    if (op.delta >= 0) return op;
+    const ab = Math.min(-op.delta, Math.max(0, -(core.get(op.id) || 0)));
+    const delta = -aocRound2(ab + weightCredit(op.id, -op.delta - ab, (value) => -value - ab));
+    return delta === op.delta ? op : { ...op, delta, unscaledDelta: op.delta };
+  });
+  const fullScores = toMap(modifiers);
+  for (const op of coreModifiers) {
+    // An under-tier bridge cannot erase an A/B conflict at full strength either.
+    // Sky caps are a separate policy; do not recreate discarded weather penalties.
+    if (op.delta <= 0 || op.category === 'sky' || op.category === 'tide') continue;
+    const removed = op.delta - Math.max(0, fullScores.get(op.id) || 0);
+    if (removed <= 0) continue;
+    const delta = aocRound2(removed - weightCredit(op.id, removed, (value) => op.delta - Math.max(0, value)));
+    if (delta > 0) weighted.push({
+      ...op, id: op.id + '-residual', delta, name: op.name + '·余阻', detail: '跨阶辅媒未能完全化解原有主副冲突'
+    });
+  }
+  return weighted;
+}
+
+function settleMaterialResistance(params) {
+  const { entries, quality, hasOccultInput, hasBothCoreSlots, rawScore, rawOperatorScore, severe, volatility, polarization } = params;
+  const scaling = TIER_SCALING_TABLE[quality.tier - 1];
+  const canTune = hasOccultInput && hasBothCoreSlots;
+  const aligned = canTune && rawScore <= 0 && !severe;
+  const harmony = aligned ? aocClamp(-rawScore / FULL_HARMONY_SCORE, 0, 1) : 0;
+  const tameABRate = scaling.tameABMax * harmony * (polarization || volatility >= 4 ? 0.5 : 1);
+  const auxExemptRate = aligned ? AUX_EXEMPT_RATE : (canTune && rawScore > 0 && !severe ? 0.5 : 0);
+  const materials = entries.map(({ slotKey, slotIndex, item }) => {
+    const itemTier = getQualityInfo(item.quality).tier;
+    const tier = TIER_SCALING_TABLE[itemTier - 1];
+    const parsedMaterialDc = Number.isSafeInteger(item.parsedMaterialDc) ? item.parsedMaterialDc : null;
+    const isAuxiliary = isAuxiliarySlot(slotKey);
+    const eta = isAuxiliary ? auxiliaryOutputFactor(quality.tier, itemTier) : 1;
+    const resistance = parsedMaterialDc == null ? tier.anchor : Math.max(0, parsedMaterialDc);
+    return {
+      slotKey,
+      slotIndex,
+      itemTier,
+      parsedMaterialDc,
+      source: parsedMaterialDc != null ? 'explicit' : (isAuxiliary ? 'uncalibrated' : 'anchor'),
+      eta,
+      resistance: isAuxiliary && parsedMaterialDc == null ? null : resistance,
+      // Anchors estimate taming but only the protocol minimum can fund the floor.
+      minimumResistance: parsedMaterialDc ?? (isAuxiliary ? 0 : tier.minimumResistance),
+      estimatedAdjustment: isAuxiliary
+        ? (parsedMaterialDc == null ? 0 : Math.min(resistance, Math.round(resistance * auxExemptRate * eta)))
+        : resistance * tameABRate
+    };
+  });
+  const ab = materials.filter((m) => !isAuxiliarySlot(m.slotKey));
+  const aux = materials.filter((m) => isAuxiliarySlot(m.slotKey));
+  const sum = (items, key) => items.reduce((total, item) => total + item[key], 0);
+  // Widen high-tier favorable operator output, not the polarity or the raw sky/phase tables.
+  const ritualStrength = Math.max(1, -scaling.ritualCap / FULL_HARMONY_SCORE);
+  const backlashDc = canTune && rawScore > 0
+    ? Math.round(materials.reduce((total, m) => total + (m.itemTier >= 4 ?
+      (m.resistance ?? TIER_SCALING_TABLE[m.itemTier - 1].anchor) * (m.itemTier + 2) / 32 : 0), 0))
+    : 0;
+  const ritualRaw = rawScore < 0 ? -Math.round(-rawScore * ritualStrength) : Math.round(rawScore) + backlashDc;
+  const abTame = Math.round(sum(ab, 'estimatedAdjustment'));
+  const auxExempt = sum(aux, 'estimatedAdjustment');
+  const ritualDcMod = aocClamp(ritualRaw, scaling.ritualCap, scaling.backlashCap);
+  const coreDcBefore = quality.baseDc + sum(ab, 'minimumResistance');
+  const materialDcBefore = coreDcBefore + sum(aux, 'minimumResistance');
+  const coreBudget = Math.max(0, coreDcBefore - scaling.finalDcFloor);
+  const preFloorMod = ritualDcMod - abTame - auxExempt;
+  // C/D resistance pays only for its own exemption, never for extra core reductions.
+  const minDcMod = Math.max(-Math.min(coreBudget, -scaling.ritualCap + abTame) - auxExempt,
+    Math.min(0, scaling.finalDcFloor - materialDcBefore));
+  // If the unmodified DC itself falls short (e.g. a blueprint with off-tier inputs),
+  // apply the hard floor at settlement, not as an occult backlash on a neutral recipe.
+  const dcMod = Math.max(preFloorMod, minDcMod) || 0;
+  const rawDcMod = ritualRaw - abTame - auxExempt;
+  const estimatedFinalDc = quality.baseDc + materials.reduce((total, m) =>
+    total + (m.parsedMaterialDc ?? m.resistance ?? 0), 0) + dcMod;
+  return {
+    dcMod,
+    rawDcMod,
+    minDcMod,
+    maxDcMod: scaling.backlashCap,
+    dcFloor: scaling.finalDcFloor,
+    finalDcFloor: scaling.finalDcFloor,
+    wasClamped: ritualRaw !== ritualDcMod || dcMod !== preFloorMod,
+    clampNote: dcMod !== preFloorMod ? quality.id + '保底护栏：本盘最多降至 DC ' + dcMod
+      : ritualRaw < scaling.ritualCap ? quality.id + '仪式护栏：最多降至 DC ' + scaling.ritualCap
+        : ritualRaw > scaling.backlashCap ? quality.id + '反噬护栏：封顶 DC +' + scaling.backlashCap : null,
+    dcBreakdown: {
+      rawOperatorScore,
+      rawScore,
+      ritualDcMod,
+      backlashDc,
+      harmony,
+      tameABRate,
+      abTameDc: abTame,
+      auxCalibratedExemptDc: auxExempt,
+      auxExemptRate,
+      auxUncalibratedSlots: aligned ? aux.filter((m) => m.parsedMaterialDc == null)
+        .map(({ slotKey, slotIndex, eta }) => ({
+          slotKey,
+          slotIndex,
+          eta,
+          exemptPercent: AUX_EXEMPT_RATE * 100,
+          exemptRate: AUX_EXEMPT_RATE
+        })) : [],
+      floorAdjustmentDc: dcMod - preFloorMod,
+      estimatedFinalDc: Math.max(scaling.finalDcFloor, estimatedFinalDc),
+      conservativeFinalDc: Math.max(scaling.finalDcFloor, materialDcBefore + dcMod),
+      materials
+    }
+  };
+}
+
 function evaluateCraftingReaction(input) {
+  return evaluateReactionPass(input, false);
+}
+
+function evaluateReactionPass(input, modifiersOnly) {
   const disciplineId = (input && input.discipline && CRAFT_DISCIPLINES[input.discipline])
     ? input.discipline
     : 'alchemy';
@@ -1254,6 +1419,7 @@ function evaluateCraftingReaction(input) {
   let isThermalSublimated = false;
   let isCookingTaboo = false;
   let hasOverload = false;
+  let hasGoldenBridge = false;
   let polarization = null;
   let mutationKind = hasOccultInput ? 'CONJUNCTION' : 'PLAIN';
   let directedSubstate = null;
@@ -1476,6 +1642,7 @@ function evaluateCraftingReaction(input) {
       saltRatio >= (0.22 - bridgeBonus * 0.5) && saltRatio <= (0.42 + bridgeBonus * 0.5);
 
     if (inGoldenBand) {
+      hasGoldenBridge = true;
       operators.push({
         id: 'triprima-harmony',
         name: '三原素圆融',
@@ -1523,7 +1690,7 @@ function evaluateCraftingReaction(input) {
       }
       if (rawPolar) {
         const discFlavor = (rawPolar.flavorByDiscipline && rawPolar.flavorByDiscipline[disciplineId]) || rawPolar.flavor;
-        polarization = { ...rawPolar, flavor: discFlavor };
+        polarization = { ...rawPolar, flavor: discFlavor, masteryShift: TIER_SCALING_TABLE[effectiveQualityInfo.tier - 1].masteryShift };
         operators.push({
           id: 'polar-' + polarization.id,
           name: '偏科·' + polarization.name,
@@ -1773,22 +1940,75 @@ function evaluateCraftingReaction(input) {
   if (isDryStagnant || volatility >= 4) craftLossDelta += 14;
   const volatilityProfile = resolveVolatilityProfile(volatility, disciplineId);
 
-  // Two-stage DC Mod Guardrail (Section 1.2):
-  // dcMod < 0 = easier (-DC), dcMod > 0 = harder (+DC), range [minDcMod(baseDc), +8]
-  const allModifiers = [...operators, ...skyModifiers];
-  const rawDcMod = allModifiers.reduce((acc, op) => acc + op.delta, 0);
-  const baseDc = effectiveQualityInfo.baseDc;
-  const dcFloor = Math.max(4, Math.ceil(baseDc * 0.5));
-  const minDcMod = -Math.min(5, Math.max(0, baseDc - dcFloor));
-  const maxDcMod = 8;
-  const dcMod = hasOccultInput ? aocClamp(rawDcMod, minDcMod, maxDcMod) : 0;
-  const wasClamped = dcMod !== rawDcMod;
+  if (modifiersOnly) return [...operators, ...skyModifiers];
 
-  let clampNote = null;
-  if (rawDcMod < minDcMod) {
-    clampNote = effectiveQuality + '基准保底护栏：最多降至 DC ' + minDcMod;
-  } else if (rawDcMod > maxDcMod) {
-    clampNote = '已按 [-5, +8] 护栏封顶 DC +8';
+  const baseDc = effectiveQualityInfo.baseDc;
+  const targetTier = effectiveQualityInfo.tier;
+  const rawModifiers = [...operators, ...skyModifiers];
+  const auxiliaries = { medium: [], catalyst: [] };
+  for (const { slotKey, item } of entries) {
+    if (isAuxiliarySlot(slotKey) && item.profile.domain !== 'plain') {
+      auxiliaries[slotKey].push({ item, eta: auxiliaryOutputFactor(targetTier, getQualityInfo(item.quality).tier) });
+    }
+  }
+  const allModifiers = weightAuxiliaryOperators(rawModifiers, auxiliaries, (c, d) => evaluateReactionPass({
+    ...input,
+    slots: { ...slots, medium: c.map((part) => part.item), catalyst: d.map((part) => part.item) }
+  }, true));
+  const scoreModifiers = (list) => aocRound2(list.reduce((acc, op) => acc + op.delta, 0));
+  const rawScore = scoreModifiers(allModifiers);
+  const severe = isDryStagnant || isCookingTaboo || hasOverload || isThermalClash;
+  const dcLedger = settleMaterialResistance({
+    entries, quality: effectiveQualityInfo, hasOccultInput, hasBothCoreSlots, rawScore,
+    rawOperatorScore: scoreModifiers(rawModifiers), severe, volatility, polarization
+  });
+  const { dcMod, rawDcMod, minDcMod } = dcLedger;
+
+  const highTier = targetTier >= 4 && hasBothCoreSlots;
+  const coreLead = slotAgg.primary.stars[0];
+  const leadStar = coreLead && coreLead.tier === 'primary' ? getStarInfo(coreLead.starName) : null;
+  const refinementTier = craftTier === 'semi' && hasBothCoreSlots ? entries.reduce((tier, { slotKey, item }) => {
+    if (slotKey !== 'primary' && slotKey !== 'secondary') return tier;
+    const itemTier = getQualityInfo(item.quality).tier;
+    return item.profile.domain !== 'plain' && (item.profile.stars || []).some((star) => star.tier === 'primary')
+      ? Math.max(tier, itemTier) : tier;
+  }, 0) : 0;
+  const masteryShifts = {
+    polarization: polarization ? polarization.masteryShift : 0,
+    refinement: refinementTier >= 4 ? -(refinementTier - 2) : 0,
+    critical: !polarization && volatility >= 4 ? -2 : 0
+  };
+  const conservationStars = Array.from(starInfoSet.values())
+    .filter((star) => star.lockEffect || star.emberSeal || CONSERVATION_STARS.has(star.starName))
+    .map((star) => star.starName);
+  const protection = highTier && volatility === 0 && !severe && conservationStars.length > 0 ? {
+    stars: conservationStars,
+    normalFailureLossRate: 0.25,
+    naturalOne: craftTier === 'final' && targetTier >= 5 && hasGoldenBridge && rawScore <= 0 &&
+      ['medium', 'catalyst'].every((slot) => auxiliaries[slot].length > 0 &&
+        auxiliaries[slot].every(({ eta }) => eta === 1)) ? { rerolls: 1, trigger: 1 } : null
+  } : null;
+  let inscriptionAnchor = null;
+  const isSkyModifier = (op) => op.category === 'sky' || op.category === 'tide';
+  const appliedSkyModifiers = allModifiers.filter(isSkyModifier);
+  if (highTier && !severe && rawScore <= 0 && leadStar && scoreModifiers(appliedSkyModifiers) < 0) {
+    // Re-evaluate the lead in isolation so a blessing earned solely by an unrelated C/D star
+    // cannot mint a law for A. Compare against the same non-stellar weather conditions.
+    const skyForLead = (includeLead) => evaluateSkyMatrix({
+      skyContext, openSkyWindow, entries: entries.filter((e) => e.slotKey === 'primary'), disciplineId,
+      alchemySolvent, avgTemp: getProfileField(primary.profile).temp,
+      luminarySet: new Set(includeLead ? [leadStar.luminary] : []),
+      starNameSet: new Set(includeLead ? [leadStar.starName] : []),
+      primarySecondaryStars: new Set(includeLead ? [leadStar.starName] : []), catalystStars: new Set()
+    });
+    const ownSky = skyForLead(true);
+    const genericSky = skyForLead(false);
+    const actualSkyIds = new Set(appliedSkyModifiers.filter((op) => op.delta < 0).map((op) => op.id));
+    const genericIds = new Set(genericSky.mods.map((op) => op.id));
+    const matchingSky = ownSky.mods.find((op) => op.delta < 0 && actualSkyIds.has(op.id) && !genericIds.has(op.id));
+    if (matchingSky) {
+      inscriptionAnchor = { starName: leadStar.starName, theme: leadStar.traitLabel, skyLabel: matchingSky.name };
+    }
   }
 
   // Silent Loss Profile (zero DC contamination!)
@@ -1842,18 +2062,12 @@ function evaluateCraftingReaction(input) {
     requestedQuality,
     effectiveQuality,
     baseDc,
-    dcFloor,
-    rawDcMod,
-    dcMod,
-    minDcMod,
-    maxDcMod,
+    ...dcLedger,
     // Read-only transitional compatibility aliases (opposite sign: + = easier)
-    legacyCheckBonus: -dcMod,
+    legacyCheckBonus: -dcMod || 0,
     checkBonus: dcMod === 0 ? 0 : -dcMod,
     rawCheckBonus: rawDcMod === 0 ? 0 : -rawDcMod,
-    maxPositiveBonus: -minDcMod,
-    wasClamped,
-    clampNote,
+    maxPositiveBonus: Math.max(0, -minDcMod),
     sameQualityMet,
     downgradeWarning,
     controlledLicenseWarning,
@@ -1872,6 +2086,9 @@ function evaluateCraftingReaction(input) {
     volatility,
     volatilityProfile,
     polarization,
+    masteryShifts,
+    protection,
+    inscriptionAnchor,
     silentLoss,
     proficiencyNarrative,
     starTraitsTriggered,
@@ -1902,8 +2119,8 @@ function evaluateCraftingReaction(input) {
       heatSpan: spanT
     },
     dominantLuminaries,
-    operators,
-    skyModifiers,
+    operators: allModifiers.filter((op) => !isSkyModifier(op)),
+    skyModifiers: appliedSkyModifiers,
     allModifiers,
     flags: {
       isInverted,
@@ -1923,6 +2140,7 @@ module.exports = {
   PHASE_MUTATION_META,
   LUMINARY_PAIR_PHASE_MAP,
   POLARIZATION_ROUTES,
+  TIER_SCALING_TABLE,
   SILENT_LOSS_TIERS,
   VOLATILITY_PROFILES_BY_DISCIPLINE,
   resolvePhaseMetaForDiscipline,

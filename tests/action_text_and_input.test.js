@@ -57,7 +57,7 @@ test('Action text conforms to Template A & B, forbids fabricated <action_info> a
   assert.match(textA, /前道处理：先将\[望他莲×1\]/);
   assert.match(textA, /原版品质基准DC：优良品质基准值 10（保持原值/);
   assert.match(textA, /神秘学配伍DC修正：DC (?:-?\d+|±0|\+\d+)/);
-  assert.match(textA, /保底不低于 5/);
+  assert.match(textA, /最终DC保底不低于 7；不足则按该保底结算/);
   assert.match(textA, /釜中征兆与成器叙事方向/);
   // Must NEVER fabricate <action_info> or concrete stat numbers
   assert.doesNotMatch(textA, /<action_info>/i);

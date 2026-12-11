@@ -896,6 +896,8 @@ async function runScenario(browser, config) {
   assert.match(finalTextareaVal, /原版品质基准DC：/);
   assert.match(finalTextareaVal, /炼金溶媒：油相（秘油 \/ 脂膏溶媒）/);
   assert.match(finalTextareaVal, /神秘学配伍DC修正：DC\s*(?:-\d+|±0|\+\d+)/);
+  assert.equal(finalTextareaVal.split('[神秘学驯材与配伍]DC[').length, 2);
+  assert.match(finalTextareaVal, /照常全额计入材料原有 DC\+X.*再一次性.*明细仅供核账、不得重复加减；.*最终DC保底不低于 7/);
   assert.match(finalTextareaVal, /釜中征兆与成器叙事方向：\n  请保持克制隐喻风格（镜霜隐息露）/);
   assert.doesNotMatch(finalTextareaVal, /秘仪演进脉络|感官与成器意象种子|lossScore/i);
   assert.doesNotMatch(finalTextareaVal, /<action_info>/i);

@@ -163,7 +163,7 @@ test('Batch multiplier accurately flags stock shortage when semi or blueprinted 
   assert.equal(allocNoBp.byStackId[frost.stackId].remainingCount, 1);
 });
 
-test('Produce labels and concise clampNote match v0.3 polish specifications', () => {
+test('Produce labels remain stable and the tier-scaled preview reports its actual modifier', () => {
   assert.equal(DISCIPLINE_WORKSHOP_SHELLS.alchemy.produceLabel, '炼制成器');
   assert.equal(DISCIPLINE_WORKSHOP_SHELLS.forging.produceLabel, '锻打造成器');
   assert.equal(DISCIPLINE_WORKSHOP_SHELLS.cooking.produceLabel, '烹调成馔');
@@ -200,6 +200,6 @@ test('Produce labels and concise clampNote match v0.3 polish specifications', ()
       catalyst: { displayName: '月辉石', quality: '稀有', useQty: 1, profile: find('月辉石') }
     }
   });
-  assert.equal(res.dcMod, -5);
-  assert.match(res.clampNote, /最多降至 DC -5|-5/);
+  assert.equal(res.dcMod, -4);
+  assert.equal(res.clampNote, null);
 });

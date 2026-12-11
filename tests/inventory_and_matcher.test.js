@@ -375,7 +375,7 @@ test('虹冠羽 without any occult star definition returns null in non-plain mod
   assert.equal(ruleLineOnly, null);
 });
 
-test('Real 5-item MVU backpack sample: extracts tags/effectEntries/materialDcNote, splits blueprint cleanly, preserves 药性调和, and keeps baseDc/checkBonus pure', () => {
+test('Real 5-item MVU backpack sample: extracts tags/effectEntries/materialDcNote, splits blueprint cleanly, preserves 药性调和, and keeps the material ledger separate from baseDc', () => {
   const realStatData = {
     主角: {
       背包: {
@@ -479,7 +479,7 @@ test('Real 5-item MVU backpack sample: extracts tags/effectEntries/materialDcNot
   assert.equal(frostFlower.materialDcNote, 'DC+4');
   assert.deepEqual(frostFlower.relatedBlueprints, []);
 
-  // Reaction math MUST keep baseDc immutable (10) and NEVER fold material DC+1/+2/+4 into baseDc or dcMod
+  // Resistance tags remain separate from baseDc; only computed exemptions/taming enter dcMod.
   const reaction = evaluateCraftingReaction({
     discipline: 'alchemy',
     craftTier: 'final',
@@ -494,8 +494,10 @@ test('Real 5-item MVU backpack sample: extracts tags/effectEntries/materialDcNot
     }
   });
   assert.equal(reaction.baseDc, 10);
-  assert.equal(reaction.dcFloor, 5);
-  assert.ok(reaction.dcMod >= -5 && reaction.dcMod <= 8);
+  assert.equal(reaction.dcFloor, 7);
+  assert.equal(reaction.maxDcMod, 5);
+  assert.deepEqual(reaction.dcBreakdown.materials.map((m) => m.parsedMaterialDc), [1, 2, 0, 4]);
+  assert.equal(reaction.checkBonus, -reaction.dcMod || 0);
   assert.equal(reaction.operators.some((o) => /材料DC修正/.test(o.name || '')), false);
 
   // Read-only invariant: host stat_data deeply unchanged

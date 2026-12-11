@@ -11,8 +11,8 @@ const {
 } = require('../core/itemMatcher.js');
 
 const CHINESE_TIER_MAP = {
-  '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6,
-  '1': 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6
+  '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '七': 7,
+  '1': 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7
 };
 
 function parsePositiveInt(val, fallback) {
@@ -106,10 +106,12 @@ function stringifyReadableValue(val, depth) {
 
 function extractMaterialDcTag(text) {
   if (!text) return null;
-  const m = String(text).match(/材料\s*DC\s*修正\s*([+-]\s*\d+)/i);
-  if (!m) return null;
-  const normalized = m[1].replace(/\s+/g, '');
-  return 'DC' + normalized;
+  const s = String(text).normalize('NFKC');
+  const m = s.match(/(?:材料\s*DC(?:\s*修正)?|\bDC\s*修正)\s*:?\s*([+-]\s*\d+)(?![\d.]|\s*(?:[%~～—–]|-\s*\d|至\s*\d|到\s*\d))/i) ||
+    s.match(/[([【](?:普通|优良|稀有|史诗|传说|神话)\s*[,、]\s*DC\s*([+-]\s*\d+)\s*[)\]】]/i) ||
+    s.match(/^\s*DC\s*([+-]\s*\d+)\s*$/i);
+  const normalized = m && m[1].replace(/\s+/g, '');
+  return normalized && Number.isSafeInteger(Number(normalized)) ? 'DC' + normalized : null;
 }
 
 function extractMvuTags(rawTags) {
@@ -237,7 +239,7 @@ function flattenEffectField(rawEffect) {
       if (isHiddenControlKey(k) || consumedOccultKeys.has(k)) continue;
       const readable = stringifyReadableValue(node[k], 0);
       if (readable) {
-        const dcTag = extractMaterialDcTag(readable);
+        const dcTag = extractMaterialDcTag(readable) || extractMaterialDcTag(k + '：' + readable);
         textParts.push(k + '：' + readable);
         entries.push({ key: k, value: readable, dcModTag: dcTag });
         if (!materialDcNote && dcTag) {
@@ -339,8 +341,8 @@ function extractRawInventoryItems(rawInventory) {
 
   // Shape 3: Text list ("熔岩火岩x3、山泉活水×2、丰收祝圣金麦（优良）x4")
   if (typeof rawInventory === 'string') {
-    const tokens = rawInventory
-      .split(/[、，,;；\r\n]+/)
+    // Keep commas inside quality/DC annotations attached to the stack name.
+    const tokens = (rawInventory.match(/(?:\([^()\r\n]*\)|（[^（）\r\n]*）|\[[^\[\]\r\n]*\]|【[^【】\r\n]*】|[^、，,;；\r\n(（\[【]|[(（\[【])+/g) || [])
       .map((s) => s.trim())
       .filter(Boolean);
     const items = [];
@@ -481,14 +483,13 @@ function extractActorStats(statData) {
   };
 
   let lifeTier = null;
-  const tierRaw = unwrapMvuLeaf(hero.生命层级 || hero.层级 || hero.阶位 || statData.生命层级);
+  const tierRaw = unwrapMvuLeaf(hero.生命层级 ?? hero.层级 ?? hero.阶位 ?? statData.生命层级);
   if (typeof tierRaw === 'number' && Number.isFinite(tierRaw)) {
-    lifeTier = Math.max(1, Math.min(6, Math.floor(tierRaw)));
+    lifeTier = Math.max(1, Math.min(7, Math.floor(tierRaw)));
   } else if (typeof tierRaw === 'string') {
-    const m = tierRaw.match(/([一二三四五六1-6])/);
-    if (m && CHINESE_TIER_MAP[m[1]]) {
-      lifeTier = CHINESE_TIER_MAP[m[1]];
-    }
+    const text = tierRaw.normalize('NFKC');
+    const m = text.match(/([一二三四五六七]|\d+)\s*(?:生命)?[层階阶]/) || text.match(/^\s*([一二三四五六七]|\d+)\s*$/);
+    if (m) lifeTier = CHINESE_TIER_MAP[m[1]] || Math.max(1, Math.min(7, Number(m[1])));
   }
 
   const hasAnyAttr = Object.values(attributes).some((v) => v != null);
@@ -801,6 +802,9 @@ function scanInventoryForCrafting(statData, catalog, options) {
     if (hit.matchSource === 'plain-material') {
       plainCount++;
     }
+    const materialDcNote = raw.materialDcNote || extractMaterialDcTag(raw.rawName) ||
+      extractMaterialDcTag(raw.effect) || extractMaterialDcTag(raw.description) ||
+      extractMaterialDcTag(raw.note) || extractMaterialDcTag(raw.occult) || extractMaterialDcTag(raw.quality);
     matched.push({
       stackId: hit.profile.id + '::' + hit.quality + '::' + i,
       rawName: raw.rawName,
@@ -815,7 +819,8 @@ function scanInventoryForCrafting(statData, catalog, options) {
       rawDescription: raw.description || '',
       effectText: raw.effect || '',
       effectEntries: Array.isArray(raw.effectEntries) ? raw.effectEntries.slice() : [],
-      materialDcNote: raw.materialDcNote || null,
+      materialDcNote,
+      parsedMaterialDc: materialDcNote == null ? null : Number(materialDcNote.slice(2)),
       relatedBlueprints: [],
       description: raw.description || raw.effect || raw.occult || '',
       profile: hit.profile
