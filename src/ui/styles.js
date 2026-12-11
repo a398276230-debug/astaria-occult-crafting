@@ -236,6 +236,62 @@ const AOC_WORKBENCH_CSS = `
   overflow: hidden;
 }
 
+/* User-dragged / user-resized floating window (desktop only) */
+.aoc-shell.aoc-shell-floating {
+  position: absolute;
+  margin: 0;
+  max-width: none;
+  max-height: none;
+}
+
+.aoc-shell.aoc-shell-interacting {
+  user-select: none;
+  transition: none;
+}
+
+.aoc-header {
+  cursor: move;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.aoc-header button,
+.aoc-header select,
+.aoc-header input {
+  cursor: pointer;
+}
+
+.aoc-header .aoc-sky-select {
+  cursor: pointer;
+}
+
+.aoc-resize-handle {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  z-index: 12;
+  width: 26px;
+  height: 26px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: flex-end;
+  padding: 4px;
+  box-sizing: border-box;
+  border-radius: 0 0 10px 0;
+  color: var(--aoc-ink-muted);
+  cursor: nwse-resize;
+  touch-action: none;
+  opacity: 0.55;
+  transition: opacity 160ms ease, color 160ms ease;
+}
+
+.aoc-resize-handle:hover,
+.aoc-shell-interacting .aoc-resize-handle {
+  opacity: 1;
+  color: var(--aoc-accent);
+}
+
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .aoc-launcher {
     background: var(--aoc-shell-bg);
@@ -1949,6 +2005,12 @@ select.aoc-input {
   margin: 2px 0;
 }
 
+.aoc-settings-hint {
+  color: var(--aoc-ink-muted);
+  font-size: calc(10px * var(--aoc-font-scale, 1));
+  line-height: 1.45;
+}
+
 .aoc-version-card {
   border: 1px solid var(--aoc-border);
   border-radius: 10px;
@@ -2531,6 +2593,15 @@ select.aoc-input {
 @media (max-width: 959px) {
   .aoc-overlay {
     padding: 0;
+  }
+
+  .aoc-header {
+    cursor: default;
+    touch-action: auto;
+  }
+
+  .aoc-resize-handle {
+    display: none;
   }
 
   .aoc-shell {

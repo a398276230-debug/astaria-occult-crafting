@@ -31,6 +31,28 @@ function response(text, ok = true, status = 200) {
   return { ok, status, text: async () => text, headers: { get: () => null } };
 }
 
+const {
+  loadAocPrefs,
+  saveAocPrefs
+} = require('../src/bridge/hostBridge.js');
+
+test('legacy empty updateRepo migrates to the default release repository and windowRect round-trips', () => {
+  const map = new Map();
+  const win = { localStorage: { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => map.set(k, String(v)) } };
+  assert.equal(loadAocPrefs(win).updateRepo, 'a398276230-debug/astaria-occult-crafting');
+
+  map.set('aoc_prefs_v1', JSON.stringify({ updateRepo: '', fontScale: 1.05 }));
+  assert.equal(loadAocPrefs(win).updateRepo, 'a398276230-debug/astaria-occult-crafting');
+
+  saveAocPrefs({ windowRect: { x: 40, y: 24, w: 980, h: 640 } }, win);
+  const loaded = loadAocPrefs(win);
+  assert.deepEqual(loaded.windowRect, { x: 40, y: 24, w: 980, h: 640 });
+  assert.equal(loaded.updateRepo, 'a398276230-debug/astaria-occult-crafting');
+
+  map.set('aoc_prefs_v1', JSON.stringify({ windowRect: { x: 1, y: 2 } }));
+  assert.equal(loadAocPrefs(win).windowRect, null);
+});
+
 test('SemVer parser tolerates v prefix, missing patch, numeric prerelease and +dev convention', () => {
   assert.equal(parseAocSemVer('v1.2').patch, 0);
   assert.equal(normalizeAocVersionTag('1.2'), 'v1.2.0');

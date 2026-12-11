@@ -599,3 +599,19 @@ function resolveMaterialVisualEmblem(profile) {
    - 验证行业切换时中央 SVG 舞台、四阶进度条与四槽标题实时切换；
    - 验证有合法 `imageUrl` 时展示缩略图、传入失效 `https://invalid.invalid/404.png` 时静默回退至硫/汞/盐/凡尘 SVG 徽章且 **`0 Page Error` / `0 Console Error`**；
    - 验证桌面与手机窄屏均 **`scrollWidth <= clientWidth`（零横向溢出）**，且全流程前后 `stat_data` 深度严格相等（Deep-Equal 零篡改）。
+
+---
+
+### 5.4 窗口可拖拽 / 可缩放与设置面板补充规范（`v0.3.2`）
+
+1. **桌面端（`innerWidth > 959`）窗口为自由浮窗**：
+   - 标题栏 `.aoc-header` 整条可拖拽（`cursor: move`、`touch-action: none`、`user-select: none`）；指针位移超过 `4px` 阈值才进入拖拽态，因此**按钮上的单击语义完全不变**；
+   - 拖拽结束后在标题栏捕获期吞掉紧随其后的 `click`（`stopPropagation + preventDefault`），杜绝「拖窗顺手切了行业 / 开了天幕浮卡」；
+   - `select / input / textarea / [data-aoc-input]` 不参与拖拽，保留原生下拉与文本选择手势；
+   - 右下角 `.aoc-resize-handle[data-aoc-role="resize-handle"]`（`26×26`，单色斜纹 SVG，`z-index: 12`）负责缩放，`cursor: nwse-resize`。
+2. **几何与持久化**：
+   - 浮窗态 `.aoc-shell.aoc-shell-floating` 使用 `position: absolute` + 整数像素 `left / top / width / height`（全部 `Math.round`），杜绝 WebView2 半像素发糊；
+   - 最小尺寸 `860×560`，并按视口实时 `clamp`（`0 <= x <= vw - w`、`0 <= y <= vh - h`），永不溢出视口；
+   - 位置与尺寸仅写入本机 `localStorage` 的 `aoc_prefs_v1.windowRect`（**零 `stat_data` 污染**），窗口 `resize` 时重新 `clamp`；设置面板「重置窗口」清空 `windowRect` 回到居中默认。
+3. **手机窄屏（`<= 959px`）一律不浮窗**：拖拽与缩放整体禁用，`.aoc-resize-handle` 隐藏，保持全屏零溢出布局。
+4. **设置面板新增项**：界面字号 `90%–130%`（`--aoc-font-scale`，存 `aoc_prefs_v1.fontScale`）、窗口重置入口、版本号卡与热更新渠道（详见 `docs/VERSIONING.md`）。

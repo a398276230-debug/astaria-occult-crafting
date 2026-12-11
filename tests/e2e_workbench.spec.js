@@ -648,7 +648,7 @@ async function runScenario(browser, config) {
   // Verify custom prompt settings popover (modern role="switch" + localStorage persistence)
   await page.locator('[data-aoc-action="toggle-settings-popover"]').click();
   await page.locator('[data-aoc-section="settings-popover"].aoc-visible').waitFor({ state: 'visible' });
-  assert.match(await page.locator('.aoc-version-number').textContent(), /v0\.3\.1/, name + ': version card must show current build version');
+  assert.match(await page.locator('.aoc-version-number').textContent(), /v0\.3\.2/, name + ': version card must show current build version');
   assert.match(await page.locator('.aoc-version-meta').textContent(), /规范 v0\.3/, name + ': version card must show spec baseline');
   await page.locator('[data-aoc-action="adjust-font-scale"][data-aoc-value="1"]').click();
   assert.equal(await page.locator('[data-aoc-role="font-scale-value"]').textContent(), '105%');
@@ -688,6 +688,67 @@ async function runScenario(browser, config) {
   await page.locator('[data-aoc-input="custom-prompt"]').fill('请保持克制隐喻风格（{{目标}}）');
   await page.locator('[data-aoc-section="settings-popover"] [data-aoc-action="close-popovers"]').click();
 
+  // Draggable + resizable window (desktop only): the whole title bar drags (even over buttons, past a 4px threshold)
+  if (viewport.width > 959) {
+    const shellBefore = await page.locator('.aoc-shell').boundingBox();
+    const skyPill = page.locator('[data-aoc-action="toggle-sky-popover"]');
+    const pillBox = await skyPill.boundingBox();
+    await page.mouse.move(pillBox.x + pillBox.width / 2, pillBox.y + pillBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(pillBox.x + pillBox.width / 2 + 60, pillBox.y + pillBox.height / 2 + 36, { steps: 6 });
+    await page.mouse.up();
+    const shellMoved = await page.locator('.aoc-shell').boundingBox();
+    assert.equal(await page.locator('.aoc-shell').evaluate((el) => el.classList.contains('aoc-shell-floating')), true, name + ': dragged window must become floating');
+    assert.ok(Math.abs(shellMoved.x - shellBefore.x - 60) <= 2, name + ': drag must move window horizontally');
+    assert.ok(Math.abs(shellMoved.y - shellBefore.y - 36) <= 2, name + ': drag must move window vertically');
+    assert.equal(await page.locator('[data-aoc-section="sky-popover"].aoc-visible').count(), 0, name + ': dragging from a header button must not fire that button action');
+    // a plain click on the very same button must still work
+    await skyPill.click();
+    await page.locator('[data-aoc-section="sky-popover"].aoc-visible').waitFor({ state: 'visible' });
+    await skyPill.click();
+    assert.equal(await page.locator('[data-aoc-section="sky-popover"].aoc-visible').count(), 0, name + ': sky popover must toggle closed again');
+
+    const handleBox = await page.locator('[data-aoc-role="resize-handle"]').boundingBox();
+    const gripX = handleBox.x + handleBox.width / 2;
+    const gripY = handleBox.y + handleBox.height / 2;
+    assert.equal(
+      await page.evaluate(([x, y]) => {
+        const el = document.elementFromPoint(x, y);
+        return el && el.closest('[data-aoc-role="resize-handle"]') ? 'handle' : 'other';
+      }, [gripX, gripY]),
+      'handle',
+      name + ': resize grip must be the topmost element at its center'
+    );
+    await page.mouse.move(gripX, gripY);
+    await page.mouse.down();
+    await page.mouse.move(gripX + 80, gripY + 40, { steps: 5 });
+    await page.mouse.up();
+    const shellResized = await page.locator('.aoc-shell').boundingBox();
+    assert.ok(Math.abs(shellResized.width - shellMoved.width - 80) <= 3, name + ': resize must widen window');
+    assert.ok(Math.abs(shellResized.height - shellMoved.height - 40) <= 3, name + ': resize must heighten window');
+    const persistedSize = { w: shellResized.width, h: shellResized.height };
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, name + ': resized window must not overflow');
+    await page.locator('[data-aoc-action="close"]').click();
+    await page.locator('#aoc-floating-launcher').click();
+    await page.locator('#aoc-workbench-overlay.aoc-open').waitFor({ state: 'visible' });
+    const shellReopened = await page.locator('.aoc-shell').boundingBox();
+    assert.ok(Math.abs(shellReopened.width - persistedSize.w) <= 2 && Math.abs(shellReopened.height - persistedSize.h) <= 2, name + ': window size must survive close/reopen');
+
+    await page.locator('[data-aoc-action="toggle-settings-popover"]').click();
+    await page.locator('[data-aoc-action="reset-window-rect"]').click();
+    await page.locator('[data-aoc-section="settings-popover"] [data-aoc-action="close-popovers"]').click();
+    assert.equal(await page.locator('.aoc-shell').evaluate((el) => el.classList.contains('aoc-shell-floating')), false, name + ': reset must restore centered window');
+  } else {
+    assert.equal(await page.locator('[data-aoc-role="resize-handle"]').isVisible(), false, name + ': mobile must not show resize grip');
+    await page.evaluate(() => {
+      const header = document.querySelector('.aoc-header');
+      header.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 120, clientY: 60, button: 0 }));
+      window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 180, clientY: 96, button: 0 }));
+      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 180, clientY: 96, button: 0 }));
+    });
+    assert.equal(await page.locator('.aoc-shell').evaluate((el) => el.classList.contains('aoc-shell-floating')), false, name + ': mobile window must never float');
+  }
+
   // Pre-fill #send_textarea with user draft to test non-empty overwrite protection
   await page.evaluate(() => {
     const ta = document.getElementById('send_textarea');
@@ -723,8 +784,8 @@ async function runScenario(browser, config) {
 
   // Real production hot-update wiring: custom manifest -> download -> validate -> destroy -> eval -> new API
   const updatedBundle = bundleCode
-    .replace('// @version v0.3.1', '// @version v0.3.2')
-    .replace("const AOC_VERSION = '0.3.1';", "const AOC_VERSION = '0.3.2';");
+    .replace('// @version v0.3.2', '// @version v0.3.3')
+    .replace("const AOC_VERSION = '0.3.2';", "const AOC_VERSION = '0.3.3';");
   assert.notEqual(updatedBundle, bundleCode, name + ': failed to create hot-update fixture');
   await page.waitForTimeout(420);
   if (!await page.locator('#aoc-workbench-overlay.aoc-open').count()) {
@@ -735,7 +796,7 @@ async function runScenario(browser, config) {
     window.fetch = async (input, init) => {
       const url = String(input);
       if (url === 'https://updates.example/aoc.json') {
-        return new Response(JSON.stringify({ version: 'v0.3.2', url: 'https://updates.example/aoc.js', notes: 'E2E hot update' }), { status: 200 });
+        return new Response(JSON.stringify({ version: 'v0.3.3', url: 'https://updates.example/aoc.js', notes: 'E2E hot update' }), { status: 200 });
       }
       if (url === 'https://updates.example/aoc.js') return new Response(source, { status: 200 });
       return originalFetch(input, init);
@@ -745,9 +806,9 @@ async function runScenario(browser, config) {
   await page.locator('[data-aoc-action="set-update-channel"][data-aoc-value="custom"]').click();
   await page.locator('[data-aoc-input="update-manifest"]').fill('https://updates.example/aoc.json');
   await page.locator('[data-aoc-action="check-updates"]').click();
-  await page.locator('[data-aoc-role="update-badge"]').filter({ hasText: '可更新 v0.3.2' }).waitFor({ state: 'visible' });
+  await page.locator('[data-aoc-role="update-badge"]').filter({ hasText: '可更新 v0.3.3' }).waitFor({ state: 'visible' });
   await page.locator('[data-aoc-action="apply-update"]').click();
-  await page.waitForFunction(() => window.__AOC_API__ && window.__AOC_API__.version === '0.3.2');
+  await page.waitForFunction(() => window.__AOC_API__ && window.__AOC_API__.version === '0.3.3');
   assert.equal(await page.locator('#aoc-floating-launcher').count(), 1, name + ': hot update must leave exactly one launcher');
   assert.equal(await page.locator('#aoc-workbench-overlay').count(), 1, name + ': hot update must leave exactly one workbench overlay');
 

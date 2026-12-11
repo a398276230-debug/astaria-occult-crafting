@@ -109,6 +109,9 @@ function createCraftingWorkbench(options) {
     updateChannel: ['stable', 'dev', 'custom'].includes(prefs.updateChannel) ? prefs.updateChannel : 'stable',
     updateRepo: typeof prefs.updateRepo === 'string' ? prefs.updateRepo : '',
     updateManifestUrl: typeof prefs.updateManifestUrl === 'string' ? prefs.updateManifestUrl : '',
+    windowRect: prefs.windowRect && Number.isFinite(prefs.windowRect.w) ? { ...prefs.windowRect } : null,
+    windowInteract: null,
+    windowSuppressClick: false,
     updateStatus: null,
     updateBusy: false,
     updateError: '',
@@ -173,6 +176,7 @@ function createCraftingWorkbench(options) {
   overlay.innerHTML =
     '<div class="aoc-shell" data-aoc-role="workbench">' +
       '<div class="aoc-ambient-layer"><div class="aoc-ambient-orb"></div></div>' +
+      '<div class="aoc-resize-handle" data-aoc-role="resize-handle" aria-hidden="true">' + renderAocIcon('resizeGrip', 14) + '</div>' +
       '<header class="aoc-header" data-aoc-section="header"></header>' +
       '<div class="aoc-popover aoc-sky-popover" data-aoc-section="sky-popover"></div>' +
       '<div class="aoc-popover aoc-settings-popover" data-aoc-section="settings-popover">' +
@@ -189,6 +193,14 @@ function createCraftingWorkbench(options) {
             '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="reset-font-scale">重置</button>' +
           '</div>' +
         '</div>' +
+        '<div class="aoc-settings-divider"></div>' +
+        '<div class="aoc-settings-row aoc-display-row">' +
+          '<span class="aoc-settings-label">窗口位置与大小</span>' +
+          '<div class="aoc-scale-stepper">' +
+            '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="reset-window-rect">重置窗口</button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="aoc-settings-hint">拖动顶部标题栏可移动窗口，拖动右下角斜纹可缩放；仅桌面端生效，位置与尺寸仅存本机。</div>' +
         '<div class="aoc-settings-divider"></div>' +
         '<div class="aoc-settings-row">' +
           '<button type="button" role="switch" aria-checked="false" aria-label="启用自定义叙事提示词" class="aoc-switch" data-aoc-action="toggle-custom-prompt" data-aoc-input="custom-prompt-enabled">' +
@@ -311,6 +323,7 @@ function createCraftingWorkbench(options) {
   doc.body.appendChild(overlay);
 
   const $shell = overlay.querySelector('[data-aoc-role="workbench"]');
+  const $resizeHandle = overlay.querySelector('[data-aoc-role="resize-handle"]');
   const $header = overlay.querySelector('[data-aoc-section="header"]');
   const $skyPopover = overlay.querySelector('[data-aoc-section="sky-popover"]');
   const $settingsPopover = overlay.querySelector('[data-aoc-section="settings-popover"]');
@@ -847,6 +860,120 @@ function createCraftingWorkbench(options) {
       $applyUpdateButton.disabled = state.updateBusy || !status || !status.ok || !status.hasUpdate;
       $applyUpdateButton.textContent = state.updateBusy ? '处理中…' : '本次会话热更新';
     }
+  }
+
+  const SHELL_MIN_WIDTH = 860;
+  const SHELL_MIN_HEIGHT = 560;
+  const WINDOW_DRAG_THRESHOLD = 4;
+
+  function isWindowFloatingDisabled() {
+    return !win || !win.innerWidth || win.innerWidth <= 959;
+  }
+
+  function clampWindowRect(rect) {
+    const vw = Math.max(1, Math.round(win.innerWidth));
+    const vh = Math.max(1, Math.round(win.innerHeight));
+    const w = Math.round(Math.min(Math.max(rect.w, Math.min(SHELL_MIN_WIDTH, vw)), vw));
+    const h = Math.round(Math.min(Math.max(rect.h, Math.min(SHELL_MIN_HEIGHT, vh)), vh));
+    const x = Math.round(Math.min(Math.max(rect.x, 0), Math.max(0, vw - w)));
+    const y = Math.round(Math.min(Math.max(rect.y, 0), Math.max(0, vh - h)));
+    return { x, y, w, h };
+  }
+
+  function applyWindowRect() {
+    if (!$shell) return;
+    if (isWindowFloatingDisabled() || !state.windowRect) {
+      $shell.classList.remove('aoc-shell-floating');
+      $shell.style.left = '';
+      $shell.style.top = '';
+      $shell.style.width = '';
+      $shell.style.height = '';
+      return;
+    }
+    const rect = clampWindowRect(state.windowRect);
+    state.windowRect = rect;
+    $shell.classList.add('aoc-shell-floating');
+    $shell.style.left = rect.x + 'px';
+    $shell.style.top = rect.y + 'px';
+    $shell.style.width = rect.w + 'px';
+    $shell.style.height = rect.h + 'px';
+  }
+
+  function beginWindowInteract(mode, ev, pending) {
+    if (isWindowFloatingDisabled() || !ev || ev.button > 0) return false;
+    const origin = $shell.getBoundingClientRect();
+    state.windowInteract = {
+      mode,
+      pending: Boolean(pending),
+      moved: false,
+      startX: ev.clientX,
+      startY: ev.clientY,
+      origin: { x: origin.left, y: origin.top, w: origin.width, h: origin.height }
+    };
+    if (!pending) {
+      $shell.classList.add('aoc-shell-interacting');
+      ev.preventDefault();
+    }
+    return true;
+  }
+
+  // Whole title bar is draggable: buttons only become a drag after the pointer travels
+  // past WINDOW_DRAG_THRESHOLD, so a plain click keeps its original meaning.
+  function onHeaderPointerDown(ev) {
+    const target = ev && ev.target;
+    if (target && target.closest && target.closest('select, input, textarea, [data-aoc-input]')) return;
+    state.windowSuppressClick = false;
+    beginWindowInteract('move', ev, true);
+  }
+
+  function onHeaderClickCapture(ev) {
+    if (!state.windowSuppressClick) return;
+    state.windowSuppressClick = false;
+    ev.stopPropagation();
+    ev.preventDefault();
+  }
+
+  function onResizeHandlePointerDown(ev) {
+    beginWindowInteract('resize', ev, false);
+  }
+
+  function onWindowPointerMove(ev) {
+    const session = state.windowInteract;
+    if (!session) return;
+    const dx = ev.clientX - session.startX;
+    const dy = ev.clientY - session.startY;
+    if (session.pending) {
+      if (Math.abs(dx) < WINDOW_DRAG_THRESHOLD && Math.abs(dy) < WINDOW_DRAG_THRESHOLD) return;
+      session.pending = false;
+      session.moved = true;
+      if ($shell) $shell.classList.add('aoc-shell-interacting');
+    } else {
+      session.moved = true;
+    }
+    state.windowRect = clampWindowRect(session.mode === 'move'
+      ? { x: session.origin.x + dx, y: session.origin.y + dy, w: session.origin.w, h: session.origin.h }
+      : { x: session.origin.x, y: session.origin.y, w: session.origin.w + dx, h: session.origin.h + dy });
+    applyWindowRect();
+  }
+
+  function endWindowInteract() {
+    const session = state.windowInteract;
+    if (!session) return;
+    state.windowInteract = null;
+    if ($shell) $shell.classList.remove('aoc-shell-interacting');
+    if (!session.moved) return;
+    if (session.mode === 'move') {
+      state.windowSuppressClick = true;
+      setTimeout(() => { state.windowSuppressClick = false; }, 0);
+    }
+    saveAocPrefs({ windowRect: state.windowRect }, win);
+  }
+
+  function resetWindowRect() {
+    state.windowRect = null;
+    state.windowInteract = null;
+    saveAocPrefs({ windowRect: null }, win);
+    applyWindowRect();
   }
 
   function applyFontScale(next) {
@@ -1438,6 +1565,7 @@ function createCraftingWorkbench(options) {
   function renderAll() {
     overlay.classList.toggle('aoc-open', Boolean(state.open));
     overlay.style.setProperty('--aoc-font-scale', String(state.fontScale));
+    applyWindowRect();
     overlay.classList.remove('aoc-theme-parchment', 'aoc-theme-obsidian');
     overlay.classList.add('aoc-theme-' + state.theme);
     const { skyContext, reaction, composed, actionText } = computeCurrentReaction();
@@ -1589,6 +1717,8 @@ function createCraftingWorkbench(options) {
         applyFontScale(state.fontScale + (val === '-1' ? -0.05 : 0.05));
       } else if (action === 'reset-font-scale') {
         applyFontScale(1);
+      } else if (action === 'reset-window-rect') {
+        resetWindowRect();
       } else if (action === 'set-update-channel') {
         setUpdateChannel(val);
       } else if (action === 'check-updates') {
@@ -2076,6 +2206,13 @@ function createCraftingWorkbench(options) {
     close();
   }
   win.addEventListener('keydown', onKeyDown);
+  if ($header) $header.addEventListener('pointerdown', onHeaderPointerDown);
+  if ($header) $header.addEventListener('click', onHeaderClickCapture, true);
+  if ($resizeHandle) $resizeHandle.addEventListener('pointerdown', onResizeHandlePointerDown);
+  win.addEventListener('pointermove', onWindowPointerMove);
+  win.addEventListener('pointerup', endWindowInteract);
+  win.addEventListener('pointercancel', endWindowInteract);
+  win.addEventListener('resize', applyWindowRect);
 
   const unsubProvider = provider && typeof provider.subscribe === 'function'
     ? provider.subscribe(() => {
@@ -2166,6 +2303,13 @@ function createCraftingWorkbench(options) {
       overlay.removeEventListener('load', onThumbImgLoad, true);
       overlay.removeEventListener('error', onThumbImgError, true);
       win.removeEventListener('keydown', onKeyDown);
+      if ($header) $header.removeEventListener('pointerdown', onHeaderPointerDown);
+      if ($header) $header.removeEventListener('click', onHeaderClickCapture, true);
+      if ($resizeHandle) $resizeHandle.removeEventListener('pointerdown', onResizeHandlePointerDown);
+      win.removeEventListener('pointermove', onWindowPointerMove);
+      win.removeEventListener('pointerup', endWindowInteract);
+      win.removeEventListener('pointercancel', endWindowInteract);
+      win.removeEventListener('resize', applyWindowRect);
       if (typeof unsubProvider === 'function') {
         try { unsubProvider(); } catch (_) {}
       }
