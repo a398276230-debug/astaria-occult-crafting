@@ -12,7 +12,7 @@ const DEFAULT_AOC_PREFS = Object.freeze({
   manualSkyPreset: 'none',
   alchemySolvent: 'water',
   customPromptEnabled: false,
-  customPromptMode: 'append',
+  customPromptMode: 'replace',
   customPromptText: ''
 });
 
@@ -169,7 +169,7 @@ function loadAocPrefs(fallbackWin) {
       manualSkyPreset: typeof parsed.manualSkyPreset === 'string' ? parsed.manualSkyPreset : 'none',
       alchemySolvent: parsed.alchemySolvent === 'oil' ? 'oil' : 'water',
       customPromptEnabled: Boolean(parsed.customPromptEnabled),
-      customPromptMode: parsed.customPromptMode === 'replace' ? 'replace' : 'append',
+      customPromptMode: parsed.customPromptMode === 'append' ? 'append' : 'replace',
       customPromptText: typeof parsed.customPromptText === 'string' ? parsed.customPromptText : ''
     };
   } catch (_) {

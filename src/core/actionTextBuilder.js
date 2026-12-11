@@ -3,6 +3,9 @@
 const { CRAFT_DISCIPLINES, getDisciplineShell } = require('./occultLexicon.js');
 const { sanitizeNoStatNumbers } = require('./riddleComposer.js');
 
+const DEFAULT_CUSTOM_PROMPT_TEMPLATE =
+  '{{征兆}}\n（仅作过程异象与检定成功/精益求精时的词条延伸方向，具体成败、损耗与数值区间严格服从d20检定与<品质效果限定规则>）';
+
 function formatCheckBonus(bonus) {
   const n = Number(bonus) || 0;
   if (n > 0) return '+' + n;
@@ -141,13 +144,16 @@ function buildReactionActionText(params) {
       })
     : '';
 
-  lines.push(
-    '- ' + shell.riddleHeading + '（仅作过程异象与检定成功/精益求精时的词条延伸方向，具体成败、损耗与数值区间严格服从d20检定与<品质效果限定规则>）：'
-  );
-
   if (customEnabled && customInterpolated && customMode === 'replace') {
-    lines.push('  ' + customInterpolated);
+    lines.push('- ' + shell.riddleHeading + '：');
+    const customLines = customInterpolated.split(/\r?\n/);
+    for (let i = 0; i < customLines.length; i++) {
+      lines.push('  ' + customLines[i]);
+    }
   } else {
+    lines.push(
+      '- ' + shell.riddleHeading + '（仅作过程异象与检定成功/精益求精时的词条延伸方向，具体成败、损耗与数值区间严格服从d20检定与<品质效果限定规则>）：'
+    );
     lines.push('  ' + riddleText);
     if (customEnabled && customInterpolated) {
       lines.push('- 自定义叙事提示：' + customInterpolated);
@@ -176,6 +182,7 @@ function buildPreprocessActionText(params) {
 }
 
 module.exports = {
+  DEFAULT_CUSTOM_PROMPT_TEMPLATE,
   formatCheckBonus,
   formatCheckBonusLabel,
   buildSkyAndOperatorSummary,

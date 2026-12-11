@@ -7,7 +7,7 @@ const { BUILTIN_OCCULT_CATALOG } = require('../src/core/occultLexicon.js');
 const { applyPreprocessTransform } = require('../src/core/preprocessEngine.js');
 const { evaluateCraftingReaction } = require('../src/core/reactionOperators.js');
 const { composeBlackboxAndRiddle } = require('../src/core/riddleComposer.js');
-const { buildReactionActionText, buildPreprocessActionText } = require('../src/core/actionTextBuilder.js');
+const { buildReactionActionText, buildPreprocessActionText, DEFAULT_CUSTOM_PROMPT_TEMPLATE } = require('../src/core/actionTextBuilder.js');
 const { createOccultWorldProvider, sanitizeCatalogImageUrl, readLiveCatalog } = require('../src/bridge/astariaProvider.js');
 const { writeTextToChatInput } = require('../src/bridge/chatInputWriter.js');
 
@@ -315,6 +315,17 @@ test('Classic restrained riddle is default and optional customPrompt supports ap
   const defaultText = buildReactionActionText({ reaction, composed, targetName: '冰火调和露' });
   assert.match(defaultText, /「柔润灵媒化作桥梁托住冰火两极，釜中浮起半澄半炽的双色光环，静极而生威；气机向【.+】缓缓收束/);
   assert.doesNotMatch(defaultText, /秘仪演进脉络|感官与成器意象种子|自定义叙事提示/);
+
+  const editableDefault = buildReactionActionText({
+    reaction,
+    composed,
+    targetName: '冰火调和露',
+    customPromptEnabled: true,
+    customPromptMode: 'replace',
+    customPromptText: DEFAULT_CUSTOM_PROMPT_TEMPLATE
+  });
+  assert.match(editableDefault, /「柔润灵媒化作桥梁托住冰火两极/);
+  assert.match(editableDefault, /d20检定与<品质效果限定规则>/);
 
   // Append mode with placeholders
   const appended = buildReactionActionText({

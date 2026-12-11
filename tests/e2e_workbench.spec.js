@@ -270,6 +270,8 @@ async function runScenario(browser, config) {
   await solventSwitch.click();
   assert.equal(await solventSwitch.getAttribute('aria-checked'), 'true', name + ': clicking solvent switch toggles to oil (true)');
   assert.equal(await page.locator('.aoc-astrolabe-svg').getAttribute('data-aoc-solvent'), 'oil');
+  const solventGlyphs = await page.locator('[data-aoc-input="alchemy-solvent"] svg').evaluateAll((svgs) => svgs.map((svg) => ({ polygons: svg.querySelectorAll('polygon').length, circles: svg.querySelectorAll('circle').length })));
+  assert.deepEqual(solventGlyphs, [{ polygons: 1, circles: 0 }, { polygons: 1, circles: 1 }], name + ': water/oil must use opposite triangle glyphs');
 
   const barAlign = await page.evaluate(() => {
     const nameRect = document.getElementById('aoc-target-name').getBoundingClientRect();
@@ -350,6 +352,7 @@ async function runScenario(browser, config) {
   // Material cards MUST NOT carry native HTML title="" (prevents ugly browser tooltip overlapping custom flyout)
   assert.equal(await rainbowCardInOccult.getAttribute('title'), null, name + ': material card must not have native title tooltip');
   assert.equal(await rainbowCardInOccult.locator('.aoc-thumb').getAttribute('title'), null, name + ': card thumb must not have native title tooltip');
+  assert.equal(await rainbowCardInOccult.locator('[data-aoc-action="peek-item"]').getAttribute('title'), null, name + ': peek button must not have native title tooltip');
   await page.locator('[data-aoc-action="set-inv-scope"][data-aoc-value="all"]').click();
   assert.equal(await page.locator('.aoc-inv-card').count(), 11, name + ': expected 11 craft items restored');
 
@@ -446,6 +449,36 @@ async function runScenario(browser, config) {
   assert.match(herbTagText, /草药/, name + ': inline mini tag must include 草药');
   assert.match(herbTagText, /DC\+1/, name + ': inline mini tag must include DC+1');
 
+  // Veiled Big Sigil: large, animated, out-of-flow overlay must never move the astrolabe
+  // Wait for shell entrance to settle before comparing material-drop geometry
+  await page.waitForTimeout(320);
+  const astrolabeRectBefore = await page.locator('.aoc-stage-wrap').boundingBox();
+  await herbCard.locator('[data-aoc-action="assign-slot"][data-aoc-slot="primary"]').click();
+  const phantom = page.locator('.aoc-sigil-phantom-main');
+  await phantom.waitFor({ state: 'attached' });
+  const sigilMetrics = await page.evaluate(() => {
+    const wrap = document.querySelector('.aoc-stage-wrap');
+    const glyph = document.querySelector('.aoc-sigil-phantom-main');
+    const wr = wrap.getBoundingClientRect();
+    const gr = glyph.getBoundingClientRect();
+    const cs = getComputedStyle(glyph);
+    return {
+      position: cs.position,
+      width: gr.width,
+      centerDx: Math.abs((gr.left + gr.width / 2) - (wr.left + wr.width / 2)),
+      centerDy: Math.abs((gr.top + gr.height / 2) - (wr.top + wr.height / 2)),
+      animation: cs.animationName
+    };
+  });
+  assert.equal(sigilMetrics.position, 'absolute', name + ': sigil phantom must be out-of-flow');
+  assert.ok(sigilMetrics.width >= 120, name + ': sigil phantom must be large and legible');
+  assert.ok(sigilMetrics.centerDx <= 1 && sigilMetrics.centerDy <= 1, name + ': sigil must be centered on astrolabe');
+  assert.equal(sigilMetrics.animation, 'aocSigilPhantomMain', name + ': sigil must use fade/blur phantom lifecycle');
+  const astrolabeRectAfter = await page.locator('.aoc-stage-wrap').boundingBox();
+  assert.deepEqual(astrolabeRectAfter, astrolabeRectBefore, name + ': material drop must not displace the astrolabe');
+  await page.waitForTimeout(1000);
+  assert.equal(await page.locator('.aoc-sigil-phantom').count(), 0, name + ': phantom must clean itself up');
+
   const flyoutEl = page.locator('[data-aoc-role="item-flyout"]');
   if (!isMobile) {
     // Desktop: hover material card triggers integer-pixel bounded flyout
@@ -491,6 +524,7 @@ async function runScenario(browser, config) {
     await flyoutEl.locator('[data-aoc-action="close-flyout"]').click();
   } else {
     // Mobile: tap peek icon inside bottom drawer -> flyout appears ABOVE drawer (z-index > 2147483265) without horizontal overflow
+    await page.locator('[data-aoc-action="open-drawer"]').click();
     await herbCard.locator('[data-aoc-action="peek-item"]').click();
     await flyoutEl.waitFor({ state: 'visible', timeout: 2000 });
     const mobFlyoutInfo = await page.evaluate(() => {
@@ -602,10 +636,25 @@ async function runScenario(browser, config) {
   // Verify custom prompt settings popover (modern role="switch" + localStorage persistence)
   await page.locator('[data-aoc-action="toggle-settings-popover"]').click();
   await page.locator('[data-aoc-section="settings-popover"].aoc-visible').waitFor({ state: 'visible' });
+  assert.match(
+    await page.locator('[data-aoc-input="custom-prompt"]').inputValue(),
+    /\{\{征兆\}\}/,
+    name + ': custom prompt editor must be pre-filled with editable default'
+  );
+  assert.equal(
+    await page.locator('[data-aoc-action="set-custom-prompt-mode"][data-aoc-value="replace"]').getAttribute('class').then((c) => c.includes('aoc-active')),
+    true,
+    name + ': custom prompt default mode must be replace'
+  );
   const cpSwitch = page.locator('[data-aoc-input="custom-prompt-enabled"]');
   assert.equal(await cpSwitch.getAttribute('role'), 'switch', name + ': custom prompt toggle must use role="switch"');
   await cpSwitch.click();
   assert.equal(await cpSwitch.getAttribute('aria-checked'), 'true');
+  await page.locator('[data-aoc-input="custom-prompt"]').fill('请保持克制隐喻风格（{{目标}}）');
+  await page.locator('[data-aoc-action="clear-custom-prompt"]').click();
+  assert.equal(await page.locator('[data-aoc-input="custom-prompt"]').inputValue(), '', name + ': clear action must empty editor');
+  await page.locator('[data-aoc-action="reset-custom-prompt"]').click();
+  assert.match(await page.locator('[data-aoc-input="custom-prompt"]').inputValue(), /\{\{征兆\}\}/, name + ': reset must restore editable default');
   await page.locator('[data-aoc-input="custom-prompt"]').fill('请保持克制隐喻风格（{{目标}}）');
   await page.locator('[data-aoc-section="settings-popover"] [data-aoc-action="close-popovers"]').click();
 
@@ -631,8 +680,7 @@ async function runScenario(browser, config) {
   assert.match(finalTextareaVal, /原版基准DC：保持不变/);
   assert.match(finalTextareaVal, /炼金溶媒：油相（秘油 \/ 脂膏溶媒）/);
   assert.match(finalTextareaVal, /神秘学调剂检定加值：\+\d+/);
-  assert.match(finalTextareaVal, /气机向【.+】缓缓收束/);
-  assert.match(finalTextareaVal, /自定义叙事提示：请保持克制隐喻风格（镜霜隐息露）/);
+  assert.match(finalTextareaVal, /釜中征兆与成器叙事方向：\n  请保持克制隐喻风格（镜霜隐息露）/);
   assert.doesNotMatch(finalTextareaVal, /秘仪演进脉络|感官与成器意象种子/);
   assert.doesNotMatch(finalTextareaVal, /神秘学调剂DC修正|修正后等效|DC\s*-\d+/);
   assert.doesNotMatch(finalTextareaVal, /<action_info>/i);

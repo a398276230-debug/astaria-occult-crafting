@@ -56,8 +56,8 @@ const AOC_SVG_PATHS = Object.freeze({
   scroll: '<path d="M7 4.5h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2v-1h10.5"/><path d="M7 4.5a2 2 0 0 0-2 2v9h10"/><path d="M8.5 8.5h6M8.5 11.5h4.5" opacity=".75"/>',
   tag: '<path d="M3.8 12.2V5.8a2 2 0 0 1 2-2h6.4l8 8-6.4 6.4-8-8Z"/><circle cx="7.8" cy="7.8" r="1.1" fill="currentColor" stroke="none"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M5.9 5.9l1.6 1.6M16.5 16.5l1.6 1.6M18.1 5.9l-1.6 1.6M7.5 16.5l-1.6 1.6"/>',
-  solventWater: '<path d="M12 3.5C9.2 7.6 6.8 10.6 6.8 14a5.2 5.2 0 0 0 10.4 0c0-3.4-2.4-6.4-5.2-10.5Z"/><path d="M9.7 14.3a2.4 2.4 0 0 0 2.3 2.4" opacity=".72"/>',
-  solventOil: '<path d="M12 3.5C9.2 7.6 6.8 10.6 6.8 14a5.2 5.2 0 0 0 10.4 0c0-3.4-2.4-6.4-5.2-10.5Z"/><circle cx="12" cy="14.2" r="1.8" fill="currentColor" stroke="none" opacity=".82"/>',
+  solventWater: '<polygon points="4.5,6.2 19.5,6.2 12,18.8"/><line x1="8.2" y1="10.2" x2="15.8" y2="10.2" opacity=".75"/>',
+  solventOil: '<polygon points="12,5.2 19.5,17.8 4.5,17.8"/><circle cx="12" cy="13.6" r="1.9" fill="currentColor" stroke="none"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   launcher: '<path d="M12 3L19.5 7.5v9L12 21l-7.5-4.5v-9L12 3Z"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6"/>'
 });

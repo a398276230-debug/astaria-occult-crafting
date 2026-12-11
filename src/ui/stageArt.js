@@ -84,42 +84,57 @@ const CACHED_DIAL_TICKS = buildDialTicks();
 
 function buildDisciplineWatermark(disciplineId, alchemySolvent) {
   if (disciplineId === 'forging') {
+    // Architectural hairline European dual-horn anvil + poised smithing hammer
     return (
-      '<g class="aoc-astro-watermark" opacity="0.48">' +
-        '<polygon points="130,108 139,130 130,152 121,130" stroke="currentColor" stroke-width="0.95" fill="none"/>' +
-        '<line x1="112" y1="130" x2="148" y2="130" stroke="currentColor" stroke-width="0.9"/>' +
-        '<line x1="119" y1="145" x2="141" y2="145" stroke="currentColor" stroke-width="0.75" opacity="0.65"/>' +
+      '<g class="aoc-astro-watermark" opacity="0.62">' +
+        '<path d="M98 131h56c0 7-6 12-14 13h-6l6 14h-24l6-14h-7c-9 0-15-5-17-13Z" stroke="currentColor" stroke-width="1.15" fill="none"/>' +
+        '<path d="M154 131l13 3-13 7" stroke="currentColor" stroke-width="1.05" fill="none"/>' +
+        '<path d="M111 158h34l4 7h-42l4-7Z" stroke="currentColor" stroke-width="0.95" opacity="0.78" fill="none"/>' +
+        '<path d="M112 137h34" stroke="currentColor" stroke-width="0.65" opacity="0.48" fill="none"/>' +
+        '<path d="M135 103l15 9-5 8-15-9 5-8Z" stroke="currentColor" stroke-width="1.05" fill="none"/>' +
+        '<path d="M133 112l-18 13" stroke="currentColor" stroke-width="1.05" fill="none"/>' +
       '</g>'
     );
   }
   if (disciplineId === 'cooking') {
+    // Etched twin-ring copper cauldron + resting ladle + three rising aroma arcs
     return (
-      '<g class="aoc-astro-watermark" opacity="0.48">' +
-        '<path d="M113 135a17 14 0 0 0 34 0Z" stroke="currentColor" stroke-width="0.95" fill="none"/>' +
-        '<circle cx="111" cy="136" r="2.2" stroke="currentColor" stroke-width="0.8" fill="none"/>' +
-        '<circle cx="149" cy="136" r="2.2" stroke="currentColor" stroke-width="0.8" fill="none"/>' +
-        '<path d="M123 128c-2-5 2-8 0-13M130 127c-2-6 2-10 0-16M137 128c-2-5 2-8 0-13" stroke="currentColor" stroke-width="0.8" opacity="0.72" fill="none"/>' +
+      '<g class="aoc-astro-watermark" opacity="0.62">' +
+        '<path d="M104 128h52v11c0 12-10 21-26 21s-26-9-26-21v-11Z" stroke="currentColor" stroke-width="1.15" fill="none"/>' +
+        '<ellipse cx="130" cy="128" rx="26" ry="5" stroke="currentColor" stroke-width="1.05" fill="none"/>' +
+        '<circle cx="99.5" cy="135" r="3.6" stroke="currentColor" stroke-width="0.95" fill="none"/>' +
+        '<circle cx="160.5" cy="135" r="3.6" stroke="currentColor" stroke-width="0.95" fill="none"/>' +
+        '<path d="M142 128l15-21" stroke="currentColor" stroke-width="1.05" fill="none"/>' +
+        '<circle cx="158" cy="105.5" r="1.5" fill="currentColor" stroke="none"/>' +
+        '<path d="M118 120c-3-5 3-9 0-15M130 119c-3-6 3-11 0-17M142 121c-2.5-5 2.5-8 0-13" stroke="currentColor" stroke-width="0.85" opacity="0.72" fill="none"/>' +
       '</g>'
     );
   }
   if (disciplineId === 'tailoring') {
+    // Classical pointed weaving shuttle + crossed silver needle & flowing thread arc
     return (
-      '<g class="aoc-astro-watermark" opacity="0.48">' +
-        '<path d="M112 130c9-10 27-10 36 0-9 10-27 10-36 0Z" stroke="currentColor" stroke-width="0.95" fill="none"/>' +
-        '<path d="M130 112c10 9 10 27 0 36-10-9-10-27 0-36Z" stroke="currentColor" stroke-width="0.75" opacity="0.68" fill="none"/>' +
-        '<circle cx="130" cy="130" r="2.4" stroke="currentColor" stroke-width="0.85" fill="none"/>' +
+      '<g class="aoc-astro-watermark" opacity="0.62">' +
+        '<path d="M97 130c14-14 52-14 66 0-14 14-52 14-66 0Z" stroke="currentColor" stroke-width="1.15" fill="none"/>' +
+        '<path d="M114 130c7-5 25-5 32 0-7 5-25 5-32 0Z" stroke="currentColor" stroke-width="0.8" opacity="0.72" fill="none"/>' +
+        '<path d="M122 126.5v7M130 125.5v9M138 126.5v7" stroke="currentColor" stroke-width="0.7" opacity="0.58" fill="none"/>' +
+        '<path d="M112 153l36-46" stroke="currentColor" stroke-width="1.1" fill="none"/>' +
+        '<ellipse cx="149.5" cy="105" rx="1.6" ry="3.2" transform="rotate(38 149.5 105)" stroke="currentColor" stroke-width="0.8" fill="none"/>' +
+        '<path d="M149 107c11 6 14 20 2 32s-26 14-36 10" stroke="currentColor" stroke-width="0.8" stroke-dasharray="2.5 2.5" opacity="0.62" fill="none"/>' +
       '</g>'
     );
   }
-  // Alchemy: distilled twin arc + suspended droplet (water hollow / oil warm core)
-  const oilCore = alchemySolvent === 'oil'
-    ? '<circle cx="130" cy="134.5" r="2.2" fill="var(--aoc-vessel-hue)" opacity="0.82" stroke="none"/>'
-    : '<path d="M127.6 134.8a2.7 2.7 0 0 0 2.4 2.4" stroke="currentColor" stroke-width="0.8" opacity="0.72" fill="none"/>';
+  // Alchemy: Etched alembic flask with Water (▽) or Oil (△) inner alchemical seal
+  const solventInner = alchemySolvent === 'oil'
+    ? '<polygon points="130,130.5 137,142.5 123,142.5" stroke="var(--aoc-vessel-hue)" stroke-width="1" fill="var(--aoc-vessel-hue)" fill-opacity="0.14"/>' +
+      '<circle cx="130" cy="138.8" r="1.5" fill="var(--aoc-vessel-hue)" stroke="none"/>'
+    : '<polygon points="123,132 137,132 130,144" stroke="var(--aoc-vessel-hue)" stroke-width="1" fill="var(--aoc-vessel-hue)" fill-opacity="0.12"/>' +
+      '<line x1="126" y1="135.5" x2="134" y2="135.5" stroke="var(--aoc-vessel-hue)" stroke-width="0.8" opacity="0.75"/>';
   return (
-    '<g class="aoc-astro-watermark" opacity="0.52">' +
-      '<path d="M130 116c-4.2 6.6-7.6 11-7.6 16.2a7.6 7.6 0 0 0 15.2 0c0-5.2-3.4-9.6-7.6-16.2Z" stroke="currentColor" stroke-width="0.95" fill="none"/>' +
-      oilCore +
-      '<path d="M114 144a20 20 0 0 0 32 0" stroke="currentColor" stroke-width="0.75" opacity="0.52" fill="none"/>' +
+    '<g class="aoc-astro-watermark" opacity="0.64">' +
+      '<path d="M124 103h12M126 103v12l-13 18a18.5 18.5 0 1 0 34 0l-13-18v-12" stroke="currentColor" stroke-width="1.15" fill="none"/>' +
+      '<path d="M114.5 136c9-3 22-3 31 0" stroke="currentColor" stroke-width="0.75" opacity="0.45" fill="none"/>' +
+      '<path d="M119 158h22" stroke="currentColor" stroke-width="0.8" opacity="0.55" fill="none"/>' +
+      solventInner +
     '</g>'
   );
 }

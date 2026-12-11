@@ -134,10 +134,16 @@ const AOC_WORKBENCH_CSS = `
   88% { transform: translate(-1px, -1px); }
   92% { transform: translate(1px, 0.5px); }
 }
-@keyframes aocDropPulse {
-  0%   { transform: scale(0.95); }
-  50%  { transform: scale(1.03); }
-  100% { transform: scale(1); }
+@keyframes aocSigilPhantomMain {
+  0%   { opacity: 0; transform: scale(1.28); filter: blur(5px); }
+  20%  { opacity: 0.94; transform: scale(1); filter: blur(0px); }
+  48%  { opacity: 0.78; transform: scale(1.02); filter: blur(0px); }
+  100% { opacity: 0; transform: scale(1.18); filter: blur(6px); }
+}
+@keyframes aocSigilPhantomAfterimage {
+  0%   { opacity: 0; transform: scale(1.1); filter: blur(3px); }
+  18%  { opacity: 0.42; transform: scale(1); filter: blur(1px); }
+  100% { opacity: 0; transform: scale(1.52); filter: blur(8px); }
 }
 @keyframes aocPopoverIn {
   from { opacity: 0; transform: translateY(6px); }
@@ -1157,8 +1163,40 @@ select.aoc-input {
   justify-content: center;
 }
 
-.aoc-stage-wrap.aoc-stage-drop-pulse {
-  animation: aocDropPulse 340ms cubic-bezier(0.22, 1, 0.36, 1);
+/* Sekiro-inspired Veiled Big Luminary Phantom (100% out-of-flow, zero astrolabe jitter) */
+.aoc-sigil-phantom {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 6;
+  overflow: visible;
+}
+
+.aoc-sigil-phantom-layer {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aoc-sigil-color, var(--aoc-vessel-hue));
+  will-change: transform, opacity, filter;
+}
+
+.aoc-sigil-phantom-layer svg {
+  width: 148px;
+  height: 148px;
+  stroke-width: 1.55;
+  filter: drop-shadow(0 0 24px var(--aoc-sigil-color, var(--aoc-vessel-hue)));
+}
+
+.aoc-sigil-phantom-main {
+  animation: aocSigilPhantomMain 920ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.aoc-sigil-phantom-afterimage {
+  animation: aocSigilPhantomAfterimage 920ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .aoc-stage-aura {
@@ -1254,7 +1292,8 @@ select.aoc-input {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  flex-wrap: wrap;
+  /* Keep solvent and sensory capsule on one baseline: longer drop text must not reflow the arena */
+  flex-wrap: nowrap;
   min-height: 28px;
   margin-top: -2px;
 }
@@ -1270,6 +1309,11 @@ select.aoc-input {
   background: var(--aoc-card-bg);
   font-size: calc(11px * var(--aoc-font-scale, 1));
   color: var(--aoc-ink-secondary);
+  min-width: 0;
+  max-width: min(440px, calc(100% - 130px));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   box-sizing: border-box;
 }
 
@@ -1378,6 +1422,8 @@ select.aoc-input {
   background: var(--aoc-slot-bg);
   box-shadow: var(--aoc-rim-highlight);
   padding: 8px 9px;
+  /* Fixed card height: adding tags must never resize the column and recenter the astrolabe */
+  height: 82px;
   min-height: 82px;
   display: flex;
   flex-direction: column;
@@ -1619,6 +1665,10 @@ select.aoc-input {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
+  /* Reserve the same alert band before/after filling slots so the centered stage never jumps */
+  height: 58px;
+  min-height: 58px;
+  overflow-y: auto;
 }
 
 .aoc-alert {
@@ -1893,6 +1943,12 @@ select.aoc-input {
   font-size: 10.5px;
   cursor: pointer;
   font-family: inherit;
+}
+
+.aoc-settings-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .aoc-var-chip:hover {
@@ -2300,6 +2356,7 @@ select.aoc-input {
   .aoc-stage-aura,
   .aoc-stage-svg *,
   .aoc-stage-wrap,
+  .aoc-sigil-phantom-layer,
   .aoc-item-flyout {
     animation: none !important;
   }
@@ -2449,8 +2506,15 @@ select.aoc-input {
   }
 
   .aoc-slot {
+    height: 68px;
     min-height: 68px;
     padding: 6px 7px;
+  }
+
+  .aoc-warnings-row {
+    height: auto;
+    min-height: 58px;
+    max-height: 72px;
   }
 
   .aoc-col-preview {

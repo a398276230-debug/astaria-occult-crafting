@@ -2499,6 +2499,9 @@ function composeBlackboxAndRiddle(reaction, options) {
 }
 
 // ---- src/core/actionTextBuilder.js ----
+const DEFAULT_CUSTOM_PROMPT_TEMPLATE =
+  '{{征兆}}\n（仅作过程异象与检定成功/精益求精时的词条延伸方向，具体成败、损耗与数值区间严格服从d20检定与<品质效果限定规则>）';
+
 function formatCheckBonus(bonus) {
   const n = Number(bonus) || 0;
   if (n > 0) return '+' + n;
@@ -2637,13 +2640,16 @@ function buildReactionActionText(params) {
       })
     : '';
 
-  lines.push(
-    '- ' + shell.riddleHeading + '（仅作过程异象与检定成功/精益求精时的词条延伸方向，具体成败、损耗与数值区间严格服从d20检定与<品质效果限定规则>）：'
-  );
-
   if (customEnabled && customInterpolated && customMode === 'replace') {
-    lines.push('  ' + customInterpolated);
+    lines.push('- ' + shell.riddleHeading + '：');
+    const customLines = customInterpolated.split(/\r?\n/);
+    for (let i = 0; i < customLines.length; i++) {
+      lines.push('  ' + customLines[i]);
+    }
   } else {
+    lines.push(
+      '- ' + shell.riddleHeading + '（仅作过程异象与检定成功/精益求精时的词条延伸方向，具体成败、损耗与数值区间严格服从d20检定与<品质效果限定规则>）：'
+    );
     lines.push('  ' + riddleText);
     if (customEnabled && customInterpolated) {
       lines.push('- 自定义叙事提示：' + customInterpolated);
@@ -2682,7 +2688,7 @@ const DEFAULT_AOC_PREFS = Object.freeze({
   manualSkyPreset: 'none',
   alchemySolvent: 'water',
   customPromptEnabled: false,
-  customPromptMode: 'append',
+  customPromptMode: 'replace',
   customPromptText: ''
 });
 
@@ -2839,7 +2845,7 @@ function loadAocPrefs(fallbackWin) {
       manualSkyPreset: typeof parsed.manualSkyPreset === 'string' ? parsed.manualSkyPreset : 'none',
       alchemySolvent: parsed.alchemySolvent === 'oil' ? 'oil' : 'water',
       customPromptEnabled: Boolean(parsed.customPromptEnabled),
-      customPromptMode: parsed.customPromptMode === 'replace' ? 'replace' : 'append',
+      customPromptMode: parsed.customPromptMode === 'append' ? 'append' : 'replace',
       customPromptText: typeof parsed.customPromptText === 'string' ? parsed.customPromptText : ''
     };
   } catch (_) {
@@ -4361,8 +4367,8 @@ const AOC_SVG_PATHS = Object.freeze({
   scroll: '<path d="M7 4.5h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2v-1h10.5"/><path d="M7 4.5a2 2 0 0 0-2 2v9h10"/><path d="M8.5 8.5h6M8.5 11.5h4.5" opacity=".75"/>',
   tag: '<path d="M3.8 12.2V5.8a2 2 0 0 1 2-2h6.4l8 8-6.4 6.4-8-8Z"/><circle cx="7.8" cy="7.8" r="1.1" fill="currentColor" stroke="none"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M5.9 5.9l1.6 1.6M16.5 16.5l1.6 1.6M18.1 5.9l-1.6 1.6M7.5 16.5l-1.6 1.6"/>',
-  solventWater: '<path d="M12 3.5C9.2 7.6 6.8 10.6 6.8 14a5.2 5.2 0 0 0 10.4 0c0-3.4-2.4-6.4-5.2-10.5Z"/><path d="M9.7 14.3a2.4 2.4 0 0 0 2.3 2.4" opacity=".72"/>',
-  solventOil: '<path d="M12 3.5C9.2 7.6 6.8 10.6 6.8 14a5.2 5.2 0 0 0 10.4 0c0-3.4-2.4-6.4-5.2-10.5Z"/><circle cx="12" cy="14.2" r="1.8" fill="currentColor" stroke="none" opacity=".82"/>',
+  solventWater: '<polygon points="4.5,6.2 19.5,6.2 12,18.8"/><line x1="8.2" y1="10.2" x2="15.8" y2="10.2" opacity=".75"/>',
+  solventOil: '<polygon points="12,5.2 19.5,17.8 4.5,17.8"/><circle cx="12" cy="13.6" r="1.9" fill="currentColor" stroke="none"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   launcher: '<path d="M12 3L19.5 7.5v9L12 21l-7.5-4.5v-9L12 3Z"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6"/>'
 });
@@ -4457,42 +4463,57 @@ const CACHED_DIAL_TICKS = buildDialTicks();
 
 function buildDisciplineWatermark(disciplineId, alchemySolvent) {
   if (disciplineId === 'forging') {
+    // Architectural hairline European dual-horn anvil + poised smithing hammer
     return (
-      '<g class="aoc-astro-watermark" opacity="0.48">' +
-        '<polygon points="130,108 139,130 130,152 121,130" stroke="currentColor" stroke-width="0.95" fill="none"/>' +
-        '<line x1="112" y1="130" x2="148" y2="130" stroke="currentColor" stroke-width="0.9"/>' +
-        '<line x1="119" y1="145" x2="141" y2="145" stroke="currentColor" stroke-width="0.75" opacity="0.65"/>' +
+      '<g class="aoc-astro-watermark" opacity="0.62">' +
+        '<path d="M98 131h56c0 7-6 12-14 13h-6l6 14h-24l6-14h-7c-9 0-15-5-17-13Z" stroke="currentColor" stroke-width="1.15" fill="none"/>' +
+        '<path d="M154 131l13 3-13 7" stroke="currentColor" stroke-width="1.05" fill="none"/>' +
+        '<path d="M111 158h34l4 7h-42l4-7Z" stroke="currentColor" stroke-width="0.95" opacity="0.78" fill="none"/>' +
+        '<path d="M112 137h34" stroke="currentColor" stroke-width="0.65" opacity="0.48" fill="none"/>' +
+        '<path d="M135 103l15 9-5 8-15-9 5-8Z" stroke="currentColor" stroke-width="1.05" fill="none"/>' +
+        '<path d="M133 112l-18 13" stroke="currentColor" stroke-width="1.05" fill="none"/>' +
       '</g>'
     );
   }
   if (disciplineId === 'cooking') {
+    // Etched twin-ring copper cauldron + resting ladle + three rising aroma arcs
     return (
-      '<g class="aoc-astro-watermark" opacity="0.48">' +
-        '<path d="M113 135a17 14 0 0 0 34 0Z" stroke="currentColor" stroke-width="0.95" fill="none"/>' +
-        '<circle cx="111" cy="136" r="2.2" stroke="currentColor" stroke-width="0.8" fill="none"/>' +
-        '<circle cx="149" cy="136" r="2.2" stroke="currentColor" stroke-width="0.8" fill="none"/>' +
-        '<path d="M123 128c-2-5 2-8 0-13M130 127c-2-6 2-10 0-16M137 128c-2-5 2-8 0-13" stroke="currentColor" stroke-width="0.8" opacity="0.72" fill="none"/>' +
+      '<g class="aoc-astro-watermark" opacity="0.62">' +
+        '<path d="M104 128h52v11c0 12-10 21-26 21s-26-9-26-21v-11Z" stroke="currentColor" stroke-width="1.15" fill="none"/>' +
+        '<ellipse cx="130" cy="128" rx="26" ry="5" stroke="currentColor" stroke-width="1.05" fill="none"/>' +
+        '<circle cx="99.5" cy="135" r="3.6" stroke="currentColor" stroke-width="0.95" fill="none"/>' +
+        '<circle cx="160.5" cy="135" r="3.6" stroke="currentColor" stroke-width="0.95" fill="none"/>' +
+        '<path d="M142 128l15-21" stroke="currentColor" stroke-width="1.05" fill="none"/>' +
+        '<circle cx="158" cy="105.5" r="1.5" fill="currentColor" stroke="none"/>' +
+        '<path d="M118 120c-3-5 3-9 0-15M130 119c-3-6 3-11 0-17M142 121c-2.5-5 2.5-8 0-13" stroke="currentColor" stroke-width="0.85" opacity="0.72" fill="none"/>' +
       '</g>'
     );
   }
   if (disciplineId === 'tailoring') {
+    // Classical pointed weaving shuttle + crossed silver needle & flowing thread arc
     return (
-      '<g class="aoc-astro-watermark" opacity="0.48">' +
-        '<path d="M112 130c9-10 27-10 36 0-9 10-27 10-36 0Z" stroke="currentColor" stroke-width="0.95" fill="none"/>' +
-        '<path d="M130 112c10 9 10 27 0 36-10-9-10-27 0-36Z" stroke="currentColor" stroke-width="0.75" opacity="0.68" fill="none"/>' +
-        '<circle cx="130" cy="130" r="2.4" stroke="currentColor" stroke-width="0.85" fill="none"/>' +
+      '<g class="aoc-astro-watermark" opacity="0.62">' +
+        '<path d="M97 130c14-14 52-14 66 0-14 14-52 14-66 0Z" stroke="currentColor" stroke-width="1.15" fill="none"/>' +
+        '<path d="M114 130c7-5 25-5 32 0-7 5-25 5-32 0Z" stroke="currentColor" stroke-width="0.8" opacity="0.72" fill="none"/>' +
+        '<path d="M122 126.5v7M130 125.5v9M138 126.5v7" stroke="currentColor" stroke-width="0.7" opacity="0.58" fill="none"/>' +
+        '<path d="M112 153l36-46" stroke="currentColor" stroke-width="1.1" fill="none"/>' +
+        '<ellipse cx="149.5" cy="105" rx="1.6" ry="3.2" transform="rotate(38 149.5 105)" stroke="currentColor" stroke-width="0.8" fill="none"/>' +
+        '<path d="M149 107c11 6 14 20 2 32s-26 14-36 10" stroke="currentColor" stroke-width="0.8" stroke-dasharray="2.5 2.5" opacity="0.62" fill="none"/>' +
       '</g>'
     );
   }
-  // Alchemy: distilled twin arc + suspended droplet (water hollow / oil warm core)
-  const oilCore = alchemySolvent === 'oil'
-    ? '<circle cx="130" cy="134.5" r="2.2" fill="var(--aoc-vessel-hue)" opacity="0.82" stroke="none"/>'
-    : '<path d="M127.6 134.8a2.7 2.7 0 0 0 2.4 2.4" stroke="currentColor" stroke-width="0.8" opacity="0.72" fill="none"/>';
+  // Alchemy: Etched alembic flask with Water (▽) or Oil (△) inner alchemical seal
+  const solventInner = alchemySolvent === 'oil'
+    ? '<polygon points="130,130.5 137,142.5 123,142.5" stroke="var(--aoc-vessel-hue)" stroke-width="1" fill="var(--aoc-vessel-hue)" fill-opacity="0.14"/>' +
+      '<circle cx="130" cy="138.8" r="1.5" fill="var(--aoc-vessel-hue)" stroke="none"/>'
+    : '<polygon points="123,132 137,132 130,144" stroke="var(--aoc-vessel-hue)" stroke-width="1" fill="var(--aoc-vessel-hue)" fill-opacity="0.12"/>' +
+      '<line x1="126" y1="135.5" x2="134" y2="135.5" stroke="var(--aoc-vessel-hue)" stroke-width="0.8" opacity="0.75"/>';
   return (
-    '<g class="aoc-astro-watermark" opacity="0.52">' +
-      '<path d="M130 116c-4.2 6.6-7.6 11-7.6 16.2a7.6 7.6 0 0 0 15.2 0c0-5.2-3.4-9.6-7.6-16.2Z" stroke="currentColor" stroke-width="0.95" fill="none"/>' +
-      oilCore +
-      '<path d="M114 144a20 20 0 0 0 32 0" stroke="currentColor" stroke-width="0.75" opacity="0.52" fill="none"/>' +
+    '<g class="aoc-astro-watermark" opacity="0.64">' +
+      '<path d="M124 103h12M126 103v12l-13 18a18.5 18.5 0 1 0 34 0l-13-18v-12" stroke="currentColor" stroke-width="1.15" fill="none"/>' +
+      '<path d="M114.5 136c9-3 22-3 31 0" stroke="currentColor" stroke-width="0.75" opacity="0.45" fill="none"/>' +
+      '<path d="M119 158h22" stroke="currentColor" stroke-width="0.8" opacity="0.55" fill="none"/>' +
+      solventInner +
     '</g>'
   );
 }
@@ -4885,10 +4906,16 @@ const AOC_WORKBENCH_CSS = `
   88% { transform: translate(-1px, -1px); }
   92% { transform: translate(1px, 0.5px); }
 }
-@keyframes aocDropPulse {
-  0%   { transform: scale(0.95); }
-  50%  { transform: scale(1.03); }
-  100% { transform: scale(1); }
+@keyframes aocSigilPhantomMain {
+  0%   { opacity: 0; transform: scale(1.28); filter: blur(5px); }
+  20%  { opacity: 0.94; transform: scale(1); filter: blur(0px); }
+  48%  { opacity: 0.78; transform: scale(1.02); filter: blur(0px); }
+  100% { opacity: 0; transform: scale(1.18); filter: blur(6px); }
+}
+@keyframes aocSigilPhantomAfterimage {
+  0%   { opacity: 0; transform: scale(1.1); filter: blur(3px); }
+  18%  { opacity: 0.42; transform: scale(1); filter: blur(1px); }
+  100% { opacity: 0; transform: scale(1.52); filter: blur(8px); }
 }
 @keyframes aocPopoverIn {
   from { opacity: 0; transform: translateY(6px); }
@@ -5908,8 +5935,40 @@ select.aoc-input {
   justify-content: center;
 }
 
-.aoc-stage-wrap.aoc-stage-drop-pulse {
-  animation: aocDropPulse 340ms cubic-bezier(0.22, 1, 0.36, 1);
+/* Sekiro-inspired Veiled Big Luminary Phantom (100% out-of-flow, zero astrolabe jitter) */
+.aoc-sigil-phantom {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+  z-index: 6;
+  overflow: visible;
+}
+
+.aoc-sigil-phantom-layer {
+  position: absolute;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aoc-sigil-color, var(--aoc-vessel-hue));
+  will-change: transform, opacity, filter;
+}
+
+.aoc-sigil-phantom-layer svg {
+  width: 148px;
+  height: 148px;
+  stroke-width: 1.55;
+  filter: drop-shadow(0 0 24px var(--aoc-sigil-color, var(--aoc-vessel-hue)));
+}
+
+.aoc-sigil-phantom-main {
+  animation: aocSigilPhantomMain 920ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.aoc-sigil-phantom-afterimage {
+  animation: aocSigilPhantomAfterimage 920ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
 .aoc-stage-aura {
@@ -6005,7 +6064,8 @@ select.aoc-input {
   align-items: center;
   justify-content: center;
   gap: 8px;
-  flex-wrap: wrap;
+  /* Keep solvent and sensory capsule on one baseline: longer drop text must not reflow the arena */
+  flex-wrap: nowrap;
   min-height: 28px;
   margin-top: -2px;
 }
@@ -6021,6 +6081,11 @@ select.aoc-input {
   background: var(--aoc-card-bg);
   font-size: calc(11px * var(--aoc-font-scale, 1));
   color: var(--aoc-ink-secondary);
+  min-width: 0;
+  max-width: min(440px, calc(100% - 130px));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   box-sizing: border-box;
 }
 
@@ -6129,6 +6194,8 @@ select.aoc-input {
   background: var(--aoc-slot-bg);
   box-shadow: var(--aoc-rim-highlight);
   padding: 8px 9px;
+  /* Fixed card height: adding tags must never resize the column and recenter the astrolabe */
+  height: 82px;
   min-height: 82px;
   display: flex;
   flex-direction: column;
@@ -6370,6 +6437,10 @@ select.aoc-input {
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
+  /* Reserve the same alert band before/after filling slots so the centered stage never jumps */
+  height: 58px;
+  min-height: 58px;
+  overflow-y: auto;
 }
 
 .aoc-alert {
@@ -6644,6 +6715,12 @@ select.aoc-input {
   font-size: 10.5px;
   cursor: pointer;
   font-family: inherit;
+}
+
+.aoc-settings-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .aoc-var-chip:hover {
@@ -7051,6 +7128,7 @@ select.aoc-input {
   .aoc-stage-aura,
   .aoc-stage-svg *,
   .aoc-stage-wrap,
+  .aoc-sigil-phantom-layer,
   .aoc-item-flyout {
     animation: none !important;
   }
@@ -7200,8 +7278,15 @@ select.aoc-input {
   }
 
   .aoc-slot {
+    height: 68px;
     min-height: 68px;
     padding: 6px 7px;
+  }
+
+  .aoc-warnings-row {
+    height: auto;
+    min-height: 58px;
+    max-height: 72px;
   }
 
   .aoc-col-preview {
@@ -7587,8 +7672,10 @@ function createCraftingWorkbench(options) {
     invScope: prefs.invScope === 'occult' ? 'occult' : 'all',
     alchemySolvent: prefs.alchemySolvent === 'oil' ? 'oil' : 'water',
     customPromptEnabled: Boolean(prefs.customPromptEnabled),
-    customPromptMode: prefs.customPromptMode === 'replace' ? 'replace' : 'append',
-    customPromptText: typeof prefs.customPromptText === 'string' ? prefs.customPromptText : '',
+    customPromptMode: prefs.customPromptMode === 'append' ? 'append' : 'replace',
+    customPromptText: (typeof prefs.customPromptText === 'string' && prefs.customPromptText.trim())
+      ? prefs.customPromptText
+      : DEFAULT_CUSTOM_PROMPT_TEMPLATE,
     invCollapsed: false,
     craftTier: 'final',
     targetName: '',
@@ -7656,12 +7743,12 @@ function createCraftingWorkbench(options) {
             '<span class="aoc-switch-track"><span class="aoc-switch-thumb"></span></span>' +
             '<span class="aoc-switch-label">启用自定义提示词</span>' +
           '</button>' +
-          '<div class="aoc-tier-toggle" role="group" aria-label="自定义提示词生效方式">' +
-            '<button type="button" class="aoc-tier-opt" data-aoc-action="set-custom-prompt-mode" data-aoc-value="append">追加在后</button>' +
-            '<button type="button" class="aoc-tier-opt" data-aoc-action="set-custom-prompt-mode" data-aoc-value="replace">替换默认</button>' +
+          '<div class="aoc-tier-pill" role="group" aria-label="自定义提示词生效方式">' +
+            '<button type="button" data-aoc-action="set-custom-prompt-mode" data-aoc-value="replace">替换默认</button>' +
+            '<button type="button" data-aoc-action="set-custom-prompt-mode" data-aoc-value="append">追加在后</button>' +
           '</div>' +
         '</div>' +
-        '<textarea class="aoc-prompt-textarea" data-aoc-input="custom-prompt" placeholder="留空则保持原版默认谜语。可边玩边调提示词，例如风格、氛围或成器描写侧重点..."></textarea>' +
+        '<textarea class="aoc-prompt-textarea" data-aoc-input="custom-prompt" placeholder="编辑行动文本中的成器叙事方向提示词..."></textarea>' +
         '<div class="aoc-settings-row">' +
           '<div class="aoc-prompt-vars">' +
             '<span class="aoc-muted">占位符:</span>' +
@@ -7671,7 +7758,10 @@ function createCraftingWorkbench(options) {
             '<button type="button" class="aoc-var-chip" data-aoc-action="insert-prompt-var" data-aoc-value="{{征兆}}">{{征兆}}</button>' +
             '<button type="button" class="aoc-var-chip" data-aoc-action="insert-prompt-var" data-aoc-value="{{加值}}">{{加值}}</button>' +
           '</div>' +
-          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-custom-prompt">清空</button>' +
+          '<div class="aoc-settings-actions">' +
+            '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="reset-custom-prompt">恢复默认</button>' +
+            '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-custom-prompt">清空</button>' +
+          '</div>' +
         '</div>' +
       '</div>' +
       '<div class="aoc-body" data-aoc-role="body-grid">' +
@@ -8045,45 +8135,33 @@ function createCraftingWorkbench(options) {
   function triggerDropPulse(slotKey, itemEntry) {
     const wrap = overlay.querySelector('.aoc-stage-wrap');
     if (!wrap) return;
-    wrap.classList.remove('aoc-stage-drop-pulse');
-    void wrap.offsetWidth;
-    wrap.classList.add('aoc-stage-drop-pulse');
 
-    // Surge the corresponding energy tether conduit
-    if (slotKey) {
-      const tether = wrap.querySelector('.aoc-tether[data-aoc-tether="' + slotKey + '"]');
-      if (tether) {
-        tether.classList.remove('aoc-tether-surge');
-        void tether.getBoundingClientRect();
-        tether.classList.add('aoc-tether-surge');
-      }
-    }
-
-    // Spawn a transient monochrome luminary crest echo over the center stage
+    // Spawn Sekiro-inspired centered big veiled luminary phantom (100% out-of-flow, zero layout jitter)
     const stars = itemEntry && itemEntry.profile && Array.isArray(itemEntry.profile.stars) ? itemEntry.profile.stars : [];
     const lumId = stars[0] && LUMINARIES[stars[0].luminary] ? stars[0].luminary : null;
-    if (lumId) {
-      const staleEcho = wrap.querySelector('.aoc-stage-luminary-echo');
-      if (staleEcho && staleEcho.parentNode) staleEcho.parentNode.removeChild(staleEcho);
-      const echo = doc.createElement('span');
-      echo.className = 'aoc-stage-luminary-echo';
-      echo.setAttribute('aria-hidden', 'true');
-      echo.innerHTML = renderAocIcon(lumId, 16);
-      wrap.appendChild(echo);
-      setTimeout(() => {
-        if (echo.parentNode) echo.parentNode.removeChild(echo);
-      }, 500);
-    }
+    if (!lumId) return;
+
+    const palette = LUMINARY_COLOR_PALETTE[lumId];
+    const sigilColor = palette ? palette.hex : '#d4a56a';
+
+    const stale = wrap.querySelector('.aoc-sigil-phantom');
+    if (stale && stale.parentNode) stale.parentNode.removeChild(stale);
+
+    const phantom = doc.createElement('div');
+    phantom.className = 'aoc-sigil-phantom';
+    phantom.setAttribute('aria-hidden', 'true');
+    phantom.style.setProperty('--aoc-sigil-color', sigilColor);
+    const glyphSvg = renderAocIcon(lumId, 148);
+    phantom.innerHTML =
+      '<span class="aoc-sigil-phantom-layer aoc-sigil-phantom-afterimage">' + glyphSvg + '</span>' +
+      '<span class="aoc-sigil-phantom-layer aoc-sigil-phantom-main">' + glyphSvg + '</span>';
+    wrap.appendChild(phantom);
 
     if (state.dropPulseTimer) clearTimeout(state.dropPulseTimer);
     state.dropPulseTimer = setTimeout(() => {
-      wrap.classList.remove('aoc-stage-drop-pulse');
-      const activeSurges = wrap.querySelectorAll('.aoc-tether-surge');
-      for (let i = 0; i < activeSurges.length; i++) {
-        activeSurges[i].classList.remove('aoc-tether-surge');
-      }
+      if (phantom.parentNode) phantom.parentNode.removeChild(phantom);
       state.dropPulseTimer = null;
-    }, 450);
+    }, 960);
   }
 
   function renderInlineMiniTags(item, maxTags) {
@@ -8352,7 +8430,7 @@ function createCraftingWorkbench(options) {
           sourceBadge +
           '<span class="aoc-inv-top-right">' +
             '<span class="' + qtyCls + '" data-aoc-role="item-qty">' + aocEscapeHtml(qtyText) + '</span>' +
-            '<button type="button" class="aoc-peek-btn" data-aoc-action="peek-item" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" aria-label="查看材料档案详情" title="速览标签与效果">' + renderAocIcon('loupe', 11) + '</button>' +
+            '<button type="button" class="aoc-peek-btn" data-aoc-action="peek-item" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" aria-label="查看材料档案详情">' + renderAocIcon('loupe', 11) + '</button>' +
           '</span>' +
         '</div>' +
         renderMaterialThumb(item.profile, false) +
@@ -8479,7 +8557,7 @@ function createCraftingWorkbench(options) {
       '<div class="aoc-slot-head">' +
         '<span class="aoc-slot-title">' + aocEscapeHtml(slotDef.title) + '</span>' +
         '<span class="aoc-inv-top-right">' +
-          '<button type="button" class="aoc-peek-btn" data-aoc-action="peek-slot" data-aoc-slot="' + key + '" aria-label="查看槽位材料详情" title="速览标签与效果">' + renderAocIcon('loupe', 11) + '</button>' +
+          '<button type="button" class="aoc-peek-btn" data-aoc-action="peek-slot" data-aoc-slot="' + key + '" aria-label="查看槽位材料详情">' + renderAocIcon('loupe', 11) + '</button>' +
           '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-slot" data-aoc-slot="' + key + '" aria-label="清空槽位" style="min-height:20px;padding:0 4px;">' + renderAocIcon('close', 11) + '</button>' +
         '</span>' +
       '</div>' +
@@ -8948,6 +9026,11 @@ function createCraftingWorkbench(options) {
           const { reaction, composed, actionText } = computeCurrentReaction();
           renderInspectorDrawer(reaction, composed, actionText);
         }
+      } else if (action === 'reset-custom-prompt') {
+        state.customPromptText = DEFAULT_CUSTOM_PROMPT_TEMPLATE;
+        if ($customPromptTextarea) $customPromptTextarea.value = DEFAULT_CUSTOM_PROMPT_TEMPLATE;
+        saveAocPrefs({ customPromptText: DEFAULT_CUSTOM_PROMPT_TEMPLATE }, win);
+        renderAll();
       } else if (action === 'clear-custom-prompt') {
         state.customPromptText = '';
         if ($customPromptTextarea) $customPromptTextarea.value = '';

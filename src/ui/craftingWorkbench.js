@@ -19,8 +19,9 @@ const {
   canAllocateToPreprocess
 } = require('../core/slotAllocation.js');
 const { evaluateCraftingReaction } = require('../core/reactionOperators.js');
-const { composeBlackboxAndRiddle } = require('../core/riddleComposer.js');
+const { composeBlackboxAndRiddle, LUMINARY_COLOR_PALETTE } = require('../core/riddleComposer.js');
 const {
+  DEFAULT_CUSTOM_PROMPT_TEMPLATE,
   formatCheckBonus,
   formatCheckBonusLabel,
   buildReactionActionText,
@@ -99,8 +100,10 @@ function createCraftingWorkbench(options) {
     invScope: prefs.invScope === 'occult' ? 'occult' : 'all',
     alchemySolvent: prefs.alchemySolvent === 'oil' ? 'oil' : 'water',
     customPromptEnabled: Boolean(prefs.customPromptEnabled),
-    customPromptMode: prefs.customPromptMode === 'replace' ? 'replace' : 'append',
-    customPromptText: typeof prefs.customPromptText === 'string' ? prefs.customPromptText : '',
+    customPromptMode: prefs.customPromptMode === 'append' ? 'append' : 'replace',
+    customPromptText: (typeof prefs.customPromptText === 'string' && prefs.customPromptText.trim())
+      ? prefs.customPromptText
+      : DEFAULT_CUSTOM_PROMPT_TEMPLATE,
     invCollapsed: false,
     craftTier: 'final',
     targetName: '',
@@ -168,12 +171,12 @@ function createCraftingWorkbench(options) {
             '<span class="aoc-switch-track"><span class="aoc-switch-thumb"></span></span>' +
             '<span class="aoc-switch-label">启用自定义提示词</span>' +
           '</button>' +
-          '<div class="aoc-tier-toggle" role="group" aria-label="自定义提示词生效方式">' +
-            '<button type="button" class="aoc-tier-opt" data-aoc-action="set-custom-prompt-mode" data-aoc-value="append">追加在后</button>' +
-            '<button type="button" class="aoc-tier-opt" data-aoc-action="set-custom-prompt-mode" data-aoc-value="replace">替换默认</button>' +
+          '<div class="aoc-tier-pill" role="group" aria-label="自定义提示词生效方式">' +
+            '<button type="button" data-aoc-action="set-custom-prompt-mode" data-aoc-value="replace">替换默认</button>' +
+            '<button type="button" data-aoc-action="set-custom-prompt-mode" data-aoc-value="append">追加在后</button>' +
           '</div>' +
         '</div>' +
-        '<textarea class="aoc-prompt-textarea" data-aoc-input="custom-prompt" placeholder="留空则保持原版默认谜语。可边玩边调提示词，例如风格、氛围或成器描写侧重点..."></textarea>' +
+        '<textarea class="aoc-prompt-textarea" data-aoc-input="custom-prompt" placeholder="编辑行动文本中的成器叙事方向提示词..."></textarea>' +
         '<div class="aoc-settings-row">' +
           '<div class="aoc-prompt-vars">' +
             '<span class="aoc-muted">占位符:</span>' +
@@ -183,7 +186,10 @@ function createCraftingWorkbench(options) {
             '<button type="button" class="aoc-var-chip" data-aoc-action="insert-prompt-var" data-aoc-value="{{征兆}}">{{征兆}}</button>' +
             '<button type="button" class="aoc-var-chip" data-aoc-action="insert-prompt-var" data-aoc-value="{{加值}}">{{加值}}</button>' +
           '</div>' +
-          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-custom-prompt">清空</button>' +
+          '<div class="aoc-settings-actions">' +
+            '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="reset-custom-prompt">恢复默认</button>' +
+            '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-custom-prompt">清空</button>' +
+          '</div>' +
         '</div>' +
       '</div>' +
       '<div class="aoc-body" data-aoc-role="body-grid">' +
@@ -557,45 +563,33 @@ function createCraftingWorkbench(options) {
   function triggerDropPulse(slotKey, itemEntry) {
     const wrap = overlay.querySelector('.aoc-stage-wrap');
     if (!wrap) return;
-    wrap.classList.remove('aoc-stage-drop-pulse');
-    void wrap.offsetWidth;
-    wrap.classList.add('aoc-stage-drop-pulse');
 
-    // Surge the corresponding energy tether conduit
-    if (slotKey) {
-      const tether = wrap.querySelector('.aoc-tether[data-aoc-tether="' + slotKey + '"]');
-      if (tether) {
-        tether.classList.remove('aoc-tether-surge');
-        void tether.getBoundingClientRect();
-        tether.classList.add('aoc-tether-surge');
-      }
-    }
-
-    // Spawn a transient monochrome luminary crest echo over the center stage
+    // Spawn Sekiro-inspired centered big veiled luminary phantom (100% out-of-flow, zero layout jitter)
     const stars = itemEntry && itemEntry.profile && Array.isArray(itemEntry.profile.stars) ? itemEntry.profile.stars : [];
     const lumId = stars[0] && LUMINARIES[stars[0].luminary] ? stars[0].luminary : null;
-    if (lumId) {
-      const staleEcho = wrap.querySelector('.aoc-stage-luminary-echo');
-      if (staleEcho && staleEcho.parentNode) staleEcho.parentNode.removeChild(staleEcho);
-      const echo = doc.createElement('span');
-      echo.className = 'aoc-stage-luminary-echo';
-      echo.setAttribute('aria-hidden', 'true');
-      echo.innerHTML = renderAocIcon(lumId, 16);
-      wrap.appendChild(echo);
-      setTimeout(() => {
-        if (echo.parentNode) echo.parentNode.removeChild(echo);
-      }, 500);
-    }
+    if (!lumId) return;
+
+    const palette = LUMINARY_COLOR_PALETTE[lumId];
+    const sigilColor = palette ? palette.hex : '#d4a56a';
+
+    const stale = wrap.querySelector('.aoc-sigil-phantom');
+    if (stale && stale.parentNode) stale.parentNode.removeChild(stale);
+
+    const phantom = doc.createElement('div');
+    phantom.className = 'aoc-sigil-phantom';
+    phantom.setAttribute('aria-hidden', 'true');
+    phantom.style.setProperty('--aoc-sigil-color', sigilColor);
+    const glyphSvg = renderAocIcon(lumId, 148);
+    phantom.innerHTML =
+      '<span class="aoc-sigil-phantom-layer aoc-sigil-phantom-afterimage">' + glyphSvg + '</span>' +
+      '<span class="aoc-sigil-phantom-layer aoc-sigil-phantom-main">' + glyphSvg + '</span>';
+    wrap.appendChild(phantom);
 
     if (state.dropPulseTimer) clearTimeout(state.dropPulseTimer);
     state.dropPulseTimer = setTimeout(() => {
-      wrap.classList.remove('aoc-stage-drop-pulse');
-      const activeSurges = wrap.querySelectorAll('.aoc-tether-surge');
-      for (let i = 0; i < activeSurges.length; i++) {
-        activeSurges[i].classList.remove('aoc-tether-surge');
-      }
+      if (phantom.parentNode) phantom.parentNode.removeChild(phantom);
       state.dropPulseTimer = null;
-    }, 450);
+    }, 960);
   }
 
   function renderInlineMiniTags(item, maxTags) {
@@ -864,7 +858,7 @@ function createCraftingWorkbench(options) {
           sourceBadge +
           '<span class="aoc-inv-top-right">' +
             '<span class="' + qtyCls + '" data-aoc-role="item-qty">' + aocEscapeHtml(qtyText) + '</span>' +
-            '<button type="button" class="aoc-peek-btn" data-aoc-action="peek-item" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" aria-label="查看材料档案详情" title="速览标签与效果">' + renderAocIcon('loupe', 11) + '</button>' +
+            '<button type="button" class="aoc-peek-btn" data-aoc-action="peek-item" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" aria-label="查看材料档案详情">' + renderAocIcon('loupe', 11) + '</button>' +
           '</span>' +
         '</div>' +
         renderMaterialThumb(item.profile, false) +
@@ -991,7 +985,7 @@ function createCraftingWorkbench(options) {
       '<div class="aoc-slot-head">' +
         '<span class="aoc-slot-title">' + aocEscapeHtml(slotDef.title) + '</span>' +
         '<span class="aoc-inv-top-right">' +
-          '<button type="button" class="aoc-peek-btn" data-aoc-action="peek-slot" data-aoc-slot="' + key + '" aria-label="查看槽位材料详情" title="速览标签与效果">' + renderAocIcon('loupe', 11) + '</button>' +
+          '<button type="button" class="aoc-peek-btn" data-aoc-action="peek-slot" data-aoc-slot="' + key + '" aria-label="查看槽位材料详情">' + renderAocIcon('loupe', 11) + '</button>' +
           '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-slot" data-aoc-slot="' + key + '" aria-label="清空槽位" style="min-height:20px;padding:0 4px;">' + renderAocIcon('close', 11) + '</button>' +
         '</span>' +
       '</div>' +
@@ -1460,6 +1454,11 @@ function createCraftingWorkbench(options) {
           const { reaction, composed, actionText } = computeCurrentReaction();
           renderInspectorDrawer(reaction, composed, actionText);
         }
+      } else if (action === 'reset-custom-prompt') {
+        state.customPromptText = DEFAULT_CUSTOM_PROMPT_TEMPLATE;
+        if ($customPromptTextarea) $customPromptTextarea.value = DEFAULT_CUSTOM_PROMPT_TEMPLATE;
+        saveAocPrefs({ customPromptText: DEFAULT_CUSTOM_PROMPT_TEMPLATE }, win);
+        renderAll();
       } else if (action === 'clear-custom-prompt') {
         state.customPromptText = '';
         if ($customPromptTextarea) $customPromptTextarea.value = '';
