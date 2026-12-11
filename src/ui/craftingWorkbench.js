@@ -97,6 +97,7 @@ function createCraftingWorkbench(options) {
     revealMode: prefs.revealMode === 'open' ? 'open' : 'blackbox',
     discipline: prefs.discipline || 'alchemy',
     invScope: prefs.invScope === 'occult' ? 'occult' : 'all',
+    alchemySolvent: prefs.alchemySolvent === 'oil' ? 'oil' : 'water',
     customPromptEnabled: Boolean(prefs.customPromptEnabled),
     customPromptMode: prefs.customPromptMode === 'replace' ? 'replace' : 'append',
     customPromptText: typeof prefs.customPromptText === 'string' ? prefs.customPromptText : '',
@@ -215,6 +216,14 @@ function createCraftingWorkbench(options) {
           '<div class="aoc-stepper" data-aoc-role="stepper"></div>' +
           '<div class="aoc-popover aoc-prep-popover" data-aoc-section="preprocess"></div>' +
           '<div class="aoc-arena" data-aoc-role="arena"></div>' +
+          '<div class="aoc-stage-tray" data-aoc-role="stage-tray">' +
+            '<div class="aoc-stage-caption" data-aoc-role="stage-caption"></div>' +
+            '<button type="button" role="switch" aria-checked="false" aria-label="炼金溶媒基底：水相或油相" class="aoc-solvent-switch" data-aoc-action="toggle-solvent" data-aoc-input="alchemy-solvent">' +
+              '<span class="aoc-solvent-thumb" aria-hidden="true"></span>' +
+              '<span class="aoc-solvent-opt aoc-solvent-water">' + renderAocIcon('solventWater', 12) + ' 水相</span>' +
+              '<span class="aoc-solvent-opt aoc-solvent-oil">' + renderAocIcon('solventOil', 12) + ' 油相</span>' +
+            '</button>' +
+          '</div>' +
           '<div class="aoc-target-bar" data-aoc-role="target-bar">' +
             '<div class="aoc-tier-pill" data-aoc-role="tier-toggle"></div>' +
             '<div class="aoc-target-name-wrap">' +
@@ -264,6 +273,8 @@ function createCraftingWorkbench(options) {
   const $bpPopover = overlay.querySelector('[data-aoc-section="bp-popover"]');
   const $bpPillSlot = overlay.querySelector('[data-aoc-role="bp-pill-slot"]');
   const $arena = overlay.querySelector('[data-aoc-role="arena"]');
+  const $stageCaption = overlay.querySelector('[data-aoc-role="stage-caption"]');
+  const $solventSwitch = overlay.querySelector('[data-aoc-input="alchemy-solvent"]');
   const $tierToggle = overlay.querySelector('[data-aoc-role="tier-toggle"]');
   const $warningsArea = overlay.querySelector('[data-aoc-role="warnings-area"]');
   const $preview = overlay.querySelector('[data-aoc-section="preview"]');
@@ -525,13 +536,16 @@ function createCraftingWorkbench(options) {
       hasBlueprint: state.hasBlueprint,
       actorStats: state.actorStats
     });
-    const composed = composeBlackboxAndRiddle(reaction);
+    const composed = composeBlackboxAndRiddle(reaction, {
+      alchemySolvent: state.alchemySolvent
+    });
     const actionText = reaction.ready
       ? buildReactionActionText({
           reaction,
           composed,
           skyContext,
           targetName: state.targetName,
+          alchemySolvent: state.discipline === 'alchemy' ? state.alchemySolvent : null,
           customPromptEnabled: state.customPromptEnabled,
           customPromptMode: state.customPromptMode,
           customPromptText: state.customPromptText
@@ -1049,18 +1063,27 @@ function createCraftingWorkbench(options) {
       '<div class="aoc-stage-center">' +
         '<div class="aoc-stage-wrap" data-aoc-stage-state="' + stageState + '">' +
           '<div class="aoc-stage-aura"></div>' +
-          renderDisciplineStageSvg(state.discipline, stageState, state.slots) +
-        '</div>' +
-        '<div class="aoc-stage-caption">' +
-          '<span class="aoc-vessel-dot"></span>' +
-          '<span>' + aocEscapeHtml(shell.vesselStatusTitle + ' · ' + bb.vesselColorName) + '</span>' +
-          '<span class="aoc-muted">' + aocEscapeHtml(bb.thermalState) + '</span>' +
+          renderDisciplineStageSvg(state.discipline, reaction, state.slots, { alchemySolvent: state.alchemySolvent }) +
         '</div>' +
       '</div>' +
       '<div class="aoc-slot-col">' +
         renderSlotCard(shell.slots.secondary) +
         renderSlotCard(shell.slots.catalyst) +
       '</div>';
+
+    if ($stageCaption) {
+      $stageCaption.innerHTML =
+        '<span class="aoc-vessel-dot"></span>' +
+        '<span>' + aocEscapeHtml(shell.vesselStatusTitle + ' · ' + bb.vesselColorName) + '</span>' +
+        '<span class="aoc-muted">' + aocEscapeHtml(bb.thermalState) + '</span>';
+    }
+    if ($solventSwitch) {
+      const isAlchemy = state.discipline === 'alchemy';
+      const isOil = state.alchemySolvent === 'oil';
+      $solventSwitch.classList.toggle('aoc-hidden', !isAlchemy);
+      $solventSwitch.classList.toggle('is-oil', isOil);
+      $solventSwitch.setAttribute('aria-checked', isOil ? 'true' : 'false');
+    }
 
     // Target bar controls
     $tierToggle.innerHTML =
@@ -1647,6 +1670,10 @@ function createCraftingWorkbench(options) {
         renderAll();
       } else if (action === 'toggle-blueprint') {
         state.hasBlueprint = !state.hasBlueprint;
+        renderAll();
+      } else if (action === 'toggle-solvent') {
+        state.alchemySolvent = state.alchemySolvent === 'oil' ? 'water' : 'oil';
+        saveAocPrefs({ alchemySolvent: state.alchemySolvent }, win);
         renderAll();
       } else if (action === 'produce') {
         const { actionText } = computeCurrentReaction();

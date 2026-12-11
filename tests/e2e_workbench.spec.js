@@ -26,7 +26,7 @@ function buildHarnessHtml() {
     '<html lang="zh-CN">',
     '<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">',
     '<title>Astaria Occult Crafting v0.3 E2E Harness</title>',
-    '<style>html,body{margin:0;padding:12px;box-sizing:border-box;width:100%;max-width:100vw;overflow-x:hidden;font-family:sans-serif;background:#111018;color:#eee;}#send_textarea{width:100%;box-sizing:border-box;min-height:90px;}</style>',
+    '<style>html,body{margin:0;padding:12px;box-sizing:border-box;width:100%;max-width:100vw;overflow-x:hidden;font-family:sans-serif;background:#111018;color:#eee;}select{margin-top:6px;margin-bottom:10px;line-height:24px;}#send_textarea{width:100%;box-sizing:border-box;min-height:90px;}</style>',
     '</head>',
     '<body>',
     '<div id="chat_shell"><textarea id="send_textarea" placeholder="SillyTavern Chat Input"></textarea></div>',
@@ -262,6 +262,58 @@ async function runScenario(browser, config) {
     await page.locator('[data-aoc-input="manual-sky"]').selectOption('silver-moon');
   }
 
+  // Verify The Veiled Astrolabe SVG, modern Alchemy Water/Oil Switch, and Target-Bar Horizontal Alignment (despite hostile host select margin)
+  assert.equal(await page.locator('.aoc-astrolabe-svg').count(), 1, name + ': Veiled Astrolabe SVG must render');
+  const solventSwitch = page.locator('[data-aoc-input="alchemy-solvent"]');
+  assert.equal(await solventSwitch.getAttribute('role'), 'switch', name + ': solvent control must use role="switch"');
+  assert.equal(await solventSwitch.getAttribute('aria-checked'), 'false', name + ': default solvent must be water (false)');
+  await solventSwitch.click();
+  assert.equal(await solventSwitch.getAttribute('aria-checked'), 'true', name + ': clicking solvent switch toggles to oil (true)');
+  assert.equal(await page.locator('.aoc-astrolabe-svg').getAttribute('data-aoc-solvent'), 'oil');
+
+  const barAlign = await page.evaluate(() => {
+    const nameRect = document.getElementById('aoc-target-name').getBoundingClientRect();
+    const qualRect = document.getElementById('aoc-target-quality').getBoundingClientRect();
+    const qtyRect = document.getElementById('aoc-target-qty').getBoundingClientRect();
+    return {
+      nameCy: nameRect.top + nameRect.height / 2,
+      qualCy: qualRect.top + qualRect.height / 2,
+      qtyCy: qtyRect.top + qtyRect.height / 2,
+      nameH: nameRect.height,
+      qualH: qualRect.height,
+      sameRowNameQual: Math.abs(nameRect.top - qualRect.top) < 20,
+      sameRowQualQty: Math.abs(qualRect.top - qtyRect.top) < 20
+    };
+  });
+  assert.ok(Math.abs(barAlign.nameH - barAlign.qualH) <= 1.5, name + ': target quality select height must match input height (' + JSON.stringify(barAlign) + ')');
+  if (barAlign.sameRowNameQual) {
+    assert.ok(Math.abs(barAlign.nameCy - barAlign.qualCy) <= 1.5, name + ': target quality select misaligned vertically with name input (' + JSON.stringify(barAlign) + ')');
+  }
+  if (barAlign.sameRowQualQty) {
+    assert.ok(Math.abs(barAlign.qualCy - barAlign.qtyCy) <= 1.5, name + ': target quality select misaligned vertically with qty input (' + JSON.stringify(barAlign) + ')');
+  }
+
+  // Verify stage-tray NEVER overlaps arena slots, target-bar, or mobile preview rail
+  const stackNoOverlap = await page.evaluate(() => {
+    const arenaR = document.querySelector('[data-aoc-role="arena"]').getBoundingClientRect();
+    const trayR = document.querySelector('[data-aoc-role="stage-tray"]').getBoundingClientRect();
+    const targetR = document.querySelector('[data-aoc-role="target-bar"]').getBoundingClientRect();
+    const previewR = document.querySelector('[data-aoc-section="preview"]').getBoundingClientRect();
+    return {
+      arenaBottom: arenaR.bottom,
+      trayTop: trayR.top,
+      trayBottom: trayR.bottom,
+      targetTop: targetR.top,
+      targetBottom: targetR.bottom,
+      previewTop: previewR.top
+    };
+  });
+  assert.ok(stackNoOverlap.arenaBottom <= stackNoOverlap.trayTop + 4, name + ': arena overlapped stage-tray (' + JSON.stringify(stackNoOverlap) + ')');
+  assert.ok(stackNoOverlap.trayBottom <= stackNoOverlap.targetTop + 2, name + ': stage-tray overlapped target-bar (' + JSON.stringify(stackNoOverlap) + ')');
+  if (viewport.width <= 959) {
+    assert.ok(stackNoOverlap.targetBottom <= stackNoOverlap.previewTop + 2, name + ': mobile target-bar overlapped preview rail (' + JSON.stringify(stackNoOverlap) + ')');
+  }
+
   // Test 4-discipline graphical switch, animated stage SVG swap & updated produce labels
   await page.locator('[data-aoc-action="set-discipline"][data-aoc-value="forging"]').click();
   assert.equal(
@@ -269,6 +321,7 @@ async function runScenario(browser, config) {
     'forging',
     name + ': expected forging stage SVG'
   );
+  assert.equal(await solventSwitch.isVisible(), false, name + ': alchemy solvent switch must hide in forging');
   assert.match(await page.locator('[data-aoc-role="stepper"]').textContent(), /熔坯/);
   assert.match(await page.locator('[data-aoc-action="produce"]').textContent(), /锻打造成器/);
   await page.locator('[data-aoc-action="set-discipline"][data-aoc-value="alchemy"]').click();
@@ -277,6 +330,7 @@ async function runScenario(browser, config) {
     'alchemy',
     name + ': expected alchemy stage SVG'
   );
+  assert.equal(await solventSwitch.isVisible(), true, name + ': alchemy solvent switch must reappear in alchemy');
   assert.match(await page.locator('[data-aoc-action="produce"]').textContent(), /炼制成器/);
 
   // On mobile narrow viewport, open the slide-up inventory drawer first
@@ -575,6 +629,7 @@ async function runScenario(browser, config) {
   assert.match(finalTextareaVal, /镜霜隐息露/);
   assert.match(finalTextareaVal, /前道处理：先将\[望他莲×1\]/);
   assert.match(finalTextareaVal, /原版基准DC：保持不变/);
+  assert.match(finalTextareaVal, /炼金溶媒：油相（秘油 \/ 脂膏溶媒）/);
   assert.match(finalTextareaVal, /神秘学调剂检定加值：\+\d+/);
   assert.match(finalTextareaVal, /气机向【.+】缓缓收束/);
   assert.match(finalTextareaVal, /自定义叙事提示：请保持克制隐喻风格（镜霜隐息露）/);

@@ -100,6 +100,13 @@ function buildReactionActionText(params) {
   const slotMaterialList = reaction.entries.map(formatSlotMaterialItem).join(' + ');
   lines.push('- 投入材料：' + slotMaterialList);
 
+  if (disc.id === 'alchemy' && params && (params.alchemySolvent === 'water' || params.alchemySolvent === 'oil')) {
+    const solventLabel = params.alchemySolvent === 'oil'
+      ? '油相（秘油 / 脂膏溶媒）'
+      : '水相（澄露 / 精馏溶媒）';
+    lines.push('- 炼金溶媒：' + solventLabel);
+  }
+
   const summary = buildSkyAndOperatorSummary(reaction, skyContext);
   lines.push('- 天时与配伍：' + summary);
 

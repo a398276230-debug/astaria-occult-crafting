@@ -10,6 +10,7 @@ const DEFAULT_AOC_PREFS = Object.freeze({
   fontScale: 1,
   launcherPos: null,
   manualSkyPreset: 'none',
+  alchemySolvent: 'water',
   customPromptEnabled: false,
   customPromptMode: 'append',
   customPromptText: ''
@@ -166,6 +167,7 @@ function loadAocPrefs(fallbackWin) {
         ? { x: Math.round(parsed.launcherPos.x), y: Math.round(parsed.launcherPos.y) }
         : null,
       manualSkyPreset: typeof parsed.manualSkyPreset === 'string' ? parsed.manualSkyPreset : 'none',
+      alchemySolvent: parsed.alchemySolvent === 'oil' ? 'oil' : 'water',
       customPromptEnabled: Boolean(parsed.customPromptEnabled),
       customPromptMode: parsed.customPromptMode === 'replace' ? 'replace' : 'append',
       customPromptText: typeof parsed.customPromptText === 'string' ? parsed.customPromptText : ''

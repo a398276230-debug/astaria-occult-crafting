@@ -2294,10 +2294,11 @@ function collectAspectThemes(reaction) {
   return rawWords.slice(0, 4);
 }
 
-function describeVesselVisual(reaction) {
+function describeVesselVisual(reaction, options) {
   const discId = reaction.discipline ? reaction.discipline.id : 'alchemy';
   const flags = reaction.flags || {};
   const heat = reaction.polarity ? reaction.polarity.avgHeat : 0;
+  const isOilSolvent = discId === 'alchemy' && options && options.alchemySolvent === 'oil';
 
   if (flags.isCookingTaboo) {
     return '锅中汤汁泛起诡异的墨紫冷泡，蒸气带着刺鼻苦涩与寒意，宛如禁忌阴影在汤面翻卷';
@@ -2338,6 +2339,11 @@ function describeVesselVisual(reaction) {
   }
 
   // Default: alchemy
+  if (isOilSolvent) {
+    if (heat >= 1.5) return '釜中秘油泛起浓稠琥珀热纹，赤金油晕沿玻壁缓慢攀升，散出温厚而隐锐的脂香';
+    if (heat <= -1.0) return '釜中冷油凝出绸缎般的银霜油膜，寒意沉于脂底，微光蛰伏无声';
+    return '釜内油相溶媒缓慢旋流，琥珀脂光将诸材秘性温润裹挟，气机绵密顺服';
+  }
   if (heat >= 1.5) return '釜中溶液翻涌着细密炽泡，金红微芒沿着玻壁螺旋攀升，散出干烈而锐利的气息';
   if (heat <= -1.0) return '釜中清液凝出薄如蝉翼的镜面霜纹，寒雾贴着釜沿缓缓垂落，静谧无声';
   return '釜内液面旋涡匀称，澄澈流光在硫汞盐的交汇处缓缓舒展，气机浑圆顺服';
@@ -2374,7 +2380,7 @@ function describeMetaphorTail(reaction, themes) {
   return '饮下、涂抹或启封于身侧之人，似乎能在呼吸之间隐约触及「' + mainTheme + '」与「' + secondTheme + '」交汇的余韵。';
 }
 
-function composeBlackboxAndRiddle(reaction) {
+function composeBlackboxAndRiddle(reaction, options) {
   const shell = getDisciplineShell(reaction && reaction.discipline && reaction.discipline.id);
   const allPlain = reaction && Array.isArray(reaction.entries) && reaction.entries.length > 0 &&
     reaction.entries.every((e) => e.item.profile.domain === 'plain');
@@ -2462,7 +2468,7 @@ function composeBlackboxAndRiddle(reaction) {
     fragments.push(flags.isInverted ? '倒影' : '凝韵');
   }
 
-  const phase1Visual = sanitizeNoStatNumbers(describeVesselVisual(reaction));
+  const phase1Visual = sanitizeNoStatNumbers(describeVesselVisual(reaction, options));
   const vectorCore = themes.slice(0, 3).join('、');
   const phase2Vector = sanitizeNoStatNumbers('气机向【' + vectorCore + '】缓缓收束');
   const phase3Metaphor = sanitizeNoStatNumbers(describeMetaphorTail(reaction, themes));
@@ -2590,6 +2596,13 @@ function buildReactionActionText(params) {
   const slotMaterialList = reaction.entries.map(formatSlotMaterialItem).join(' + ');
   lines.push('- 投入材料：' + slotMaterialList);
 
+  if (disc.id === 'alchemy' && params && (params.alchemySolvent === 'water' || params.alchemySolvent === 'oil')) {
+    const solventLabel = params.alchemySolvent === 'oil'
+      ? '油相（秘油 / 脂膏溶媒）'
+      : '水相（澄露 / 精馏溶媒）';
+    lines.push('- 炼金溶媒：' + solventLabel);
+  }
+
   const summary = buildSkyAndOperatorSummary(reaction, skyContext);
   lines.push('- 天时与配伍：' + summary);
 
@@ -2667,6 +2680,7 @@ const DEFAULT_AOC_PREFS = Object.freeze({
   fontScale: 1,
   launcherPos: null,
   manualSkyPreset: 'none',
+  alchemySolvent: 'water',
   customPromptEnabled: false,
   customPromptMode: 'append',
   customPromptText: ''
@@ -2823,6 +2837,7 @@ function loadAocPrefs(fallbackWin) {
         ? { x: Math.round(parsed.launcherPos.x), y: Math.round(parsed.launcherPos.y) }
         : null,
       manualSkyPreset: typeof parsed.manualSkyPreset === 'string' ? parsed.manualSkyPreset : 'none',
+      alchemySolvent: parsed.alchemySolvent === 'oil' ? 'oil' : 'water',
       customPromptEnabled: Boolean(parsed.customPromptEnabled),
       customPromptMode: parsed.customPromptMode === 'replace' ? 'replace' : 'append',
       customPromptText: typeof parsed.customPromptText === 'string' ? parsed.customPromptText : ''
@@ -4346,6 +4361,8 @@ const AOC_SVG_PATHS = Object.freeze({
   scroll: '<path d="M7 4.5h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2v-1h10.5"/><path d="M7 4.5a2 2 0 0 0-2 2v9h10"/><path d="M8.5 8.5h6M8.5 11.5h4.5" opacity=".75"/>',
   tag: '<path d="M3.8 12.2V5.8a2 2 0 0 1 2-2h6.4l8 8-6.4 6.4-8-8Z"/><circle cx="7.8" cy="7.8" r="1.1" fill="currentColor" stroke="none"/>',
   settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M5.9 5.9l1.6 1.6M16.5 16.5l1.6 1.6M18.1 5.9l-1.6 1.6M7.5 16.5l-1.6 1.6"/>',
+  solventWater: '<path d="M12 3.5C9.2 7.6 6.8 10.6 6.8 14a5.2 5.2 0 0 0 10.4 0c0-3.4-2.4-6.4-5.2-10.5Z"/><path d="M9.7 14.3a2.4 2.4 0 0 0 2.3 2.4" opacity=".72"/>',
+  solventOil: '<path d="M12 3.5C9.2 7.6 6.8 10.6 6.8 14a5.2 5.2 0 0 0 10.4 0c0-3.4-2.4-6.4-5.2-10.5Z"/><circle cx="12" cy="14.2" r="1.8" fill="currentColor" stroke="none" opacity=".82"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   launcher: '<path d="M12 3L19.5 7.5v9L12 21l-7.5-4.5v-9L12 3Z"/><circle cx="12" cy="12" r="3"/><path d="M12 3v6M12 15v6"/>'
 });
@@ -4358,6 +4375,27 @@ function renderAocIcon(name, size, extraClass) {
 }
 
 // ---- src/ui/stageArt.js ----
+const ASTROLABE_CX = 130;
+const ASTROLABE_CY = 130;
+
+const LUMINARY_ORDER = [
+  { id: 'sun', angle: 0 },
+  { id: 'moon', angle: 51.43 },
+  { id: 'mars', angle: 102.86 },
+  { id: 'mercury', angle: 154.29 },
+  { id: 'jupiter', angle: 205.71 },
+  { id: 'venus', angle: 257.14 },
+  { id: 'saturn', angle: 308.57 }
+];
+
+function polarToCartesian(cx, cy, r, angleDeg) {
+  const rad = ((angleDeg - 90) * Math.PI) / 180;
+  return {
+    x: Number((cx + r * Math.cos(rad)).toFixed(2)),
+    y: Number((cy + r * Math.sin(rad)).toFixed(2))
+  };
+}
+
 function resolveStageVisualState(reaction) {
   if (!reaction || !reaction.ready) return 'idle';
   const f = reaction.flags || {};
@@ -4371,223 +4409,345 @@ function resolveStageVisualState(reaction) {
   return 'charging';
 }
 
-function buildAlchemyStageLayers() {
-  const ring =
-    '<g class="aoc-svg-ring">' +
-      '<circle cx="120" cy="120" r="98" stroke="currentColor" stroke-width="1.1" stroke-dasharray="3 6" opacity="0.45"/>' +
-      '<circle cx="120" cy="120" r="84" stroke="currentColor" stroke-width="1" opacity="0.32"/>' +
-      '<path d="M120 18v8M120 214v8M18 120h8M214 120h8" stroke="currentColor" stroke-width="1.4" opacity="0.65"/>' +
-      '<circle cx="120" cy="22" r="2.6" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-      '<circle cx="218" cy="120" r="2.6" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-      '<circle cx="120" cy="218" r="2.6" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-      '<circle cx="22" cy="120" r="2.6" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-    '</g>' +
-    '<g class="aoc-svg-ring-inner">' +
-      '<circle cx="120" cy="120" r="71" stroke="var(--aoc-vessel-hue)" stroke-width="0.9" stroke-dasharray="14 10" opacity="0.42"/>' +
-    '</g>';
-
-  const core =
-    '<g class="aoc-svg-core">' +
-      '<path d="M77 126c14-7 28-8 43-3s29 4 43-3c-1 26-19 46-43 46s-42-20-43-40Z" fill="var(--aoc-vessel-hue)" opacity="0.28"/>' +
-      '<ellipse cx="120" cy="121" rx="43" ry="9" fill="var(--aoc-vessel-hue)" opacity="0.48"/>' +
-      '<path d="M90 121c10 4 21 5 30 0s20-4 30 0" stroke="var(--aoc-vessel-hue)" stroke-width="1.7" opacity="0.88"/>' +
-      '<ellipse cx="120" cy="121" rx="22" ry="4" stroke="var(--aoc-vessel-hue)" stroke-width="1.1" opacity="0.72"/>' +
-    '</g>';
-
-  const vessel =
-    '<g class="aoc-svg-vessel">' +
-      '<path d="M73 116c-12 0-16 8-14 16 2 7 9 11 16 9" stroke="currentColor" stroke-width="2" opacity="0.85"/>' +
-      '<path d="M167 116c12 0 16 8 14 16-2 7-9 11-16 9" stroke="currentColor" stroke-width="2" opacity="0.85"/>' +
-      '<path d="M75 117c-4 28 11 56 45 56s49-28 45-56" stroke="currentColor" stroke-width="2.4"/>' +
-      '<ellipse cx="120" cy="116" rx="47" ry="11" stroke="currentColor" stroke-width="2.3"/>' +
-      '<path d="M92 169l-9 17M148 169l9 17M120 173v15" stroke="currentColor" stroke-width="2.4"/>' +
-      '<path d="M74 188h92" stroke="currentColor" stroke-width="1.4" opacity="0.48"/>' +
-    '</g>';
-
-  const particles =
-    '<g class="aoc-svg-particles">' +
-      '<circle class="aoc-p-bubble aoc-p-d1" cx="101" cy="111" r="4.2" stroke="var(--aoc-vessel-hue)" stroke-width="1.5" fill="var(--aoc-vessel-hue)" fill-opacity="0.22"/>' +
-      '<circle class="aoc-p-bubble aoc-p-d2" cx="121" cy="107" r="5.4" stroke="var(--aoc-vessel-hue)" stroke-width="1.6" fill="var(--aoc-vessel-hue)" fill-opacity="0.26"/>' +
-      '<circle class="aoc-p-bubble aoc-p-d3" cx="139" cy="112" r="3.4" stroke="var(--aoc-vessel-hue)" stroke-width="1.4" fill="var(--aoc-vessel-hue)" fill-opacity="0.2"/>' +
-      '<circle class="aoc-p-bubble aoc-p-d4" cx="111" cy="96" r="2.6" stroke="var(--aoc-vessel-hue)" stroke-width="1.3"/>' +
-      '<circle class="aoc-p-bubble aoc-p-d5" cx="131" cy="98" r="2.9" stroke="var(--aoc-vessel-hue)" stroke-width="1.3"/>' +
-      '<path class="aoc-p-wisp aoc-p-d2" d="M107 104c-6-10 6-16 0-27" stroke="var(--aoc-vessel-hue)" stroke-width="1.3" opacity="0.65"/>' +
-      '<path class="aoc-p-wisp aoc-p-d4" d="M133 102c6-9-6-16 0-26" stroke="var(--aoc-vessel-hue)" stroke-width="1.3" opacity="0.65"/>' +
-    '</g>';
-
-  return ring + core + vessel + particles;
-}
-
-function buildForgingStageLayers() {
-  const ring =
-    '<g class="aoc-svg-ring">' +
-      '<polygon points="120,22 189,51 218,120 189,189 120,218 51,189 22,120 51,51" stroke="currentColor" stroke-width="1.15" opacity="0.38"/>' +
-      '<circle cx="120" cy="120" r="82" stroke="currentColor" stroke-width="1" stroke-dasharray="6 6" opacity="0.34"/>' +
-      '<circle cx="120" cy="22" r="2.8" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-      '<circle cx="218" cy="120" r="2.8" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-      '<circle cx="120" cy="218" r="2.8" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-      '<circle cx="22" cy="120" r="2.8" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-    '</g>' +
-    '<g class="aoc-svg-ring-inner">' +
-      '<circle cx="120" cy="120" r="68" stroke="var(--aoc-vessel-hue)" stroke-width="0.95" stroke-dasharray="10 12" opacity="0.45"/>' +
-    '</g>';
-
-  const core =
-    '<g class="aoc-svg-core">' +
-      '<path d="M74 176c16-11 76-11 92 0" stroke="var(--aoc-vessel-hue)" stroke-width="3" opacity="0.48"/>' +
-      '<ellipse cx="120" cy="176" rx="46" ry="8" fill="var(--aoc-vessel-hue)" opacity="0.22"/>' +
-      '<rect x="92" y="106" width="58" height="8" rx="3" fill="var(--aoc-vessel-hue)" opacity="0.68"/>' +
-      '<path d="M96 110h50" stroke="#fff7e6" stroke-width="1.2" opacity="0.7"/>' +
-    '</g>';
-
-  const vessel =
-    '<g class="aoc-svg-vessel">' +
-      // Poised hammer above anvil
-      '<g class="aoc-svg-hammer">' +
-        '<path d="M132 62l22 14-8 12-22-14 8-12Z" stroke="currentColor" stroke-width="2.1" fill="currentColor" fill-opacity="0.12"/>' +
-        '<path d="M128 76l-28 20" stroke="currentColor" stroke-width="2.3"/>' +
-      '</g>' +
-      // Heavy European dual-horn anvil
-      '<path d="M56 116h122c0 12-10 21-24 22h-12l11 26H87l11-26H84c-15 0-26-8-28-22Z" stroke="currentColor" stroke-width="2.4"/>' +
-      '<path d="M178 116l18 4-18 11" stroke="currentColor" stroke-width="2.2"/>' +
-      '<path d="M78 164h84l8 16H70l8-16Z" stroke="currentColor" stroke-width="2" opacity="0.82"/>' +
-      '<path d="M88 126h64" stroke="currentColor" stroke-width="1.2" opacity="0.42"/>' +
-    '</g>';
-
-  const particles =
-    '<g class="aoc-svg-particles">' +
-      '<polygon class="aoc-p-spark aoc-p-s1" points="118,104 121,100 124,104 121,108" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-      '<polygon class="aoc-p-spark aoc-p-s2" points="106,105 108.5,102 111,105 108.5,108" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-      '<polygon class="aoc-p-spark aoc-p-s3" points="134,104 136.5,101 139,104 136.5,107" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-      '<polygon class="aoc-p-spark aoc-p-s4" points="114,98 116,95 118,98 116,101" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-      '<polygon class="aoc-p-spark aoc-p-s5" points="128,99 130,96 132,99 130,102" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-      '<polygon class="aoc-p-spark aoc-p-s6" points="100,101 102,98.5 104,101 102,103.5" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-    '</g>';
-
-  return ring + core + vessel + particles;
-}
-
-function buildCookingStageLayers() {
-  const ring =
-    '<g class="aoc-svg-ring">' +
-      '<circle cx="120" cy="120" r="97" stroke="currentColor" stroke-width="1.1" opacity="0.36"/>' +
-      '<circle cx="120" cy="120" r="85" stroke="currentColor" stroke-width="1" stroke-dasharray="2 7" opacity="0.45"/>' +
-      '<path d="M120 20c4 5 4 9 0 13-4-4-4-8 0-13ZM120 207c4 5 4 9 0 13-4-4-4-8 0-13ZM20 120c5-4 9-4 13 0-4 4-8 4-13 0ZM207 120c5-4 9-4 13 0-4 4-8 4-13 0Z" fill="var(--aoc-vessel-hue)" stroke="none" opacity="0.82"/>' +
-    '</g>' +
-    '<g class="aoc-svg-ring-inner">' +
-      '<circle cx="120" cy="120" r="70" stroke="var(--aoc-vessel-hue)" stroke-width="0.9" stroke-dasharray="12 10" opacity="0.4"/>' +
-    '</g>';
-
-  const core =
-    '<g class="aoc-svg-core">' +
-      // Broth waves
-      '<path d="M77 126c12-6 24-6 36 0s24 6 36 0c6-3 10-3 14-1-2 23-18 40-43 40s-41-17-43-39Z" fill="var(--aoc-vessel-hue)" opacity="0.32"/>' +
-      '<path d="M81 124c11-4 22-4 33 0s22 4 33 0 9-3 13-1" stroke="var(--aoc-vessel-hue)" stroke-width="1.8" opacity="0.86"/>' +
-      // Simmering hearth flames under pot
-      '<path d="M101 182c-2-7 3-13 7-17 4 5 6 10 3 17Z" fill="var(--aoc-vessel-hue)" opacity="0.58"/>' +
-      '<path d="M115 184c-3-9 4-16 8-22 5 6 7 13 3 22Z" fill="var(--aoc-vessel-hue)" opacity="0.78"/>' +
-      '<path d="M131 182c-2-7 3-12 6-16 4 5 6 9 3 16Z" fill="var(--aoc-vessel-hue)" opacity="0.58"/>' +
-    '</g>';
-
-  const vessel =
-    '<g class="aoc-svg-vessel">' +
-      // Ladle resting on rim
-      '<path d="M142 120l24-38" stroke="currentColor" stroke-width="2.1"/>' +
-      '<circle cx="167" cy="80" r="2.2" fill="currentColor" stroke="none"/>' +
-      // Wide copper pot with side ring handles
-      '<path d="M74 120h92v18c0 19-16 32-46 32s-46-13-46-32v-18Z" stroke="currentColor" stroke-width="2.4"/>' +
-      '<ellipse cx="120" cy="120" rx="46" ry="8" stroke="currentColor" stroke-width="2.1"/>' +
-      '<circle cx="67" cy="130" r="6" stroke="currentColor" stroke-width="2"/>' +
-      '<circle cx="173" cy="130" r="6" stroke="currentColor" stroke-width="2"/>' +
-      // Crossed hearth logs
-      '<path d="M84 185l72-6M84 179l72 6" stroke="currentColor" stroke-width="2" opacity="0.7"/>' +
-    '</g>';
-
-  const particles =
-    '<g class="aoc-svg-particles">' +
-      '<path class="aoc-p-wisp aoc-p-d1" d="M98 112c-8-10 8-19 0-30" stroke="var(--aoc-vessel-hue)" stroke-width="1.6" opacity="0.78"/>' +
-      '<path class="aoc-p-wisp aoc-p-d2" d="M120 110c-8-11 8-21 0-33" stroke="var(--aoc-vessel-hue)" stroke-width="1.8" opacity="0.88"/>' +
-      '<path class="aoc-p-wisp aoc-p-d3" d="M140 112c-7-10 7-18 0-28" stroke="var(--aoc-vessel-hue)" stroke-width="1.5" opacity="0.75"/>' +
-      '<path class="aoc-p-bubble aoc-p-d2" d="M107 82l2 4 4 2-4 2-2 4-2-4-4-2 4-2Z" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-      '<path class="aoc-p-bubble aoc-p-d4" d="M132 76l1.5 3 3 1.5-3 1.5-1.5 3-1.5-3-3-1.5 3-1.5Z" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-    '</g>';
-
-  return ring + core + vessel + particles;
-}
-
-function buildTailoringStageLayers() {
-  const ring =
-    '<g class="aoc-svg-ring">' +
-      '<circle cx="120" cy="120" r="97" stroke="currentColor" stroke-width="1.2" stroke-dasharray="5 5" opacity="0.44"/>' +
-      '<circle cx="120" cy="120" r="84" stroke="currentColor" stroke-width="0.9" opacity="0.3"/>' +
-      '<rect x="117" y="19" width="6" height="6" rx="1" transform="rotate(45 120 22)" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-      '<rect x="215" y="117" width="6" height="6" rx="1" transform="rotate(45 218 120)" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-      '<rect x="117" y="215" width="6" height="6" rx="1" transform="rotate(45 120 218)" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-      '<rect x="19" y="117" width="6" height="6" rx="1" transform="rotate(45 22 120)" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-    '</g>' +
-    '<g class="aoc-svg-ring-inner">' +
-      '<circle cx="120" cy="120" r="70" stroke="var(--aoc-vessel-hue)" stroke-width="0.9" stroke-dasharray="8 8" opacity="0.44"/>' +
-    '</g>';
-
-  const core =
-    '<g class="aoc-svg-core">' +
-      // Star-woven textile lattice inside embroidery hoop
-      '<circle cx="120" cy="122" r="46" fill="var(--aoc-vessel-hue)" opacity="0.16"/>' +
-      '<path d="M84 106h72M78 122h84M84 138h72M104 82v80M120 76v92M136 82v80" stroke="var(--aoc-vessel-hue)" stroke-width="1" opacity="0.42"/>' +
-      '<polygon points="120,90 148,122 120,154 92,122" stroke="var(--aoc-vessel-hue)" stroke-width="1.5" fill="var(--aoc-vessel-hue)" fill-opacity="0.16"/>' +
-      // Gleaming needle across hoop
-      '<path d="M88 150L156 90" stroke="currentColor" stroke-width="2.1"/>' +
-      '<ellipse cx="152" cy="93.5" rx="3.2" ry="1.6" transform="rotate(-42 152 93.5)" stroke="var(--aoc-vessel-hue)" stroke-width="1.3"/>' +
-    '</g>';
-
-  const vessel =
-    '<g class="aoc-svg-vessel">' +
-      // Top brass hoop screw clasp
-      '<rect x="111" y="61" width="18" height="10" rx="2" stroke="currentColor" stroke-width="2"/>' +
-      '<path d="M104 66h32" stroke="currentColor" stroke-width="1.8"/>' +
-      // Circular embroidery loom hoop
-      '<circle cx="120" cy="122" r="52" stroke="currentColor" stroke-width="2.5"/>' +
-      '<circle cx="120" cy="122" r="46" stroke="currentColor" stroke-width="1.2" opacity="0.55"/>' +
-      // Flowing draped silk tail beneath hoop
-      '<path d="M90 166c8 12 18 17 30 17s22-5 30-17" stroke="currentColor" stroke-width="1.8" opacity="0.72"/>' +
-    '</g>';
-
-  const particles =
-    '<g class="aoc-svg-particles">' +
-      '<path class="aoc-p-stitch" d="M74 148c16-20 34 10 48-22s32-20 46-36" stroke="var(--aoc-vessel-hue)" stroke-width="2" stroke-dasharray="16 8" opacity="0.9"/>' +
-      '<circle class="aoc-p-bubble aoc-p-d1" cx="96" cy="134" r="2.2" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-      '<circle class="aoc-p-bubble aoc-p-d2" cx="120" cy="122" r="2.6" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-      '<circle class="aoc-p-bubble aoc-p-d3" cx="144" cy="108" r="2.2" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-      '<circle class="aoc-p-bubble aoc-p-d4" cx="158" cy="96" r="1.9" fill="var(--aoc-vessel-hue)" stroke="none"/>' +
-    '</g>';
-
-  return ring + core + vessel + particles;
-}
-
-function renderDisciplineStageSvg(disciplineId, stageState, slots) {
+function renderMiniLuminaryGlyph(id, x, y, active) {
+  const op = active ? '0.96' : '0.26';
+  const sw = active ? '1.15' : '0.85';
+  const stroke = active ? 'var(--aoc-vessel-hue)' : 'currentColor';
   let inner = '';
-  if (disciplineId === 'forging') inner = buildForgingStageLayers();
-  else if (disciplineId === 'cooking') inner = buildCookingStageLayers();
-  else if (disciplineId === 'tailoring') inner = buildTailoringStageLayers();
-  else inner = buildAlchemyStageLayers();
+  if (id === 'sun') {
+    inner = '<circle cx="0" cy="0" r="3.6" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/><circle cx="0" cy="0" r="1.05" fill="' + stroke + '" stroke="none"/>';
+  } else if (id === 'moon') {
+    inner = '<path d="M1.4-3.4a3.5 3.5 0 1 0 0 6.8 2.8 2.8 0 0 1 0-6.8Z" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/>';
+  } else if (id === 'mars') {
+    inner = '<circle cx="-0.9" cy="1" r="2.7" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/><path d="M1-0.9L3.5-3.4M1.5-3.4h2v2" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/>';
+  } else if (id === 'mercury') {
+    inner = '<circle cx="0" cy="0" r="2.3" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/><path d="M-2.2-3.5a2.4 2.4 0 0 0 4.4 0M0 2.3v2.5M-1.5 3.8h3" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/>';
+  } else if (id === 'jupiter') {
+    inner = '<path d="M-2.6-2.8c2.2 0 3.2 1.2 2.2 3L-2.4 1.6h5.2M1-3.3v7.2" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/>';
+  } else if (id === 'venus') {
+    inner = '<circle cx="0" cy="-1.2" r="2.5" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/><path d="M0 1.3v3.3M-1.8 3.2h3.6" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/>';
+  } else {
+    inner = '<path d="M-2.2-3.6v6.4M-3.5-1.8h2.6M-2.2 0.3c1.6-1.4 3.5-0.8 3.5 1.1 0 1.3-0.7 2.2-1.8 2.8" stroke="' + stroke + '" stroke-width="' + sw + '" fill="none"/>';
+  }
+  const halo = active
+    ? '<circle cx="0" cy="0" r="7.2" fill="var(--aoc-vessel-hue)" opacity="0.14" stroke="none"/>'
+    : '';
+  return '<g class="aoc-astro-glyph' + (active ? ' aoc-glyph-active' : '') + '" transform="translate(' + x + ' ' + y + ')" opacity="' + op + '">' + halo + inner + '</g>';
+}
+
+function buildDialTicks() {
+  const parts = [];
+  for (let i = 0; i < 72; i++) {
+    const deg = i * 5;
+    const isMajor = i % 6 === 0;
+    const rOuter = 109;
+    const rInner = isMajor ? 102 : 105.5;
+    const p1 = polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, rOuter, deg);
+    const p2 = polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, rInner, deg);
+    parts.push(
+      '<line x1="' + p1.x + '" y1="' + p1.y + '" x2="' + p2.x + '" y2="' + p2.y + '"' +
+      ' stroke="currentColor" stroke-width="' + (isMajor ? '0.95' : '0.6') + '"' +
+      ' opacity="' + (isMajor ? '0.42' : '0.2') + '"/>'
+    );
+  }
+  return parts.join('');
+}
+
+const CACHED_DIAL_TICKS = buildDialTicks();
+
+function buildDisciplineWatermark(disciplineId, alchemySolvent) {
+  if (disciplineId === 'forging') {
+    return (
+      '<g class="aoc-astro-watermark" opacity="0.48">' +
+        '<polygon points="130,108 139,130 130,152 121,130" stroke="currentColor" stroke-width="0.95" fill="none"/>' +
+        '<line x1="112" y1="130" x2="148" y2="130" stroke="currentColor" stroke-width="0.9"/>' +
+        '<line x1="119" y1="145" x2="141" y2="145" stroke="currentColor" stroke-width="0.75" opacity="0.65"/>' +
+      '</g>'
+    );
+  }
+  if (disciplineId === 'cooking') {
+    return (
+      '<g class="aoc-astro-watermark" opacity="0.48">' +
+        '<path d="M113 135a17 14 0 0 0 34 0Z" stroke="currentColor" stroke-width="0.95" fill="none"/>' +
+        '<circle cx="111" cy="136" r="2.2" stroke="currentColor" stroke-width="0.8" fill="none"/>' +
+        '<circle cx="149" cy="136" r="2.2" stroke="currentColor" stroke-width="0.8" fill="none"/>' +
+        '<path d="M123 128c-2-5 2-8 0-13M130 127c-2-6 2-10 0-16M137 128c-2-5 2-8 0-13" stroke="currentColor" stroke-width="0.8" opacity="0.72" fill="none"/>' +
+      '</g>'
+    );
+  }
+  if (disciplineId === 'tailoring') {
+    return (
+      '<g class="aoc-astro-watermark" opacity="0.48">' +
+        '<path d="M112 130c9-10 27-10 36 0-9 10-27 10-36 0Z" stroke="currentColor" stroke-width="0.95" fill="none"/>' +
+        '<path d="M130 112c10 9 10 27 0 36-10-9-10-27 0-36Z" stroke="currentColor" stroke-width="0.75" opacity="0.68" fill="none"/>' +
+        '<circle cx="130" cy="130" r="2.4" stroke="currentColor" stroke-width="0.85" fill="none"/>' +
+      '</g>'
+    );
+  }
+  // Alchemy: distilled twin arc + suspended droplet (water hollow / oil warm core)
+  const oilCore = alchemySolvent === 'oil'
+    ? '<circle cx="130" cy="134.5" r="2.2" fill="var(--aoc-vessel-hue)" opacity="0.82" stroke="none"/>'
+    : '<path d="M127.6 134.8a2.7 2.7 0 0 0 2.4 2.4" stroke="currentColor" stroke-width="0.8" opacity="0.72" fill="none"/>';
+  return (
+    '<g class="aoc-astro-watermark" opacity="0.52">' +
+      '<path d="M130 116c-4.2 6.6-7.6 11-7.6 16.2a7.6 7.6 0 0 0 15.2 0c0-5.2-3.4-9.6-7.6-16.2Z" stroke="currentColor" stroke-width="0.95" fill="none"/>' +
+      oilCore +
+      '<path d="M114 144a20 20 0 0 0 32 0" stroke="currentColor" stroke-width="0.75" opacity="0.52" fill="none"/>' +
+    '</g>'
+  );
+}
+
+function buildChordWebLayer(entries, flags, visualState, allPlain) {
+  if (!entries || entries.length === 0 || allPlain) {
+    return '<g class="aoc-astro-chords" opacity="0.18"><circle cx="130" cy="130" r="68" stroke="currentColor" stroke-width="0.7" stroke-dasharray="2 6" fill="none"/></g>';
+  }
+
+  // Map each occupied slot entry to a deterministic point on the r=76 chord ring
+  const usedAngles = {};
+  const pts = [];
+  for (let i = 0; i < entries.length; i++) {
+    const entry = entries[i];
+    const stars = entry.item && entry.item.profile && Array.isArray(entry.item.profile.stars)
+      ? entry.item.profile.stars
+      : [];
+    const lumId = stars[0] ? stars[0].luminary : null;
+    const baseObj = LUMINARY_ORDER.find((l) => l.id === lumId);
+    let deg = baseObj ? baseObj.angle : ((i * 90 + 45) % 360);
+    const key = String(Math.round(deg));
+    if (usedAngles[key]) {
+      deg = (deg + 24 * usedAngles[key]) % 360;
+    }
+    usedAngles[key] = (usedAngles[key] || 0) + 1;
+    pts.push(polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 75, deg));
+  }
+
+  const isClash = visualState === 'clash';
+  const isDry = Boolean(flags && flags.isDryStagnant);
+  const isSublimated = Boolean(flags && flags.isThermalSublimated);
+  const dashAttr = isDry ? ' stroke-dasharray="2.5 5"' : (isClash ? ' stroke-dasharray="7 4 2 4"' : '');
+  const chordStroke = isClash ? 'var(--aoc-bad)' : 'var(--aoc-vessel-hue)';
+  const parts = [];
+
+  if (pts.length === 1) {
+    parts.push(
+      '<line x1="130" y1="130" x2="' + pts[0].x + '" y2="' + pts[0].y + '" stroke="' + chordStroke + '" stroke-width="0.95" opacity="0.72"' + dashAttr + '/>'
+    );
+  } else {
+    // Perimeter polygon connecting active slot star points
+    const polyPoints = pts.map((p) => p.x + ',' + p.y).join(' ');
+    parts.push(
+      '<polygon points="' + polyPoints + '" stroke="' + chordStroke + '" stroke-width="1" fill="' + chordStroke + '" fill-opacity="0.05" opacity="0.78"' + dashAttr + '/>'
+    );
+    // For 4 slots, add subtle internal cross-chords completing the astral seal
+    if (pts.length >= 4) {
+      parts.push(
+        '<line x1="' + pts[0].x + '" y1="' + pts[0].y + '" x2="' + pts[2].x + '" y2="' + pts[2].y + '" stroke="' + chordStroke + '" stroke-width="0.75" opacity="0.45"' + dashAttr + '/>' +
+        '<line x1="' + pts[1].x + '" y1="' + pts[1].y + '" x2="' + pts[3].x + '" y2="' + pts[3].y + '" stroke="' + chordStroke + '" stroke-width="0.75" opacity="0.45"' + dashAttr + '/>'
+      );
+    }
+  }
+
+  // Vertex pin dots
+  for (let i = 0; i < pts.length; i++) {
+    parts.push(
+      '<circle cx="' + pts[i].x + '" cy="' + pts[i].y + '" r="2.6" fill="' + chordStroke + '" stroke="none" opacity="0.92"/>' +
+      '<circle cx="' + pts[i].x + '" cy="' + pts[i].y + '" r="5.5" stroke="' + chordStroke + '" stroke-width="0.7" opacity="0.35" fill="none"/>'
+    );
+  }
+
+  // Thermal Sublimation twin counter-rings (Silver + Gold harmony halo)
+  if (isSublimated) {
+    parts.push(
+      '<circle class="aoc-astro-subl-ring-a" cx="130" cy="130" r="65" stroke="#d4a56a" stroke-width="0.9" stroke-dasharray="28 16" opacity="0.68" fill="none"/>' +
+      '<circle class="aoc-astro-subl-ring-b" cx="130" cy="130" r="60" stroke="#9fb4c7" stroke-width="0.9" stroke-dasharray="20 18" opacity="0.62" fill="none"/>'
+    );
+  }
+
+  // Clash eccentric offset ring (subtle disharmony)
+  const offsetTransform = isClash ? ' transform="translate(2.5 -1.8)"' : '';
+  return '<g class="aoc-astro-chords"' + offsetTransform + '>' + parts.join('') + '</g>';
+}
+
+function buildBarycenterLayer(reaction, visualState, allPlain) {
+  if (allPlain) {
+    return (
+      '<g class="aoc-astro-barycenter">' +
+        '<circle cx="130" cy="130" r="46" stroke="currentColor" stroke-width="0.75" opacity="0.24" fill="none"/>' +
+        '<circle cx="130" cy="130" r="24" stroke="currentColor" stroke-width="0.65" opacity="0.2" fill="none"/>' +
+      '</g>'
+    );
+  }
+
+  const tp = reaction && reaction.triPrima ? reaction.triPrima : null;
+  const hasPrima = Boolean(tp && tp.total > 0);
+  const ratios = tp && tp.ratios ? tp.ratios : null;
+  const rawS = hasPrima && ratios && Number.isFinite(ratios.sulfur) ? ratios.sulfur : (hasPrima ? (tp.sulfur / tp.total) : 0.333);
+  const rawM = hasPrima && ratios && Number.isFinite(ratios.mercury) ? ratios.mercury : (hasPrima ? (tp.mercury / tp.total) : 0.334);
+  const rawL = hasPrima && ratios && Number.isFinite(ratios.salt) ? ratios.salt : (hasPrima ? (tp.salt / tp.total) : 0.333);
+  const ratioSum = (rawS + rawM + rawL) || 1;
+  const sPct = rawS / ratioSum;
+  const mPct = rawM / ratioSum;
+  const lPct = rawL / ratioSum;
+
+  // Equilateral alchemical triangle vertices (radius 48 around 130,130)
+  // Top = Sulfur, Bottom-Left = Mercury, Bottom-Right = Salt (NO text labels inside!)
+  const vS = { x: 130, y: 82 };
+  const vM = { x: 88.43, y: 154 };
+  const vL = { x: 171.57, y: 154 };
+
+  const bx = Number((vS.x * sPct + vM.x * mPct + vL.x * lPct).toFixed(2));
+  const by = Number((vS.y * sPct + vM.y * mPct + vL.y * lPct).toFixed(2));
+
+  const isInverted = visualState === 'inverted';
+  const isGolden = Boolean(hasPrima && tp.inGoldenMercuryBand);
+  const invertTransform = isInverted ? ' transform="translate(0 260) scale(1 -1)"' : '';
+
+  const coreNode = isInverted
+    ? (
+      // Hollow eclipse ring when mirror-inverted
+      '<circle class="aoc-bary-dot" cx="' + bx + '" cy="' + by + '" r="6.2" fill="#0d0c14" stroke="#b8c4d4" stroke-width="1.4"/>' +
+      '<circle cx="' + bx + '" cy="' + by + '" r="10.5" fill="none" stroke="#9fb4c7" stroke-width="0.7" opacity="0.45"/>'
+    )
+    : (
+      '<circle cx="' + bx + '" cy="' + by + '" r="' + (isGolden ? '11.5' : '8.5') + '" fill="var(--aoc-vessel-hue)" opacity="' + (hasPrima ? '0.18' : '0.08') + '" stroke="none"/>' +
+      '<circle class="aoc-bary-dot" cx="' + bx + '" cy="' + by + '" r="' + (hasPrima ? '3.4' : '2.2') + '" fill="var(--aoc-vessel-hue)" opacity="' + (hasPrima ? '0.96' : '0.45') + '" stroke="none"/>'
+    );
+
+  return (
+    '<g class="aoc-astro-barycenter"' + invertTransform + '>' +
+      '<polygon points="' + vS.x + ',' + vS.y + ' ' + vM.x + ',' + vM.y + ' ' + vL.x + ',' + vL.y + '" stroke="currentColor" stroke-width="0.75" opacity="' + (hasPrima ? '0.32' : '0.16') + '" fill="none"/>' +
+      '<circle cx="' + vS.x + '" cy="' + vS.y + '" r="1.6" fill="currentColor" opacity="0.42" stroke="none"/>' +
+      '<circle cx="' + vM.x + '" cy="' + vM.y + '" r="1.6" fill="currentColor" opacity="0.42" stroke="none"/>' +
+      '<circle cx="' + vL.x + '" cy="' + vL.y + '" r="1.6" fill="currentColor" opacity="0.42" stroke="none"/>' +
+      // Center golden equilibrium target ring (subtle visual tell in blackbox mode)
+      '<circle cx="130" cy="130" r="16" stroke="' + (isGolden ? '#d4a56a' : 'currentColor') + '" stroke-width="' + (isGolden ? '1.1' : '0.7') + '" stroke-dasharray="' + (isGolden ? 'none' : '2 4') + '" opacity="' + (isGolden ? '0.78' : '0.24') + '" fill="none"/>' +
+      coreNode +
+    '</g>'
+  );
+}
+
+function renderDisciplineStageSvg(disciplineId, reaction, slots, options) {
+  const disc = disciplineId || 'alchemy';
+  const visualState = resolveStageVisualState(reaction);
+  const entries = (reaction && Array.isArray(reaction.entries)) ? reaction.entries : [];
+  const flags = (reaction && reaction.flags) ? reaction.flags : {};
+  const alchemySolvent = (options && options.alchemySolvent === 'oil') ? 'oil' : 'water';
+  const allPlain = entries.length > 0 && entries.every((e) => e.item && e.item.profile && e.item.profile.domain === 'plain');
 
   const hasP = Boolean(slots && slots.primary);
   const hasS = Boolean(slots && slots.secondary);
   const hasM = Boolean(slots && slots.medium);
   const hasC = Boolean(slots && slots.catalyst);
 
-  // Four subtle energy conduits radiating from center stage toward surrounding crystal slots
+  // Determine dominant & secondary luminary hues for subsurface mist veil (L1)
+  const domLums = (reaction && Array.isArray(reaction.dominantLuminaries)) ? reaction.dominantLuminaries : [];
+  const activeLumSet = new Set();
+  for (let i = 0; i < entries.length; i++) {
+    const stars = entries[i].item && entries[i].item.profile && Array.isArray(entries[i].item.profile.stars)
+      ? entries[i].item.profile.stars
+      : [];
+    for (let j = 0; j < stars.length; j++) {
+      if (stars[j] && stars[j].luminary) activeLumSet.add(stars[j].luminary);
+    }
+  }
+
+  let primaryHue = (domLums[0] && LUMINARY_COLOR_PALETTE[domLums[0].id]) ? LUMINARY_COLOR_PALETTE[domLums[0].id].hex : '#8e887f';
+  let secondaryHue = (domLums[1] && LUMINARY_COLOR_PALETTE[domLums[1].id]) ? LUMINARY_COLOR_PALETTE[domLums[1].id].hex : '#5f8fa0';
+  if (disc === 'alchemy' && alchemySolvent === 'oil' && !allPlain) {
+    secondaryHue = '#c88c42';
+    if (entries.length === 0) primaryHue = '#b9884a';
+  }
+  if (visualState === 'inverted') {
+    primaryHue = '#9fb4c7';
+    secondaryHue = '#5e6b7c';
+  } else if (allPlain) {
+    primaryHue = '#9a9387';
+    secondaryHue = '#6d6962';
+  }
+
+  // Deterministic rotation angle for the astrolabe dial (aligns dominant luminary smoothly toward North)
+  const primaryLumObj = domLums[0] ? LUMINARY_ORDER.find((l) => l.id === domLums[0].id) : null;
+  const dialRotateDeg = (!allPlain && primaryLumObj) ? Number((-primaryLumObj.angle).toFixed(2)) : 0;
+
+  // Mist centers drift apart on clash, intertwine on harmonic/sublimation
+  const mistA = visualState === 'clash' ? { cx: 92, cy: 96, r: 66 } : { cx: 112, cy: 112, r: 74 };
+  const mistB = visualState === 'clash' ? { cx: 168, cy: 164, r: 66 } : { cx: 150, cy: 148, r: 72 };
+  const mistOpacity = entries.length === 0 ? '0.11' : (allPlain ? '0.13' : '0.26');
+
+  // Four hairline conduits linking center astrolabe to surrounding satellite slots
   const tethers =
     '<g class="aoc-svg-tethers">' +
-      '<line class="aoc-tether' + (hasP ? ' aoc-tether-active' : '') + '" data-aoc-tether="primary" x1="56" y1="56" x2="12" y2="12"/>' +
-      '<line class="aoc-tether' + (hasS ? ' aoc-tether-active' : '') + '" data-aoc-tether="secondary" x1="184" y1="56" x2="228" y2="12"/>' +
-      '<line class="aoc-tether' + (hasM ? ' aoc-tether-active' : '') + '" data-aoc-tether="medium" x1="56" y1="184" x2="12" y2="228"/>' +
-      '<line class="aoc-tether' + (hasC ? ' aoc-tether-active' : '') + '" data-aoc-tether="catalyst" x1="184" y1="184" x2="228" y2="228"/>' +
+      '<line class="aoc-tether' + (hasP ? ' aoc-tether-active' : '') + '" data-aoc-tether="primary" x1="54" y1="54" x2="10" y2="10"/>' +
+      '<line class="aoc-tether' + (hasS ? ' aoc-tether-active' : '') + '" data-aoc-tether="secondary" x1="206" y1="54" x2="250" y2="10"/>' +
+      '<line class="aoc-tether' + (hasM ? ' aoc-tether-active' : '') + '" data-aoc-tether="medium" x1="54" y1="206" x2="10" y2="250"/>' +
+      '<line class="aoc-tether' + (hasC ? ' aoc-tether-active' : '') + '" data-aoc-tether="catalyst" x1="206" y1="206" x2="250" y2="250"/>' +
     '</g>';
 
-  return '<svg class="aoc-stage-svg" data-aoc-stage-discipline="' + disciplineId + '" data-aoc-stage-state="' + stageState + '" viewBox="0 0 240 240" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-    tethers + inner +
-  '</svg>';
+  // L1: Subsurface Mist Veil
+  const defs =
+    '<defs>' +
+      '<clipPath id="aoc-astrolabe-clip"><circle cx="130" cy="130" r="102"/></clipPath>' +
+      '<radialGradient id="aoc-veil-grad-a" cx="50%" cy="50%" r="50%">' +
+        '<stop offset="0%" stop-color="' + primaryHue + '" stop-opacity="0.9"/>' +
+        '<stop offset="65%" stop-color="' + primaryHue + '" stop-opacity="0.22"/>' +
+        '<stop offset="100%" stop-color="' + primaryHue + '" stop-opacity="0"/>' +
+      '</radialGradient>' +
+      '<radialGradient id="aoc-veil-grad-b" cx="50%" cy="50%" r="50%">' +
+        '<stop offset="0%" stop-color="' + secondaryHue + '" stop-opacity="0.85"/>' +
+        '<stop offset="65%" stop-color="' + secondaryHue + '" stop-opacity="0.2"/>' +
+        '<stop offset="100%" stop-color="' + secondaryHue + '" stop-opacity="0"/>' +
+      '</radialGradient>' +
+    '</defs>';
+
+  const layerMist =
+    '<g class="aoc-astro-mist" clip-path="url(#aoc-astrolabe-clip)" opacity="' + mistOpacity + '">' +
+      '<circle class="aoc-mist-orb-a" cx="' + mistA.cx + '" cy="' + mistA.cy + '" r="' + mistA.r + '" fill="url(#aoc-veil-grad-a)" stroke="none"/>' +
+      '<circle class="aoc-mist-orb-b" cx="' + mistB.cx + '" cy="' + mistB.cy + '" r="' + mistB.r + '" fill="url(#aoc-veil-grad-b)" stroke="none"/>' +
+    '</g>';
+
+  // L2: Outer hairline bezels + rotating 7-luminary ecliptic dial
+  const lumGlyphs = allPlain
+    ? ''
+    : LUMINARY_ORDER.map((lum) => {
+        const pt = polarToCartesian(ASTROLABE_CX, ASTROLABE_CY, 91, lum.angle);
+        return renderMiniLuminaryGlyph(lum.id, pt.x, pt.y, activeLumSet.has(lum.id));
+      }).join('');
+
+  const layerDial =
+    '<g class="aoc-astro-bezel">' +
+      '<circle cx="130" cy="130" r="111" stroke="currentColor" stroke-width="0.65" opacity="0.24" fill="none"/>' +
+      '<circle cx="130" cy="130" r="102" stroke="currentColor" stroke-width="0.85" opacity="0.34" fill="none"/>' +
+      '<circle cx="130" cy="130" r="81" stroke="currentColor" stroke-width="0.65" stroke-dasharray="1.5 5" opacity="0.26" fill="none"/>' +
+      '<path d="M130 14v7M130 239v7M14 130h7M239 130h7" stroke="currentColor" stroke-width="1" opacity="0.48"/>' +
+      CACHED_DIAL_TICKS +
+    '</g>' +
+    '<g class="aoc-astrolabe-dial" style="transform:rotate(' + dialRotateDeg + 'deg);">' +
+      lumGlyphs +
+    '</g>';
+
+  // L3: Geometric Chord Web
+  const layerChords = buildChordWebLayer(entries, flags, visualState, allPlain);
+
+  // L4: Tri-Prima Barycenter Compass
+  const layerBarycenter = buildBarycenterLayer(reaction, visualState, allPlain);
+
+  // L5: Etched Discipline Micro-Watermark
+  const layerWatermark = buildDisciplineWatermark(disc, alchemySolvent);
+
+  return (
+    '<svg class="aoc-stage-svg aoc-astrolabe-svg" viewBox="0 0 260 260" fill="none" stroke-linecap="round" stroke-linejoin="round"' +
+      ' data-aoc-stage-discipline="' + disc + '" data-aoc-stage-state="' + visualState + '"' +
+      ' data-aoc-solvent="' + (disc === 'alchemy' ? alchemySolvent : 'none') + '"' +
+      ' data-aoc-slot-count="' + entries.length + '" aria-hidden="true">' +
+      defs +
+      tethers +
+      layerMist +
+      layerDial +
+      layerChords +
+      layerBarycenter +
+      layerWatermark +
+    '</svg>'
+  );
 }
 
 // ---- src/ui/styles.js ----
@@ -5232,14 +5392,27 @@ const AOC_WORKBENCH_CSS = `
 .aoc-input {
   width: 100%;
   min-width: 0;
-  height: 29px;
-  padding: 3px 8px;
+  height: 30px;
+  min-height: 30px;
+  margin: 0 !important;
+  padding: 0 8px;
   border-radius: 7px;
   border: 1px solid var(--aoc-border);
   background: var(--aoc-card-bg);
   color: var(--aoc-ink);
   font-family: inherit;
   font-size: calc(12px * var(--aoc-font-scale, 1));
+  line-height: 1.2;
+  box-sizing: border-box;
+  vertical-align: middle;
+}
+
+select.aoc-input {
+  padding: 0 22px 0 8px;
+  height: 30px !important;
+  min-height: 30px !important;
+  line-height: 28px;
+  cursor: pointer;
 }
 
 .aoc-input:focus {
@@ -5728,174 +5901,224 @@ const AOC_WORKBENCH_CSS = `
 
 .aoc-stage-wrap {
   position: relative;
-  width: 220px;
-  height: 220px;
+  width: 232px;
+  height: 232px;
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .aoc-stage-wrap.aoc-stage-drop-pulse {
-  animation: aocDropPulse 320ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: aocDropPulse 340ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .aoc-stage-aura {
   position: absolute;
-  inset: 14px;
+  inset: 18px;
   border-radius: 999px;
   background: radial-gradient(circle, var(--aoc-vessel-glow) 0%, transparent 72%);
-  filter: blur(18px);
+  filter: blur(22px);
+  opacity: 0.72;
   pointer-events: none;
   z-index: 0;
-  animation: aocAuraBreathe 3.8s ease-in-out infinite;
+  animation: aocAuraBreathe 8.5s ease-in-out infinite;
 }
 
 .aoc-stage-svg {
   position: relative;
   z-index: 1;
-  width: 220px;
-  height: 220px;
+  width: 232px;
+  height: 232px;
   color: var(--aoc-ink);
   overflow: visible;
 }
 
-.aoc-stage-svg .aoc-svg-ring,
-.aoc-stage-svg .aoc-svg-ring-inner,
-.aoc-stage-svg .aoc-svg-vessel {
-  transform-origin: 120px 120px;
+.aoc-astrolabe-svg .aoc-astrolabe-dial,
+.aoc-astrolabe-svg .aoc-astro-subl-ring-a,
+.aoc-astrolabe-svg .aoc-astro-subl-ring-b,
+.aoc-astrolabe-svg .aoc-astro-mist,
+.aoc-astrolabe-svg .aoc-astro-chords {
+  transform-origin: 130px 130px;
+}
+
+.aoc-astrolabe-svg .aoc-astrolabe-dial {
+  transition: transform 680ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.aoc-astrolabe-svg .aoc-mist-orb-a {
+  animation: aocMistDriftA 11s ease-in-out infinite alternate;
+}
+
+.aoc-astrolabe-svg .aoc-mist-orb-b {
+  animation: aocMistDriftB 13s ease-in-out infinite alternate;
+}
+
+.aoc-astrolabe-svg .aoc-astro-subl-ring-a {
+  animation: aocSpinSlow 38s linear infinite;
+}
+
+.aoc-astrolabe-svg .aoc-astro-subl-ring-b {
+  animation: aocSpinReverse 32s linear infinite;
+}
+
+.aoc-astrolabe-svg[data-aoc-stage-state="clash"] .aoc-astro-chords {
+  animation: aocChordTremor 2.4s ease-in-out infinite;
+}
+
+.aoc-astrolabe-svg[data-aoc-stage-state="clash"] .aoc-stage-aura {
+  animation: aocAuraPulseFast 2.2s ease-in-out infinite;
 }
 
 .aoc-stage-svg .aoc-tether {
   stroke: var(--aoc-border-strong);
-  stroke-width: 1;
-  stroke-dasharray: 4 5;
+  stroke-width: 0.8;
+  stroke-dasharray: 2 5;
   opacity: 0.24;
-  transition: opacity 280ms ease, stroke 280ms ease;
+  transition: opacity 300ms ease, stroke 300ms ease;
 }
 
 .aoc-stage-svg .aoc-tether.aoc-tether-active {
   stroke: var(--aoc-vessel-hue);
-  stroke-width: 1.5;
+  stroke-width: 1.15;
   stroke-dasharray: none;
-  opacity: 0.72;
+  opacity: 0.68;
 }
 
-/* Five Stage Animation States */
-.aoc-stage-svg[data-aoc-stage-state="idle"] .aoc-svg-ring {
-  opacity: 0.35;
-}
-.aoc-stage-svg[data-aoc-stage-state="idle"] .aoc-svg-particles {
-  opacity: 0;
+@keyframes aocMistDriftA {
+  0% { transform: translate(-4px, -3px); }
+  100% { transform: translate(6px, 5px); }
 }
 
-.aoc-stage-svg[data-aoc-stage-state="charging"] .aoc-svg-ring {
-  animation: aocSpinSlow 42s linear infinite;
-}
-.aoc-stage-svg[data-aoc-stage-state="charging"] .aoc-p-bubble {
-  animation: aocBubbleRise 3.2s ease-out infinite;
-}
-.aoc-stage-svg[data-aoc-stage-state="charging"] .aoc-p-wisp {
-  animation: aocWispFloat 3.4s ease-out infinite;
-}
-.aoc-stage-svg[data-aoc-stage-state="charging"] .aoc-p-spark {
-  animation: aocSparkFly 2.4s ease-out infinite;
-}
-.aoc-stage-svg[data-aoc-stage-state="charging"] .aoc-p-stitch {
-  animation: aocStitchFlow 3.2s linear infinite;
+@keyframes aocMistDriftB {
+  0% { transform: translate(5px, 4px); }
+  100% { transform: translate(-6px, -4px); }
 }
 
-.aoc-stage-svg[data-aoc-stage-state="harmonic"] .aoc-svg-ring {
-  animation: aocSpinSlow 30s linear infinite;
-}
-.aoc-stage-svg[data-aoc-stage-state="harmonic"] .aoc-svg-ring-inner {
-  animation: aocSpinReverse 24s linear infinite;
-}
-.aoc-stage-svg[data-aoc-stage-state="harmonic"] .aoc-p-bubble {
-  animation: aocBubbleRise 2.2s ease-out infinite;
-}
-.aoc-stage-svg[data-aoc-stage-state="harmonic"] .aoc-p-wisp {
-  animation: aocWispFloat 2.4s ease-out infinite;
-}
-.aoc-stage-svg[data-aoc-stage-state="harmonic"] .aoc-p-spark {
-  animation: aocSparkFly 1.7s ease-out infinite;
-}
-.aoc-stage-svg[data-aoc-stage-state="harmonic"] .aoc-p-stitch {
-  animation: aocStitchFlow 2.0s linear infinite;
+@keyframes aocChordTremor {
+  0%, 100% { transform: translate(2.5px, -1.8px); opacity: 0.86; }
+  50% { transform: translate(1.2px, -0.8px); opacity: 0.58; }
 }
 
-.aoc-stage-svg[data-aoc-stage-state="clash"] .aoc-svg-vessel {
-  animation: aocVesselTremor 1.5s linear infinite;
+/* Stage Footer Tray: Status Pill + Modern Alchemy Solvent Switch */
+.aoc-stage-tray {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-height: 28px;
+  margin-top: -2px;
 }
-.aoc-stage-svg[data-aoc-stage-state="clash"] .aoc-svg-ring {
-  animation: aocSpinSlow 16s linear infinite;
-}
-.aoc-stage-svg[data-aoc-stage-state="clash"] .aoc-p-bubble {
-  animation: aocBubbleRise 1.2s ease-out infinite;
-}
-.aoc-stage-svg[data-aoc-stage-state="clash"] .aoc-p-wisp {
-  animation: aocWispFloat 1.3s ease-out infinite;
-}
-.aoc-stage-svg[data-aoc-stage-state="clash"] .aoc-p-spark {
-  animation: aocSparkFly 1.0s ease-out infinite;
-}
-.aoc-stage-svg[data-aoc-stage-state="clash"] .aoc-p-stitch {
-  animation: aocStitchFlow 1.2s linear infinite;
-}
-.aoc-stage-wrap[data-aoc-stage-state="clash"] .aoc-stage-aura {
-  animation: aocAuraPulseFast 1.2s ease-in-out infinite;
-}
-
-.aoc-stage-svg[data-aoc-stage-state="inverted"] .aoc-svg-ring {
-  animation: aocSpinReverse 26s linear infinite;
-}
-.aoc-stage-svg[data-aoc-stage-state="inverted"] .aoc-svg-ring-inner {
-  animation: aocSpinSlow 20s linear infinite;
-}
-.aoc-stage-svg[data-aoc-stage-state="inverted"] .aoc-p-bubble {
-  animation: aocBubbleRise 2.6s ease-in infinite reverse;
-}
-.aoc-stage-svg[data-aoc-stage-state="inverted"] .aoc-p-wisp {
-  animation: aocWispFloat 2.8s ease-in infinite reverse;
-}
-.aoc-stage-svg[data-aoc-stage-state="inverted"] .aoc-p-spark {
-  animation: aocSparkFly 2.0s ease-in infinite reverse;
-}
-.aoc-stage-svg[data-aoc-stage-state="inverted"] .aoc-p-stitch {
-  animation: aocStitchFlow 2.4s linear infinite reverse;
-}
-
-/* Particle stagger delays & vectors */
-.aoc-p-d1 { animation-delay: 0s !important; }
-.aoc-p-d2 { animation-delay: -0.6s !important; }
-.aoc-p-d3 { animation-delay: -1.2s !important; }
-.aoc-p-d4 { animation-delay: -1.8s !important; }
-.aoc-p-d5 { animation-delay: -2.4s !important; }
-.aoc-p-s1 { --aoc-dx: 22px; --aoc-dy: -24px; animation-delay: 0s !important; }
-.aoc-p-s2 { --aoc-dx: -24px; --aoc-dy: -20px; animation-delay: -0.35s !important; }
-.aoc-p-s3 { --aoc-dx: 26px; --aoc-dy: -16px; animation-delay: -0.7s !important; }
-.aoc-p-s4 { --aoc-dx: -16px; --aoc-dy: -28px; animation-delay: -1.05s !important; }
-.aoc-p-s5 { --aoc-dx: 14px; --aoc-dy: -30px; animation-delay: -1.4s !important; }
-.aoc-p-s6 { --aoc-dx: -28px; --aoc-dy: -14px; animation-delay: -1.75s !important; }
 
 .aoc-stage-caption {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 3px 10px;
+  height: 28px;
+  padding: 0 10px;
   border-radius: 999px;
   border: 1px solid var(--aoc-border);
   background: var(--aoc-card-bg);
   font-size: calc(11px * var(--aoc-font-scale, 1));
   color: var(--aoc-ink-secondary);
+  box-sizing: border-box;
 }
 
 .aoc-vessel-dot {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 999px;
   background: var(--aoc-vessel-hue);
   box-shadow: 0 0 8px var(--aoc-vessel-hue);
   flex-shrink: 0;
+}
+
+/* Modern Animated Dual-Pole Solvent Switch (Water Aqua <-> Oil Oleum) */
+.aoc-solvent-switch {
+  position: relative;
+  display: inline-grid;
+  grid-template-columns: 64px 64px;
+  align-items: center;
+  width: 132px;
+  height: 28px;
+  padding: 2px;
+  margin: 0;
+  border-radius: 999px;
+  border: 1px solid var(--aoc-border-strong);
+  background: var(--aoc-tube-bg);
+  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.34), var(--aoc-rim-highlight);
+  cursor: pointer;
+  user-select: none;
+  font-family: inherit;
+  box-sizing: border-box;
+  transition: border-color 220ms ease, box-shadow 220ms ease;
+}
+
+.aoc-solvent-switch.aoc-hidden {
+  display: none;
+}
+
+.aoc-solvent-switch:hover {
+  border-color: var(--aoc-accent);
+}
+
+.aoc-solvent-switch:focus-visible {
+  outline: 2px solid var(--aoc-accent);
+  outline-offset: 2px;
+}
+
+.aoc-solvent-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 62px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid rgba(114, 196, 214, 0.56);
+  background: linear-gradient(180deg, rgba(96, 174, 194, 0.32), rgba(62, 130, 150, 0.22));
+  box-shadow: 0 1px 8px rgba(88, 176, 196, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transform: translateX(0px);
+  transition: transform 250ms cubic-bezier(0.22, 1, 0.36, 1), background 240ms ease, border-color 240ms ease, box-shadow 240ms ease;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.aoc-solvent-switch.is-oil .aoc-solvent-thumb,
+.aoc-solvent-switch[aria-checked="true"] .aoc-solvent-thumb {
+  transform: translateX(64px);
+  border-color: rgba(226, 172, 90, 0.66);
+  background: linear-gradient(180deg, rgba(214, 152, 66, 0.34), rgba(164, 108, 38, 0.24));
+  box-shadow: 0 1px 9px rgba(214, 152, 66, 0.32), inset 0 1px 0 rgba(255, 240, 200, 0.25);
+}
+
+.aoc-solvent-opt {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--aoc-ink-muted);
+  transition: color 200ms ease;
+  white-space: nowrap;
+}
+
+.aoc-solvent-switch:not(.is-oil) .aoc-solvent-water {
+  color: #bceaf5;
+}
+
+.aoc-solvent-switch.is-oil .aoc-solvent-oil {
+  color: #f6d59e;
+}
+
+#aoc-workbench-overlay[data-aoc-theme="parchment"] .aoc-solvent-switch:not(.is-oil) .aoc-solvent-water {
+  color: #1f5c6e;
+}
+
+#aoc-workbench-overlay[data-aoc-theme="parchment"] .aoc-solvent-switch.is-oil .aoc-solvent-oil {
+  color: #7c4c12;
 }
 
 /* Satellite Crystal Slots */
@@ -5988,7 +6211,7 @@ const AOC_WORKBENCH_CSS = `
   flex-wrap: wrap;
 }
 
-/* Compact Target Bar under Arena */
+/* Compact Target Bar under Arena (strictly baseline-leveled against host select/input resets) */
 .aoc-target-bar {
   display: flex;
   align-items: center;
@@ -6001,17 +6224,26 @@ const AOC_WORKBENCH_CSS = `
   flex-shrink: 0;
 }
 
+.aoc-target-bar > * {
+  margin: 0 !important;
+  align-self: center;
+}
+
 .aoc-tier-pill {
   display: inline-flex;
+  align-items: center;
+  height: 30px;
   padding: 2px;
   border-radius: 7px;
   border: 1px solid var(--aoc-border);
   background: var(--aoc-tube-bg);
+  box-sizing: border-box;
 }
 
 .aoc-tier-pill button {
   height: 24px;
   padding: 0 8px;
+  margin: 0;
   border: none;
   border-radius: 5px;
   background: transparent;
@@ -6028,24 +6260,44 @@ const AOC_WORKBENCH_CSS = `
 }
 
 .aoc-target-name-wrap {
+  display: inline-flex;
+  align-items: center;
   flex: 1 1 140px;
   min-width: 110px;
+  height: 30px;
 }
 
 .aoc-target-quality-wrap {
+  display: inline-flex;
+  align-items: center;
   width: 112px;
+  height: 30px;
 }
 
 .aoc-target-qty-wrap {
+  display: inline-flex;
+  align-items: center;
   width: 58px;
+  height: 30px;
+}
+
+.aoc-target-bar [data-aoc-role="bp-pill-slot"] {
+  display: inline-flex;
+  align-items: center;
+}
+
+.aoc-target-bar [data-aoc-role="bp-pill-slot"]:empty {
+  display: none;
 }
 
 .aoc-switch {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 28px;
-  padding: 2px 4px;
+  height: 30px;
+  min-height: 30px;
+  margin: 0;
+  padding: 0 4px;
   border: 1px solid transparent;
   border-radius: 8px;
   background: transparent;
@@ -6056,6 +6308,7 @@ const AOC_WORKBENCH_CSS = `
   cursor: pointer;
   white-space: nowrap;
   user-select: none;
+  box-sizing: border-box;
   transition: color 160ms ease;
 }
 
@@ -6886,8 +7139,10 @@ const AOC_WORKBENCH_CSS = `
 
   .aoc-col-center {
     grid-column: 1 / 3;
+    height: auto;
+    min-height: auto;
     overflow: visible;
-    padding: 8px 8px 4px;
+    padding: 8px 8px 6px;
     gap: 8px;
   }
 
@@ -6911,10 +7166,20 @@ const AOC_WORKBENCH_CSS = `
     height: 19px;
   }
 
-  /* Mobile Arena: Stage (left) + Compact 2x2 Slots below, while Preview Rail docks beside Stage */
+  /* Mobile Arena: Stage (top) + Compact 2x2 Slots below, natural flow with zero overlap */
   .aoc-arena {
+    flex: 0 0 auto;
+    height: auto;
+    min-height: auto;
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: start;
+    gap: 6px;
+  }
+
+  .aoc-stage-tray {
+    flex-shrink: 0;
+    margin-top: 2px;
     gap: 6px;
   }
 
@@ -6941,6 +7206,8 @@ const AOC_WORKBENCH_CSS = `
 
   .aoc-col-preview {
     grid-column: 1 / 3;
+    height: auto;
+    min-height: auto;
     border-left: none;
     border-top: 1px solid var(--aoc-border);
     padding: 8px 10px;
@@ -7026,7 +7293,7 @@ const AOC_WORKBENCH_CSS = `
   }
 
   .aoc-target-quality-wrap {
-    width: 102px;
+    width: 114px;
   }
 
   .aoc-footer {
@@ -7318,6 +7585,7 @@ function createCraftingWorkbench(options) {
     revealMode: prefs.revealMode === 'open' ? 'open' : 'blackbox',
     discipline: prefs.discipline || 'alchemy',
     invScope: prefs.invScope === 'occult' ? 'occult' : 'all',
+    alchemySolvent: prefs.alchemySolvent === 'oil' ? 'oil' : 'water',
     customPromptEnabled: Boolean(prefs.customPromptEnabled),
     customPromptMode: prefs.customPromptMode === 'replace' ? 'replace' : 'append',
     customPromptText: typeof prefs.customPromptText === 'string' ? prefs.customPromptText : '',
@@ -7436,6 +7704,14 @@ function createCraftingWorkbench(options) {
           '<div class="aoc-stepper" data-aoc-role="stepper"></div>' +
           '<div class="aoc-popover aoc-prep-popover" data-aoc-section="preprocess"></div>' +
           '<div class="aoc-arena" data-aoc-role="arena"></div>' +
+          '<div class="aoc-stage-tray" data-aoc-role="stage-tray">' +
+            '<div class="aoc-stage-caption" data-aoc-role="stage-caption"></div>' +
+            '<button type="button" role="switch" aria-checked="false" aria-label="炼金溶媒基底：水相或油相" class="aoc-solvent-switch" data-aoc-action="toggle-solvent" data-aoc-input="alchemy-solvent">' +
+              '<span class="aoc-solvent-thumb" aria-hidden="true"></span>' +
+              '<span class="aoc-solvent-opt aoc-solvent-water">' + renderAocIcon('solventWater', 12) + ' 水相</span>' +
+              '<span class="aoc-solvent-opt aoc-solvent-oil">' + renderAocIcon('solventOil', 12) + ' 油相</span>' +
+            '</button>' +
+          '</div>' +
           '<div class="aoc-target-bar" data-aoc-role="target-bar">' +
             '<div class="aoc-tier-pill" data-aoc-role="tier-toggle"></div>' +
             '<div class="aoc-target-name-wrap">' +
@@ -7485,6 +7761,8 @@ function createCraftingWorkbench(options) {
   const $bpPopover = overlay.querySelector('[data-aoc-section="bp-popover"]');
   const $bpPillSlot = overlay.querySelector('[data-aoc-role="bp-pill-slot"]');
   const $arena = overlay.querySelector('[data-aoc-role="arena"]');
+  const $stageCaption = overlay.querySelector('[data-aoc-role="stage-caption"]');
+  const $solventSwitch = overlay.querySelector('[data-aoc-input="alchemy-solvent"]');
   const $tierToggle = overlay.querySelector('[data-aoc-role="tier-toggle"]');
   const $warningsArea = overlay.querySelector('[data-aoc-role="warnings-area"]');
   const $preview = overlay.querySelector('[data-aoc-section="preview"]');
@@ -7746,13 +8024,16 @@ function createCraftingWorkbench(options) {
       hasBlueprint: state.hasBlueprint,
       actorStats: state.actorStats
     });
-    const composed = composeBlackboxAndRiddle(reaction);
+    const composed = composeBlackboxAndRiddle(reaction, {
+      alchemySolvent: state.alchemySolvent
+    });
     const actionText = reaction.ready
       ? buildReactionActionText({
           reaction,
           composed,
           skyContext,
           targetName: state.targetName,
+          alchemySolvent: state.discipline === 'alchemy' ? state.alchemySolvent : null,
           customPromptEnabled: state.customPromptEnabled,
           customPromptMode: state.customPromptMode,
           customPromptText: state.customPromptText
@@ -8270,18 +8551,27 @@ function createCraftingWorkbench(options) {
       '<div class="aoc-stage-center">' +
         '<div class="aoc-stage-wrap" data-aoc-stage-state="' + stageState + '">' +
           '<div class="aoc-stage-aura"></div>' +
-          renderDisciplineStageSvg(state.discipline, stageState, state.slots) +
-        '</div>' +
-        '<div class="aoc-stage-caption">' +
-          '<span class="aoc-vessel-dot"></span>' +
-          '<span>' + aocEscapeHtml(shell.vesselStatusTitle + ' · ' + bb.vesselColorName) + '</span>' +
-          '<span class="aoc-muted">' + aocEscapeHtml(bb.thermalState) + '</span>' +
+          renderDisciplineStageSvg(state.discipline, reaction, state.slots, { alchemySolvent: state.alchemySolvent }) +
         '</div>' +
       '</div>' +
       '<div class="aoc-slot-col">' +
         renderSlotCard(shell.slots.secondary) +
         renderSlotCard(shell.slots.catalyst) +
       '</div>';
+
+    if ($stageCaption) {
+      $stageCaption.innerHTML =
+        '<span class="aoc-vessel-dot"></span>' +
+        '<span>' + aocEscapeHtml(shell.vesselStatusTitle + ' · ' + bb.vesselColorName) + '</span>' +
+        '<span class="aoc-muted">' + aocEscapeHtml(bb.thermalState) + '</span>';
+    }
+    if ($solventSwitch) {
+      const isAlchemy = state.discipline === 'alchemy';
+      const isOil = state.alchemySolvent === 'oil';
+      $solventSwitch.classList.toggle('aoc-hidden', !isAlchemy);
+      $solventSwitch.classList.toggle('is-oil', isOil);
+      $solventSwitch.setAttribute('aria-checked', isOil ? 'true' : 'false');
+    }
 
     // Target bar controls
     $tierToggle.innerHTML =
@@ -8868,6 +9158,10 @@ function createCraftingWorkbench(options) {
         renderAll();
       } else if (action === 'toggle-blueprint') {
         state.hasBlueprint = !state.hasBlueprint;
+        renderAll();
+      } else if (action === 'toggle-solvent') {
+        state.alchemySolvent = state.alchemySolvent === 'oil' ? 'water' : 'oil';
+        saveAocPrefs({ alchemySolvent: state.alchemySolvent }, win);
         renderAll();
       } else if (action === 'produce') {
         const { actionText } = computeCurrentReaction();

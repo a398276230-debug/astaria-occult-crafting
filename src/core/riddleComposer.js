@@ -88,10 +88,11 @@ function collectAspectThemes(reaction) {
   return rawWords.slice(0, 4);
 }
 
-function describeVesselVisual(reaction) {
+function describeVesselVisual(reaction, options) {
   const discId = reaction.discipline ? reaction.discipline.id : 'alchemy';
   const flags = reaction.flags || {};
   const heat = reaction.polarity ? reaction.polarity.avgHeat : 0;
+  const isOilSolvent = discId === 'alchemy' && options && options.alchemySolvent === 'oil';
 
   if (flags.isCookingTaboo) {
     return '锅中汤汁泛起诡异的墨紫冷泡，蒸气带着刺鼻苦涩与寒意，宛如禁忌阴影在汤面翻卷';
@@ -132,6 +133,11 @@ function describeVesselVisual(reaction) {
   }
 
   // Default: alchemy
+  if (isOilSolvent) {
+    if (heat >= 1.5) return '釜中秘油泛起浓稠琥珀热纹，赤金油晕沿玻壁缓慢攀升，散出温厚而隐锐的脂香';
+    if (heat <= -1.0) return '釜中冷油凝出绸缎般的银霜油膜，寒意沉于脂底，微光蛰伏无声';
+    return '釜内油相溶媒缓慢旋流，琥珀脂光将诸材秘性温润裹挟，气机绵密顺服';
+  }
   if (heat >= 1.5) return '釜中溶液翻涌着细密炽泡，金红微芒沿着玻壁螺旋攀升，散出干烈而锐利的气息';
   if (heat <= -1.0) return '釜中清液凝出薄如蝉翼的镜面霜纹，寒雾贴着釜沿缓缓垂落，静谧无声';
   return '釜内液面旋涡匀称，澄澈流光在硫汞盐的交汇处缓缓舒展，气机浑圆顺服';
@@ -168,7 +174,7 @@ function describeMetaphorTail(reaction, themes) {
   return '饮下、涂抹或启封于身侧之人，似乎能在呼吸之间隐约触及「' + mainTheme + '」与「' + secondTheme + '」交汇的余韵。';
 }
 
-function composeBlackboxAndRiddle(reaction) {
+function composeBlackboxAndRiddle(reaction, options) {
   const shell = getDisciplineShell(reaction && reaction.discipline && reaction.discipline.id);
   const allPlain = reaction && Array.isArray(reaction.entries) && reaction.entries.length > 0 &&
     reaction.entries.every((e) => e.item.profile.domain === 'plain');
@@ -256,7 +262,7 @@ function composeBlackboxAndRiddle(reaction) {
     fragments.push(flags.isInverted ? '倒影' : '凝韵');
   }
 
-  const phase1Visual = sanitizeNoStatNumbers(describeVesselVisual(reaction));
+  const phase1Visual = sanitizeNoStatNumbers(describeVesselVisual(reaction, options));
   const vectorCore = themes.slice(0, 3).join('、');
   const phase2Vector = sanitizeNoStatNumbers('气机向【' + vectorCore + '】缓缓收束');
   const phase3Metaphor = sanitizeNoStatNumbers(describeMetaphorTail(reaction, themes));

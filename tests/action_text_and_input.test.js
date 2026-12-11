@@ -339,4 +339,21 @@ test('Classic restrained riddle is default and optional customPrompt supports ap
   });
   assert.match(replaced, /自定义极简签文：冰火调和露｜「柔润灵媒化作桥梁托住冰火两极/);
   assert.doesNotMatch(replaced, /- 自定义叙事提示：/);
+
+  // Alchemy solvent (water vs oil) reflected in action text & oil visual sensory
+  const oilText = buildReactionActionText({
+    reaction,
+    composed: composeBlackboxAndRiddle(reaction, { alchemySolvent: 'oil' }),
+    targetName: '赤金秘油',
+    alchemySolvent: 'oil'
+  });
+  assert.match(oilText, /- 炼金溶媒：油相（秘油 \/ 脂膏溶媒）/);
+
+  const waterText = buildReactionActionText({
+    reaction,
+    composed,
+    targetName: '冰火澄露',
+    alchemySolvent: 'water'
+  });
+  assert.match(waterText, /- 炼金溶媒：水相（澄露 \/ 精馏溶媒）/);
 });
