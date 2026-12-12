@@ -416,10 +416,14 @@ const AOC_WORKBENCH_CSS = `
 }
 
 .aoc-header,
-.aoc-body,
 .aoc-footer {
   position: relative;
   z-index: 1;
+}
+
+.aoc-body {
+  position: relative;
+  z-index: auto;
 }
 
 /* Minimalist Top Bar (48px) */
@@ -3607,7 +3611,7 @@ select.aoc-input {
     overflow-x: hidden;
   }
 
-  /* Inventory becomes slide-up bottom sheet */
+  /* Inventory becomes slide-up bottom sheet (solid frosted surface cleanly above footer) */
   .aoc-col-inventory {
     position: fixed;
     left: 0;
@@ -3620,9 +3624,18 @@ select.aoc-input {
     border-right: none;
     border-top: 1px solid var(--aoc-border-strong);
     border-radius: 14px 14px 0 0;
-    background: var(--aoc-popover-bg);
-    box-shadow: var(--aoc-shadow-shell);
+    background: rgba(19, 18, 27, 0.985);
+    -webkit-backdrop-filter: blur(18px) saturate(125%);
+    backdrop-filter: blur(18px) saturate(125%);
+    box-shadow: 0 -16px 42px rgba(0, 0, 0, 0.72), var(--aoc-rim-highlight);
     display: none;
+  }
+
+  .aoc-theme-parchment .aoc-col-inventory,
+  .aoc-theme-parchment .aoc-col-preview,
+  .aoc-theme-parchment .aoc-inspector-drawer {
+    background: rgba(250, 245, 236, 0.985);
+    box-shadow: 0 -14px 36px rgba(42, 28, 14, 0.24), var(--aoc-rim-highlight);
   }
 
   .aoc-col-inventory.aoc-drawer-open {
@@ -3725,8 +3738,14 @@ select.aoc-input {
   .aoc-warnings-row {
     left: 8px;
     right: 8px;
-    top: 46px;
-    max-height: 54px;
+    top: 44px;
+    max-height: 82px;
+  }
+
+  .aoc-warnings-row .aoc-alert {
+    padding: 4px 8px;
+    font-size: calc(11px * var(--aoc-font-scale, 1));
+    line-height: 1.3;
   }
 
   /* TriPrima & Vessel Preview becomes slide-up bottom drawer with 3 full-width horizontal liquid channels */
@@ -3743,8 +3762,10 @@ select.aoc-input {
     border-left: none;
     border-top: 1px solid var(--aoc-border-strong);
     border-radius: 14px 14px 0 0;
-    background: var(--aoc-popover-bg);
-    box-shadow: var(--aoc-shadow-shell);
+    background: rgba(19, 18, 27, 0.985);
+    -webkit-backdrop-filter: blur(18px) saturate(125%);
+    backdrop-filter: blur(18px) saturate(125%);
+    box-shadow: 0 -16px 42px rgba(0, 0, 0, 0.72), var(--aoc-rim-highlight);
     padding: 12px 14px calc(14px + env(safe-area-inset-bottom, 0px));
     flex-direction: column;
     align-items: stretch;
@@ -3784,13 +3805,25 @@ select.aoc-input {
 
   .aoc-col-preview .aoc-gauge-col {
     display: grid;
-    grid-template-columns: 104px minmax(0, 1fr) auto;
+    grid-template-columns: 100px minmax(0, 1fr) 38px;
     align-items: center;
     gap: 10px;
-    padding: 7px 10px;
+    padding: 8px 11px;
     border-radius: 9px;
     border: 1px solid var(--aoc-border);
-    background: var(--aoc-card-bg);
+    background: rgba(34, 31, 46, 0.78);
+  }
+
+  .aoc-theme-parchment .aoc-col-preview .aoc-gauge-col {
+    background: rgba(255, 252, 246, 0.88);
+  }
+
+  .aoc-col-preview[data-aoc-preview-mode="blackbox"] .aoc-gauge-col {
+    grid-template-columns: 56px minmax(0, 1fr);
+  }
+
+  .aoc-col-preview[data-aoc-preview-mode="blackbox"] .aoc-gauge-val {
+    display: none;
   }
 
   .aoc-col-preview .aoc-gauge-meta {
@@ -3875,7 +3908,8 @@ select.aoc-input {
   .aoc-bp-popover {
     left: 8px;
     right: 8px;
-    bottom: 62px;
+    bottom: 88px;
+    z-index: 28;
   }
 
   .aoc-peek-btn {
@@ -3897,10 +3931,21 @@ select.aoc-input {
   }
 
   .aoc-inspector-drawer {
-    left: 8px;
-    right: 8px;
-    bottom: 58px;
-    max-height: 62%;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    max-height: 76vh;
+    max-height: 76dvh;
+    z-index: 32;
+    border-radius: 14px 14px 0 0;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+    background: rgba(19, 18, 27, 0.985);
+    -webkit-backdrop-filter: blur(18px) saturate(125%);
+    backdrop-filter: blur(18px) saturate(125%);
+    box-shadow: 0 -16px 42px rgba(0, 0, 0, 0.72), var(--aoc-rim-highlight);
+    padding: 12px 14px calc(14px + env(safe-area-inset-bottom, 0px));
   }
 
   .aoc-inspector-grid {

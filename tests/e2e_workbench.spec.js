@@ -645,6 +645,14 @@ async function runScenario(browser, config) {
   } else {
     // Mobile: tap peek icon inside bottom drawer -> flyout appears ABOVE drawer (z-index > 2147483265) without horizontal overflow
     await page.locator('[data-aoc-action="open-drawer"]').click();
+    const invLayerOk = await page.evaluate(() => {
+      const invEl = document.querySelector('[data-aoc-section="inventory"]');
+      const footEl = document.querySelector('[data-aoc-section="footer"]');
+      const fr = footEl.getBoundingClientRect();
+      const hit = document.elementFromPoint(Math.round(fr.left + fr.width / 2), Math.round(fr.top + 12));
+      return Boolean(hit && invEl.contains(hit) && !footEl.contains(hit));
+    });
+    assert.equal(invLayerOk, true, name + ': mobile inventory drawer must paint IN FRONT OF footer');
     await herbCard.locator('[data-aoc-action="peek-item"]').click();
     await flyoutEl.waitFor({ state: 'visible', timeout: 2000 });
     const mobFlyoutInfo = await page.evaluate(() => {
@@ -822,13 +830,46 @@ async function runScenario(browser, config) {
   assert.equal(gaugeCollision.collided, false, name + ': TriPrima gauges/labels collided (' + JSON.stringify(gaugeCollision) + ')');
 
   if (isMobile) {
+    // Hit-test directly over the footer whisper strip ({说明}{三原素}{明细}) & action row to guarantee preview drawer paints ABOVE footer
+    const previewLayerCheck = await page.evaluate(() => {
+      const prevEl = document.querySelector('[data-aoc-section="preview"]');
+      const footEl = document.querySelector('[data-aoc-section="footer"]');
+      const whisperBtn = footEl.querySelector('[data-aoc-action="toggle-preview-drawer"]');
+      const wr = whisperBtn.getBoundingClientRect();
+      const hit1 = document.elementFromPoint(Math.round(wr.left + wr.width / 2), Math.round(wr.top + wr.height / 2));
+      const fr = footEl.getBoundingClientRect();
+      const hit2 = document.elementFromPoint(Math.round(fr.left + fr.width / 2), Math.round(fr.bottom - 14));
+      const bg = getComputedStyle(prevEl).backgroundColor || '';
+      const m = bg.match(/rgba?\([^,]+,[^,]+,[^,]+(?:,\s*([0-9.]+))?\)/);
+      const alpha = m ? (m[1] != null ? parseFloat(m[1]) : 1) : 0;
+      return {
+        whisperCoveredByPreview: Boolean(hit1 && prevEl.contains(hit1) && !footEl.contains(hit1)),
+        bottomCoveredByPreview: Boolean(hit2 && prevEl.contains(hit2) && !footEl.contains(hit2)),
+        alpha
+      };
+    });
+    assert.equal(previewLayerCheck.whisperCoveredByPreview, true, name + ': preview drawer must paint IN FRONT OF footer whisper bar');
+    assert.equal(previewLayerCheck.bottomCoveredByPreview, true, name + ': preview drawer must paint IN FRONT OF footer action bar');
+    assert.ok(previewLayerCheck.alpha >= 0.97, name + ': mobile preview drawer background must be near-opaque (>=0.97), got ' + previewLayerCheck.alpha);
+
     await page.locator('[data-aoc-action="close-preview-drawer"]').click();
     assert.equal(await page.locator('[data-aoc-section="preview"]').isVisible(), false, name + ': mobile preview drawer must close cleanly');
+    assert.equal(await page.locator('[data-aoc-section="inventory"]').isVisible(), false, name + ': closing preview drawer must not open inventory drawer');
   }
 
   // Open slide-over inspector drawer and verify operators + ledger reconciliation + action preview render cleanly
   await page.locator('[data-aoc-section="footer"] [data-aoc-action="toggle-inspector"]').click();
   await page.locator('[data-aoc-section="inspector"].aoc-visible').waitFor({ state: 'visible' });
+  if (isMobile) {
+    const inspectorLayerOk = await page.evaluate(() => {
+      const inspEl = document.querySelector('[data-aoc-section="inspector"]');
+      const footEl = document.querySelector('[data-aoc-section="footer"]');
+      const fr = footEl.getBoundingClientRect();
+      const hit = document.elementFromPoint(Math.round(fr.left + fr.width / 2), Math.round(fr.top + 12));
+      return Boolean(hit && inspEl.contains(hit) && !footEl.contains(hit));
+    });
+    assert.equal(inspectorLayerOk, true, name + ': mobile inspector drawer must paint IN FRONT OF footer');
+  }
   const inspectorText = await page.locator('[data-aoc-section="inspector"]').textContent();
   assert.match(inspectorText, /镜霜隐息露/);
   assert.match(inspectorText, /原版品质基准DC/);

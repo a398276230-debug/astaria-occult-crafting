@@ -2608,6 +2608,7 @@ function createCraftingWorkbench(options) {
       } else if (action === 'close-preview-drawer') {
         state.previewDrawerOpen = false;
         renderAll();
+      } else if (action === 'click-step') {
         const stepIdx = parseInt(actionEl.getAttribute('data-aoc-step'), 10);
         if (stepIdx === 0) {
           state.preprocessOpen = !state.preprocessOpen;
@@ -2772,6 +2773,26 @@ function createCraftingWorkbench(options) {
       const found = findInventoryByStackId(cardEl.getAttribute('data-aoc-stack'));
       if (found) {
         assignItemToSlot(pickAutoTargetSlot(), found);
+      }
+      return;
+    }
+
+    // Mobile outside-sheet tap dismisses open bottom drawers cleanly
+    if ((win.innerWidth || 1280) <= 959 && ev.target && ev.target.closest) {
+      if (state.previewDrawerOpen && !ev.target.closest('[data-aoc-section="preview"]')) {
+        state.previewDrawerOpen = false;
+        renderAll();
+        return;
+      }
+      if (state.drawerOpen && !ev.target.closest('[data-aoc-section="inventory"], [data-aoc-role="item-flyout"]')) {
+        state.drawerOpen = false;
+        state.pendingTargetSlot = null;
+        renderInventory();
+        return;
+      }
+      if (state.inspectorOpen && !ev.target.closest('[data-aoc-section="inspector"]')) {
+        state.inspectorOpen = false;
+        renderAll();
       }
     }
   });
