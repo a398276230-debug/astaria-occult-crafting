@@ -561,21 +561,35 @@ async function runScenario(browser, config) {
     window.__aocInitialSvg = document.querySelector('.aoc-astrolabe-svg');
     window.__aocInitialBezel = document.querySelector('.aoc-astro-bezel');
     window.__aocInitialDial = document.querySelector('.aoc-astrolabe-dial');
+    const soulEl = document.querySelector('[data-aoc-layer="soul"]');
+    window.__aocInitialSoulOp = soulEl ? Number(soulEl.getAttribute('opacity')) : NaN;
   });
   const astrolabeRectBefore = await page.locator('.aoc-stage-wrap').boundingBox();
   await herbCard.locator('[data-aoc-action="assign-slot"][data-aoc-slot="primary"]').click();
-  const livingCheck = await page.evaluate(() => ({
-    sameSvg: document.querySelector('.aoc-astrolabe-svg') === window.__aocInitialSvg,
-    sameBezel: document.querySelector('.aoc-astro-bezel') === window.__aocInitialBezel,
-    sameDial: document.querySelector('.aoc-astrolabe-dial') === window.__aocInitialDial,
-    r0Diff: document.querySelector('[data-aoc-layer="rank0"]').getAttribute('data-aoc-dof-diff'),
-    r1Awakening: document.querySelector('[data-aoc-layer="rank1"]').classList.contains('is-awakening')
-  }));
+  const livingCheck = await page.evaluate(() => {
+    const layers = Array.from(document.querySelectorAll('.aoc-astrolabe-svg > g[data-aoc-layer]'))
+      .map((el) => el.getAttribute('data-aoc-layer'));
+    const soulEl = document.querySelector('[data-aoc-layer="soul"]');
+    return {
+      sameSvg: document.querySelector('.aoc-astrolabe-svg') === window.__aocInitialSvg,
+      sameBezel: document.querySelector('.aoc-astro-bezel') === window.__aocInitialBezel,
+      sameDial: document.querySelector('.aoc-astrolabe-dial') === window.__aocInitialDial,
+      r0Diff: document.querySelector('[data-aoc-layer="rank0"]').getAttribute('data-aoc-dof-diff'),
+      r1Awakening: document.querySelector('[data-aoc-layer="rank1"]').classList.contains('is-awakening'),
+      soulBeforeRank0: layers.indexOf('soul') >= 0 && layers.indexOf('soul') < layers.indexOf('rank0'),
+      soulDiff: soulEl ? soulEl.getAttribute('data-aoc-dof-diff') : '',
+      soulOpAfter: soulEl ? Number(soulEl.getAttribute('opacity')) : NaN,
+      soulOpBefore: window.__aocInitialSoulOp
+    };
+  });
   assert.equal(livingCheck.sameSvg, true, name + ': astrolabe SVG root must persist in-place across drops');
   assert.equal(livingCheck.sameBezel, true, name + ': Rank 0 bezel must persist without resetting precession timeline');
   assert.equal(livingCheck.sameDial, true, name + ': Rank 0 dial must persist so CSS rotation transition plays smoothly');
   assert.equal(livingCheck.r0Diff, '1', name + ': Rank 0 must step back to dof-diff=1 when Rank 1 awakens');
   assert.equal(livingCheck.r1Awakening, true, name + ': Rank 1 must trigger rack-focus awakening on 0->1 ascent');
+  assert.equal(livingCheck.soulBeforeRank0, true, name + ': discipline soul layer must sit as backdrop before rank0');
+  assert.equal(livingCheck.soulDiff, '1', name + ': discipline soul backdrop must step back to dof-diff=1 when depth=1');
+  assert.ok(livingCheck.soulOpAfter < livingCheck.soulOpBefore, name + ': discipline soul opacity must recede on material drop');
   const phantom = page.locator('.aoc-sigil-phantom-main');
   await phantom.waitFor({ state: 'attached' });
   const sigilMetrics = await page.evaluate(() => {

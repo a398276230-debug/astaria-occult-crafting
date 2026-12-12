@@ -9426,42 +9426,10 @@ function buildHarmonicClosureBody(pts, reaction, flags, visualState, chordStroke
   return '<g class="aoc-bary-mirror"' + mirrorAttr + '>' + parts.join('') + '</g>';
 }
 
-// Rank 4 Body: Apex Catalyst Octagram Crown + Razor-Sharp Discipline Soul (blur:0, integer scale:1)
-function buildFocalHeroBody(disciplineId, techniqueId, pts, chordStroke, visualState, allPlain, activeDepth) {
-  const parts = [];
+// Base Layer Body (Rank 0 backdrop): Discipline Vessel Soul + Craft Technique Motif
+// Sits beneath all astrolabe rings, chords, barycenter and apex crown, and steps back with optical DOF as materials enter.
+function buildDisciplineSoulBody(disciplineId, techniqueId) {
   const goldTone = 'var(--aoc-harmonic-gold, #d8ad6a)';
-
-  if (!allPlain && (pts.c || activeDepth >= 4)) {
-    const isApexFocal = activeDepth >= 4;
-    const apexOp = isApexFocal ? 0.96 : 0.62;
-    const glowAttr = isApexFocal ? ' filter="url(#aoc-focal-glow)"' : '';
-    const isClash = visualState === 'clash';
-    const crownStroke = isClash ? 'var(--aoc-bad, var(--aoc-danger))' : (isApexFocal ? goldTone : chordStroke);
-    parts.push(
-      '<g class="aoc-astro-apex-crown" opacity="' + apexOp.toFixed(2) + '"' + glowAttr + '>' +
-        '<g class="aoc-apex-octagram-outer">' +
-          '<polygon points="180,108 252,180 180,252 108,180" stroke="' + crownStroke + '" stroke-width="1.15" opacity="0.88" fill="none"/>' +
-          '<circle cx="180" cy="108" r="2.6" fill="' + crownStroke + '" stroke="none"/>' +
-          '<circle cx="252" cy="180" r="2.6" fill="' + crownStroke + '" stroke="none"/>' +
-          '<circle cx="180" cy="252" r="2.6" fill="' + crownStroke + '" stroke="none"/>' +
-          '<circle cx="108" cy="180" r="2.6" fill="' + crownStroke + '" stroke="none"/>' +
-        '</g>' +
-        '<g class="aoc-apex-octagram-inner">' +
-          '<polygon points="129.1,129.1 230.9,129.1 230.9,230.9 129.1,230.9" stroke="' + chordStroke + '" stroke-width="0.7" opacity="0.46" fill="none"/>' +
-        '</g>' +
-        (pts.c
-          ? '<line class="aoc-draw-on-awaken" pathLength="100" x1="180" y1="180" x2="' + pts.c.x + '" y2="' + pts.c.y + '" stroke="' + crownStroke + '" stroke-width="1.15" opacity="0.84"/>' +
-            '<circle cx="' + pts.c.x + '" cy="' + pts.c.y + '" r="3.4" fill="' + crownStroke + '" stroke="none"/>' +
-            '<circle cx="' + pts.c.x + '" cy="' + pts.c.y + '" r="7.4" stroke="' + crownStroke + '" stroke-width="0.85" stroke-dasharray="2.5 2.5" opacity="0.72" fill="none"/>'
-          : '') +
-      '</g>'
-    );
-  }
-
-  const soulOpacityByDepth = [0.48, 0.64, 0.78, 0.88, 0.98];
-  const soulOpacity = soulOpacityByDepth[Math.max(0, Math.min(4, activeDepth))];
-  const soulGlow = activeDepth >= 2 ? ' filter="url(#aoc-focal-glow)"' : '';
-
   let inner = '';
   if (disciplineId === 'forging') {
     const forgeMotif = techniqueId === 'quench_oil'
@@ -9542,13 +9510,46 @@ function buildFocalHeroBody(disciplineId, techniqueId, pts, chordStroke, visualS
   }
 
   // Strictly integer positioning (no fractional scale(1.04)) + isolated inner kinetic poise group
-  parts.push(
-    '<g class="aoc-astro-watermark" transform="translate(180 180)" opacity="' + soulOpacity.toFixed(2) + '"' + soulGlow + '>' +
+  return (
+    '<g class="aoc-astro-watermark" transform="translate(180 180)">' +
       '<g class="aoc-astro-watermark-kin">' +
         inner +
       '</g>' +
     '</g>'
   );
+}
+
+// Rank 4 Body: Apex Catalyst Octagram Crown (focal plane when depth reaches 4)
+function buildFocalHeroBody(pts, chordStroke, visualState, allPlain, activeDepth) {
+  const parts = [];
+  const goldTone = 'var(--aoc-harmonic-gold, #d8ad6a)';
+
+  if (!allPlain && (pts.c || activeDepth >= 4)) {
+    const isApexFocal = activeDepth >= 4;
+    const apexOp = isApexFocal ? 0.96 : 0.62;
+    const glowAttr = isApexFocal ? ' filter="url(#aoc-focal-glow)"' : '';
+    const isClash = visualState === 'clash';
+    const crownStroke = isClash ? 'var(--aoc-bad, var(--aoc-danger))' : (isApexFocal ? goldTone : chordStroke);
+    parts.push(
+      '<g class="aoc-astro-apex-crown" opacity="' + apexOp.toFixed(2) + '"' + glowAttr + '>' +
+        '<g class="aoc-apex-octagram-outer">' +
+          '<polygon points="180,108 252,180 180,252 108,180" stroke="' + crownStroke + '" stroke-width="1.15" opacity="0.88" fill="none"/>' +
+          '<circle cx="180" cy="108" r="2.6" fill="' + crownStroke + '" stroke="none"/>' +
+          '<circle cx="252" cy="180" r="2.6" fill="' + crownStroke + '" stroke="none"/>' +
+          '<circle cx="180" cy="252" r="2.6" fill="' + crownStroke + '" stroke="none"/>' +
+          '<circle cx="108" cy="180" r="2.6" fill="' + crownStroke + '" stroke="none"/>' +
+        '</g>' +
+        '<g class="aoc-apex-octagram-inner">' +
+          '<polygon points="129.1,129.1 230.9,129.1 230.9,230.9 129.1,230.9" stroke="' + chordStroke + '" stroke-width="0.7" opacity="0.46" fill="none"/>' +
+        '</g>' +
+        (pts.c
+          ? '<line class="aoc-draw-on-awaken" pathLength="100" x1="180" y1="180" x2="' + pts.c.x + '" y2="' + pts.c.y + '" stroke="' + crownStroke + '" stroke-width="1.15" opacity="0.84"/>' +
+            '<circle cx="' + pts.c.x + '" cy="' + pts.c.y + '" r="3.4" fill="' + crownStroke + '" stroke="none"/>' +
+            '<circle cx="' + pts.c.x + '" cy="' + pts.c.y + '" r="7.4" stroke="' + crownStroke + '" stroke-width="0.85" stroke-dasharray="2.5 2.5" opacity="0.72" fill="none"/>'
+          : '') +
+      '</g>'
+    );
+  }
 
   return parts.join('');
 }
@@ -9763,10 +9764,15 @@ function buildDisciplineStageModel(disciplineId, reaction, slots, options) {
     : (activeDepth >= 3 ? optHarmonicClosure.filterUrl : '');
   const rank3DofDiff = activeDepth >= 3 ? optHarmonicClosure.dofDiff : 0;
 
-  const rank4BodyHtml = buildFocalHeroBody(disc, tech.id, pts, chordStroke, visualState, allPlain, activeDepth);
+  const soulBodyHtml = buildDisciplineSoulBody(disc, tech.id);
+  const soulSig = disc + '|' + tech.id;
+  // Industry vessel symbol is a backdrop: sharp & restrained at empty stage (depth 0), stepping back with optical DOF as materials awaken.
+  const soulOpacity = allPlain ? 0.62 : (optBaseDial.opacity * 0.56);
+  const soulFilterUrl = allPlain ? '' : optBaseDial.filterUrl;
+  const soulDofDiff = allPlain ? 0 : optBaseDial.dofDiff;
+
+  const rank4BodyHtml = buildFocalHeroBody(pts, chordStroke, visualState, allPlain, activeDepth);
   const rank4Sig = [
-    disc,
-    tech.id,
     allPlain ? 'P' : 'O',
     visualState,
     activeDepth,
@@ -9802,6 +9808,16 @@ function buildDisciplineStageModel(disciplineId, reaction, slots, options) {
         dofDiff: 0,
         signature: mistSig,
         bodyHtml: mistBodyHtml
+      },
+      soul: {
+        rank: 0,
+        className: 'aoc-layer-shell aoc-astro-soul-base',
+        extraAttrs: '',
+        opacity: soulOpacity.toFixed(2),
+        filterUrl: soulFilterUrl,
+        dofDiff: soulDofDiff,
+        signature: soulSig,
+        bodyHtml: soulBodyHtml
       },
       rank0: {
         rank: 0,
@@ -9875,7 +9891,7 @@ function renderDisciplineStageSvg(disciplineId, reaction, slots, options) {
   const attrs = Object.keys(model.rootAttrs)
     .map((k) => ' ' + k + '="' + model.rootAttrs[k] + '"')
     .join('');
-  const keys = ['mist', 'rank0', 'rank1', 'rank2', 'rank3', 'rank4'];
+  const keys = ['mist', 'soul', 'rank0', 'rank1', 'rank2', 'rank3', 'rank4'];
   const layersHtml = keys.map((k) => renderLayerShellSvg(k, model.layers[k])).join('');
   return (
     '<svg class="aoc-stage-svg aoc-astrolabe-svg" viewBox="0 0 360 360" fill="none" stroke-linecap="round" stroke-linejoin="round"' +
@@ -16359,7 +16375,7 @@ function createCraftingWorkbench(options) {
       $svg._aocDefsSig = model.defsSig;
     }
 
-    const layerKeys = ['mist', 'rank0', 'rank1', 'rank2', 'rank3', 'rank4'];
+    const layerKeys = ['mist', 'soul', 'rank0', 'rank1', 'rank2', 'rank3', 'rank4'];
     for (let i = 0; i < layerKeys.length; i++) {
       const key = layerKeys[i];
       const spec = model.layers[key];
@@ -16468,7 +16484,7 @@ function createCraftingWorkbench(options) {
       const mountedSvg = $arena.querySelector('.aoc-astrolabe-svg');
       if (mountedSvg) {
         mountedSvg._aocDefsSig = stageModel.defsSig;
-        ['mist', 'rank0', 'rank1', 'rank2', 'rank3', 'rank4'].forEach((k) => {
+        ['mist', 'soul', 'rank0', 'rank1', 'rank2', 'rank3', 'rank4'].forEach((k) => {
           const $l = mountedSvg.querySelector('[data-aoc-layer="' + k + '"]');
           if ($l && stageModel.layers[k]) {
             $l._aocSig = stageModel.layers[k].signature;

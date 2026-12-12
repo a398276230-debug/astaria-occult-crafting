@@ -1718,7 +1718,7 @@ function createCraftingWorkbench(options) {
       $svg._aocDefsSig = model.defsSig;
     }
 
-    const layerKeys = ['mist', 'rank0', 'rank1', 'rank2', 'rank3', 'rank4'];
+    const layerKeys = ['mist', 'soul', 'rank0', 'rank1', 'rank2', 'rank3', 'rank4'];
     for (let i = 0; i < layerKeys.length; i++) {
       const key = layerKeys[i];
       const spec = model.layers[key];
@@ -1827,7 +1827,7 @@ function createCraftingWorkbench(options) {
       const mountedSvg = $arena.querySelector('.aoc-astrolabe-svg');
       if (mountedSvg) {
         mountedSvg._aocDefsSig = stageModel.defsSig;
-        ['mist', 'rank0', 'rank1', 'rank2', 'rank3', 'rank4'].forEach((k) => {
+        ['mist', 'soul', 'rank0', 'rank1', 'rank2', 'rank3', 'rank4'].forEach((k) => {
           const $l = mountedSvg.querySelector('[data-aoc-layer="' + k + '"]');
           if ($l && stageModel.layers[k]) {
             $l._aocSig = stageModel.layers[k].signature;
