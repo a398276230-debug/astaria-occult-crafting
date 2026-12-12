@@ -30,7 +30,7 @@ function sweepOrphanTopNodes(topWin) {
       el.parentNode.removeChild(el);
     }
   }
-  const strayFlyouts = doc.querySelectorAll('.aoc-item-flyout[data-aoc-role="item-flyout"]');
+  const strayFlyouts = doc.querySelectorAll('.aoc-item-flyout[data-aoc-role="item-flyout"], .aoc-astro-tip[data-aoc-role="astro-tip"]');
   for (let i = 0; i < strayFlyouts.length; i++) {
     if (strayFlyouts[i].parentNode) {
       strayFlyouts[i].parentNode.removeChild(strayFlyouts[i]);

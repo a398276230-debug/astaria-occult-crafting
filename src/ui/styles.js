@@ -1390,9 +1390,10 @@ select.aoc-input {
   height: 356px;
   color: var(--aoc-ink);
   overflow: visible;
+  pointer-events: none;
 }
 
-/* === The Veiled Astrolabe: 5-Layer Living Choreography & Rack-Focus Transitions === */
+/* === The Precision Astrolabe (C+): Zero-Blur Celestial Chords + Micro-Zoom Inspection === */
 .aoc-stage-wrap[data-aoc-stage-state="clash"] .aoc-stage-aura {
   animation: aocAuraClashPulse 5.4s cubic-bezier(0.36, 0.07, 0.19, 0.97) infinite;
 }
@@ -1407,19 +1408,156 @@ select.aoc-input {
   animation: aocAuraEclipse 23s ease-in-out infinite;
 }
 
-/* Layer Optical Shells: smooth DOF opacity & pull-focus depth step-back */
+/* Layer Optical Shells & Mist: crisp vector strokes + bounded micro-zoom (corner tethers remain unscaled) */
+.aoc-astrolabe-svg > .aoc-astro-mist,
 .aoc-astrolabe-svg .aoc-layer-shell {
   transform-box: view-box;
   transform-origin: 180px 180px;
   transition:
-    opacity 620ms cubic-bezier(0.22, 1, 0.36, 1),
-    transform 700ms cubic-bezier(0.16, 1, 0.3, 1);
+    opacity 520ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 .aoc-astrolabe-svg .aoc-layer-shell[data-aoc-dof-diff="1"] { transform: scale(0.992); }
 .aoc-astrolabe-svg .aoc-layer-shell[data-aoc-dof-diff="2"] { transform: scale(0.984); }
 .aoc-astrolabe-svg .aoc-layer-shell[data-aoc-dof-diff="3"] { transform: scale(0.976); }
 .aoc-astrolabe-svg .aoc-layer-shell[data-aoc-dof-diff="4"] { transform: scale(0.968); }
+
+.aoc-arena:not(.aoc-arena-has-expanded) .aoc-stage-wrap.is-astro-zoomed .aoc-astrolabe-svg > .aoc-astro-mist,
+.aoc-arena:not(.aoc-arena-has-expanded) .aoc-stage-wrap.is-astro-zoomed .aoc-astrolabe-svg > .aoc-layer-shell:not(.aoc-astro-soul-base) {
+  transform: scale(1.05);
+}
+
+.aoc-arena:not(.aoc-arena-has-expanded) .aoc-stage-wrap.is-astro-zoomed .aoc-astrolabe-svg > .aoc-astro-soul-base {
+  transform: scale(1.015);
+}
+
+/* Circular disc hit zone (r=158) + interactive star / luminary / chord-anchor nodes */
+.aoc-astrolabe-svg .aoc-astro-disc-hit {
+  pointer-events: all;
+}
+
+.aoc-astrolabe-svg .aoc-astro-target {
+  pointer-events: all;
+  cursor: pointer;
+  transition: opacity 160ms ease;
+}
+
+.aoc-astrolabe-svg .aoc-astro-node-kin {
+  transform-box: view-box;
+  transform-origin: 0px 0px;
+  transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.aoc-astrolabe-svg .aoc-astro-focus-ring {
+  transition: opacity 160ms ease;
+}
+
+.aoc-astrolabe-svg .aoc-astro-target:hover,
+.aoc-astrolabe-svg .aoc-astro-target.is-astro-focus {
+  opacity: 1 !important;
+}
+
+.aoc-astrolabe-svg .aoc-astro-target:hover .aoc-astro-node-kin,
+.aoc-astrolabe-svg .aoc-astro-target.is-astro-focus .aoc-astro-node-kin {
+  transform: scale(1.52);
+}
+
+.aoc-astrolabe-svg .aoc-astro-target:hover .aoc-astro-focus-ring,
+.aoc-astrolabe-svg .aoc-astro-target.is-astro-focus .aoc-astro-focus-ring {
+  opacity: 0.92;
+}
+
+.aoc-astrolabe-svg .aoc-astro-target:hover .aoc-star-core,
+.aoc-astrolabe-svg .aoc-astro-target.is-astro-focus .aoc-star-core {
+  opacity: 0.98;
+  fill: var(--aoc-accent);
+}
+
+/* Top-Portal Crisp Integer-Pixel Astrolabe Star & Luminary Tooltip (WebView2 sharp text, zero SVG text scaling) */
+.aoc-astro-tip {
+  position: fixed;
+  z-index: 2147483285;
+  top: 0;
+  left: 0;
+  display: none;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 172px;
+  max-width: min(276px, calc(100vw - 20px));
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid var(--aoc-border-strong);
+  background: rgba(11, 15, 24, 0.96);
+  color: var(--aoc-ink);
+  box-shadow: var(--aoc-shadow-float), var(--aoc-rim-highlight);
+  pointer-events: none;
+  text-rendering: auto;
+  -webkit-font-smoothing: antialiased;
+  transform: none;
+}
+
+.aoc-theme-parchment .aoc-astro-tip,
+#aoc-workbench-overlay[data-aoc-theme="parchment"] .aoc-astro-tip {
+  background: rgba(250, 244, 232, 0.985);
+}
+
+.aoc-astro-tip.aoc-tip-visible {
+  display: flex;
+  animation: aocFlyoutIn 130ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.aoc-astro-tip-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.aoc-astro-tip-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--aoc-astro-hue, var(--aoc-accent));
+  flex-shrink: 0;
+}
+
+.aoc-astro-tip-name {
+  font-size: calc(12.5px * var(--aoc-font-scale, 1));
+  font-weight: 700;
+  color: var(--aoc-ink);
+  line-height: 1.25;
+}
+
+.aoc-astro-tip-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: calc(10.5px * var(--aoc-font-scale, 1));
+  font-weight: 600;
+  line-height: 1.35;
+  border: 1px solid var(--aoc-border);
+  background: var(--aoc-card-bg);
+  color: var(--aoc-ink-secondary);
+}
+
+.aoc-astro-tip-pill-active {
+  border-color: var(--aoc-accent);
+  background: var(--aoc-accent-soft);
+  color: var(--aoc-accent);
+}
+
+.aoc-astro-tip-line {
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  line-height: 1.42;
+  color: var(--aoc-ink-secondary);
+}
+
+.aoc-astro-tip-line strong {
+  color: var(--aoc-ink);
+  font-weight: 600;
+}
 
 /* Rack-Focus Awakening / Refocusing triggered only on depth transitions */
 .aoc-astrolabe-svg .aoc-layer-shell.is-awakening {
@@ -3539,7 +3677,8 @@ select.aoc-input {
   .aoc-stage-svg *,
   .aoc-stage-wrap,
   .aoc-sigil-phantom-layer,
-  .aoc-item-flyout {
+  .aoc-item-flyout,
+  .aoc-astro-tip {
     animation: none !important;
     transition: none !important;
   }

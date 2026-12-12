@@ -3,8 +3,10 @@
 const { aocEscapeHtml, AOC_VERSION, AOC_BUILD_META } = require('../versioning.js');
 const {
   LUMINARIES,
+  STAR_LEXICON,
   QUALITY_TIERS,
   CRAFT_DISCIPLINES,
+  getStarInfo,
   getDisciplineShell,
   resolveCraftTechnique,
   resolveMaterialVisualEmblem
@@ -30,7 +32,7 @@ const {
   deleteSelfRecipe
 } = require('../core/grimoireEngine.js');
 const { evaluateCraftingReaction } = require('../core/reactionOperators.js');
-const { computeRealSky } = require('../core/skyEphemeris.js');
+const { EXTRA_SATELLITES, computeRealSky, findRealSkyBody } = require('../core/skyEphemeris.js');
 const { composeBlackboxAndRiddle, LUMINARY_COLOR_PALETTE } = require('../core/riddleComposer.js');
 const {
   DEFAULT_CUSTOM_PROMPT_TEMPLATE,
@@ -208,7 +210,12 @@ function createCraftingWorkbench(options) {
     longPressTimer: null,
     longPressHandled: false,
     longPressStartX: 0,
-    longPressStartY: 0
+    longPressStartY: 0,
+    lastSkyModel: null,
+    astroFocusKey: null,
+    astroTipPinned: false,
+    astroTipTargetEl: null,
+    astroTipSettleTimer: null
   };
 
   const overlay = doc.createElement('div');
@@ -362,7 +369,8 @@ function createCraftingWorkbench(options) {
       '<div class="aoc-inspector-drawer" data-aoc-section="inspector"></div>' +
       '<footer class="aoc-footer" data-aoc-section="footer"></footer>' +
     '</div>' +
-    '<aside class="aoc-item-flyout" data-aoc-role="item-flyout" role="region" aria-label="材料神秘学档案速览" aria-hidden="true"></aside>';
+    '<aside class="aoc-item-flyout" data-aoc-role="item-flyout" role="region" aria-label="材料神秘学档案速览" aria-hidden="true"></aside>' +
+    '<div class="aoc-astro-tip" data-aoc-role="astro-tip" role="tooltip" aria-hidden="true"></div>';
 
   doc.body.appendChild(overlay);
 
@@ -408,6 +416,8 @@ function createCraftingWorkbench(options) {
   const $inspector = overlay.querySelector('[data-aoc-section="inspector"]');
   const $footer = overlay.querySelector('[data-aoc-section="footer"]');
   const $flyout = overlay.querySelector('[data-aoc-role="item-flyout"]');
+  const $astroTip = overlay.querySelector('[data-aoc-role="astro-tip"]');
+  const AST_LAYER_KEYS = ['mist', 'tethers', 'soul', 'rank0', 'rank1', 'rank2', 'rank3', 'rank4'];
 
   const $searchInput = overlay.querySelector('[data-aoc-input="search"]');
   const $targetNameInput = overlay.querySelector('[data-aoc-input="target-name"]');
@@ -1038,7 +1048,257 @@ function createCraftingWorkbench(options) {
 
   // One place that enforces "only one transient layer open at a time", so the mobile
   // bottom sheets, the top popovers and the slot overlay can never stack on each other.
+  function clearAstroFocusNodes() {
+    const focused = $arena ? $arena.querySelectorAll('.aoc-astro-target.is-astro-focus') : [];
+    for (let i = 0; i < focused.length; i++) {
+      focused[i].classList.remove('is-astro-focus');
+    }
+  }
+
+  function setAstrolabeZoom(active) {
+    const $wrap = $arena ? $arena.querySelector('.aoc-stage-wrap') : null;
+    if (!$wrap) return;
+    const allow = Boolean(active && !state.expandedSlot);
+    $wrap.classList.toggle('is-astro-zoomed', allow);
+  }
+
+  function hideAstroTip(clearZoom) {
+    if (state.astroTipSettleTimer) {
+      clearTimeout(state.astroTipSettleTimer);
+      state.astroTipSettleTimer = null;
+    }
+    state.astroFocusKey = null;
+    state.astroTipPinned = false;
+    state.astroTipTargetEl = null;
+    clearAstroFocusNodes();
+    if ($astroTip) {
+      $astroTip.classList.remove('aoc-tip-visible');
+      $astroTip.setAttribute('aria-hidden', 'true');
+    }
+    if (clearZoom) {
+      setAstrolabeZoom(false);
+    }
+  }
+
+  function getAstroTargetKey(targetEl) {
+    if (!targetEl || !targetEl.getAttribute) return '';
+    const kind = targetEl.getAttribute('data-aoc-astro-kind') || '';
+    if (kind === 'star') return 'star:' + (targetEl.getAttribute('data-aoc-star') || '');
+    if (kind === 'luminary') return 'luminary:' + (targetEl.getAttribute('data-aoc-luminary') || '');
+    if (kind === 'extra-star') return 'extra-star:' + (targetEl.getAttribute('data-aoc-star-extra') || '');
+    if (kind === 'slot-anchor') return 'slot-anchor:' + (targetEl.getAttribute('data-aoc-slot') || '');
+    return '';
+  }
+
+  function collectSlotMatchesForStar(starName) {
+    const shell = getDisciplineShell(state.discipline);
+    const matches = [];
+    const slotKeys = ['primary', 'secondary', 'medium', 'catalyst'];
+    for (let i = 0; i < slotKeys.length; i++) {
+      const sk = slotKeys[i];
+      const items = normalizeSlotItems(state.slots[sk]);
+      for (let j = 0; j < items.length; j++) {
+        const it = items[j];
+        const stars = it && it.profile && Array.isArray(it.profile.stars) ? it.profile.stars : [];
+        if (stars.some((s) => s && s.starName === starName)) {
+          const orbLabel = (shell.slots[sk] && shell.slots[sk].orbLabel) || sk;
+          matches.push(orbLabel + '·' + (it.displayName || (it.profile && it.profile.name) || '材料'));
+        }
+      }
+    }
+    return matches;
+  }
+
+  function collectActiveStarsForLuminary(lumId) {
+    const seen = new Set();
+    const list = [];
+    const slotKeys = ['primary', 'secondary', 'medium', 'catalyst'];
+    for (let i = 0; i < slotKeys.length; i++) {
+      const items = normalizeSlotItems(state.slots[slotKeys[i]]);
+      for (let j = 0; j < items.length; j++) {
+        const stars = items[j] && items[j].profile && Array.isArray(items[j].profile.stars)
+          ? items[j].profile.stars
+          : [];
+        for (let k = 0; k < stars.length; k++) {
+          if (stars[k] && stars[k].luminary === lumId && stars[k].starName && !seen.has(stars[k].starName)) {
+            seen.add(stars[k].starName);
+            list.push(stars[k].starName);
+          }
+        }
+      }
+    }
+    return list;
+  }
+
+  function renderAstroTipMarkup(targetEl) {
+    if (!targetEl || !targetEl.getAttribute) return '';
+    const kind = targetEl.getAttribute('data-aoc-astro-kind');
+    const isOpenMode = state.revealMode === 'open';
+    const skyModel = state.lastSkyModel;
+    const shell = getDisciplineShell(state.discipline);
+
+    if (kind === 'star') {
+      const starName = targetEl.getAttribute('data-aoc-star') || '';
+      const st = getStarInfo(starName) || STAR_LEXICON.find((s) => s.starName === starName);
+      if (!st) return '';
+      const lum = LUMINARIES[st.luminary];
+      const pal = LUMINARY_COLOR_PALETTE[st.luminary];
+      const hue = (pal && pal.hex) || '';
+      const slotMatches = collectSlotMatchesForStar(st.starName);
+      const tierText = (lum ? lum.name : '') + (st.tier === 'primary' ? '主星' : '次星');
+      const realBody = skyModel ? findRealSkyBody(skyModel, st.starName) : null;
+      const skyLine = realBody
+        ? '<div class="aoc-astro-tip-line aoc-tabular">天穹实测：黄经 ' + Math.round(realBody.lonDeg) + '°' +
+            (realBody.visibilityNote ? ' · ' + aocEscapeHtml(realBody.visibilityNote) : '') +
+          '</div>'
+        : '';
+      const slotLine = slotMatches.length > 0
+        ? '<div class="aoc-astro-tip-line"><strong>已点亮：</strong>' + aocEscapeHtml(slotMatches.join('、')) + '</div>'
+        : '<div class="aoc-astro-tip-line">星位静默（投入对应星曜材料可唤醒）</div>';
+      let openLine = '';
+      if (isOpenMode && st.dTri && st.field) {
+        const tempSign = st.field.temp > 0 ? '+' + st.field.temp : String(st.field.temp || 0);
+        const fluxSign = st.field.flux > 0 ? '+' + st.field.flux : String(st.field.flux || 0);
+        openLine = '<div class="aoc-astro-tip-line aoc-tabular">星偏：寒热 ' + tempSign + ' · 动静 ' + fluxSign + '</div>';
+      }
+      return (
+        '<div class="aoc-astro-tip-head"' + (hue ? ' style="--aoc-astro-hue:' + hue + ';"' : '') + '>' +
+          '<span class="aoc-astro-tip-icon">' + renderAocIcon(st.luminary || 'spark', 13) + '</span>' +
+          '<span class="aoc-astro-tip-name">' + aocEscapeHtml(st.starName) + '</span>' +
+          '<span class="aoc-astro-tip-pill">' + aocEscapeHtml(tierText) + '</span>' +
+          (st.traitLabel ? '<span class="aoc-astro-tip-pill' + (slotMatches.length > 0 ? ' aoc-astro-tip-pill-active' : '') + '">' + aocEscapeHtml(st.traitLabel) + '</span>' : '') +
+        '</div>' +
+        slotLine +
+        skyLine +
+        openLine
+      );
+    }
+
+    if (kind === 'luminary') {
+      const lumId = targetEl.getAttribute('data-aoc-luminary') || '';
+      const lum = LUMINARIES[lumId];
+      if (!lum) return '';
+      const pal = LUMINARY_COLOR_PALETTE[lumId];
+      const hue = (pal && pal.hex) || '';
+      const activeStars = collectActiveStarsForLuminary(lumId);
+      const statusLine = activeStars.length > 0
+        ? '<div class="aoc-astro-tip-line"><strong>已共鸣星曜：</strong>' + aocEscapeHtml(activeStars.join('、')) + '</div>'
+        : '<div class="aoc-astro-tip-line">当前未投入该曜属材料</div>';
+      const openLine = isOpenMode && lum.triPrima
+        ? '<div class="aoc-astro-tip-line aoc-tabular">基底：S ' + lum.triPrima.sulfur.toFixed(1) + ' · M ' + lum.triPrima.mercury.toFixed(1) + ' · L ' + lum.triPrima.salt.toFixed(1) + '</div>'
+        : '';
+      return (
+        '<div class="aoc-astro-tip-head"' + (hue ? ' style="--aoc-astro-hue:' + hue + ';"' : '') + '>' +
+          '<span class="aoc-astro-tip-icon">' + renderAocIcon(lumId, 14) + '</span>' +
+          '<span class="aoc-astro-tip-name">' + aocEscapeHtml(lum.name) + '</span>' +
+          '<span class="aoc-astro-tip-pill' + (activeStars.length > 0 ? ' aoc-astro-tip-pill-active' : '') + '">' + aocEscapeHtml(lum.title) + '</span>' +
+        '</div>' +
+        '<div class="aoc-astro-tip-line">司职：' + aocEscapeHtml(lum.role) + '</div>' +
+        statusLine +
+        openLine
+      );
+    }
+
+    if (kind === 'extra-star') {
+      const satName = targetEl.getAttribute('data-aoc-star-extra') || '';
+      const satMeta = EXTRA_SATELLITES.find((s) => s.name === satName);
+      const eb = skyModel && Array.isArray(skyModel.extraBodies)
+        ? skyModel.extraBodies.find((b) => b && b.name === satName)
+        : null;
+      return (
+        '<div class="aoc-astro-tip-head">' +
+          '<span class="aoc-astro-tip-icon">' + renderAocIcon('spark', 13) + '</span>' +
+          '<span class="aoc-astro-tip-name">' + aocEscapeHtml(satName) + '</span>' +
+          '<span class="aoc-astro-tip-pill">伴行卫星</span>' +
+        '</div>' +
+        '<div class="aoc-astro-tip-line">绕行母星：' + aocEscapeHtml((satMeta && satMeta.parent) || '主星') +
+          (eb && Number.isFinite(eb.dialAzimuthDeg) ? ' · 黄经 ' + Math.round(eb.dialAzimuthDeg) + '°' : '') +
+        '</div>'
+      );
+    }
+
+    if (kind === 'slot-anchor') {
+      const slotKey = targetEl.getAttribute('data-aoc-slot') || 'primary';
+      const slotDef = (shell.slots && shell.slots[slotKey]) || { orbLabel: slotKey };
+      const items = normalizeSlotItems(state.slots[slotKey]);
+      if (items.length === 0) return '';
+      let leadStar = null;
+      for (let i = 0; i < items.length; i++) {
+        const stars = items[i] && items[i].profile && Array.isArray(items[i].profile.stars)
+          ? items[i].profile.stars
+          : [];
+        if (stars[0]) {
+          leadStar = stars[0];
+          break;
+        }
+      }
+      const itemNames = items.map((it) => it.displayName || (it.profile && it.profile.name) || '材料').join('、');
+      const bothAB = normalizeSlotItems(state.slots.primary).length > 0 && normalizeSlotItems(state.slots.secondary).length > 0;
+      const chordNote = (bothAB && (slotKey === 'primary' || slotKey === 'secondary'))
+        ? '<div class="aoc-astro-tip-line">嬗变双弦已贯通（' + aocEscapeHtml(shell.slots.primary.orbLabel + ' → ' + shell.slots.secondary.orbLabel) + '）</div>'
+        : '';
+      return (
+        '<div class="aoc-astro-tip-head">' +
+          '<span class="aoc-astro-tip-icon">' + renderAocIcon((leadStar && leadStar.luminary) || 'spark', 13) + '</span>' +
+          '<span class="aoc-astro-tip-name">' + aocEscapeHtml(slotDef.orbLabel + '星锚') + '</span>' +
+          (leadStar ? '<span class="aoc-astro-tip-pill aoc-astro-tip-pill-active">' + aocEscapeHtml('锚定：' + leadStar.starName) + '</span>' : '') +
+        '</div>' +
+        '<div class="aoc-astro-tip-line"><strong>投入：</strong>' + aocEscapeHtml(itemNames) + '</div>' +
+        chordNote
+      );
+    }
+
+    return '';
+  }
+
+  function positionAstroTip(targetEl) {
+    if (!$astroTip || !targetEl || typeof targetEl.getBoundingClientRect !== 'function') return;
+    const vw = win.innerWidth || 1280;
+    const vh = win.innerHeight || 800;
+    const rect = targetEl.getBoundingClientRect();
+    const tw = Math.round($astroTip.offsetWidth || 196);
+    const th = Math.round($astroTip.offsetHeight || 64);
+    let left = Math.round(rect.left + rect.width / 2 - tw / 2);
+    left = Math.round(Math.max(10, Math.min(left, vw - tw - 10)));
+    let top = Math.round(rect.top - th - 10);
+    if (top < 10) {
+      top = Math.round(rect.bottom + 10);
+    }
+    top = Math.round(Math.max(10, Math.min(top, vh - th - 10)));
+    $astroTip.style.left = left + 'px';
+    $astroTip.style.top = top + 'px';
+  }
+
+  function showAstroTip(targetEl, pinned) {
+    if (!$astroTip || !targetEl || state.expandedSlot) return;
+    const html = renderAstroTipMarkup(targetEl);
+    if (!html) return;
+    if (state.astroTipSettleTimer) {
+      clearTimeout(state.astroTipSettleTimer);
+      state.astroTipSettleTimer = null;
+    }
+    clearAstroFocusNodes();
+    targetEl.classList.add('is-astro-focus');
+    state.astroFocusKey = getAstroTargetKey(targetEl);
+    state.astroTipPinned = Boolean(pinned);
+    state.astroTipTargetEl = targetEl;
+    $astroTip.innerHTML = html;
+    $astroTip.classList.add('aoc-tip-visible');
+    $astroTip.setAttribute('aria-hidden', 'false');
+    positionAstroTip(targetEl);
+    // Re-snap integer pixel coordinates once the 300ms disc micro-zoom transition settles
+    state.astroTipSettleTimer = setTimeout(() => {
+      state.astroTipSettleTimer = null;
+      if (state.open && state.astroTipTargetEl === targetEl && targetEl.isConnected && $astroTip.classList.contains('aoc-tip-visible')) {
+        positionAstroTip(targetEl);
+      }
+    }, 310);
+  }
+
   function closeTransientLayers(keep) {
+    if (keep !== 'astro') {
+      hideAstroTip(true);
+    }
     if (keep !== 'drawer') {
       state.drawerOpen = false;
       state.pendingTargetSlot = null;
@@ -1718,7 +1978,7 @@ function createCraftingWorkbench(options) {
       $svg._aocDefsSig = model.defsSig;
     }
 
-    const layerKeys = ['mist', 'soul', 'rank0', 'rank1', 'rank2', 'rank3', 'rank4'];
+    const layerKeys = AST_LAYER_KEYS;
     for (let i = 0; i < layerKeys.length; i++) {
       const key = layerKeys[i];
       const spec = model.layers[key];
@@ -1827,7 +2087,7 @@ function createCraftingWorkbench(options) {
       const mountedSvg = $arena.querySelector('.aoc-astrolabe-svg');
       if (mountedSvg) {
         mountedSvg._aocDefsSig = stageModel.defsSig;
-        ['mist', 'soul', 'rank0', 'rank1', 'rank2', 'rank3', 'rank4'].forEach((k) => {
+        AST_LAYER_KEYS.forEach((k) => {
           const $l = mountedSvg.querySelector('[data-aoc-layer="' + k + '"]');
           if ($l && stageModel.layers[k]) {
             $l._aocSig = stageModel.layers[k].signature;
@@ -2270,6 +2530,10 @@ function createCraftingWorkbench(options) {
     overlay.classList.remove('aoc-theme-parchment', 'aoc-theme-obsidian');
     overlay.classList.add('aoc-theme-' + state.theme);
     const { skyContext, skyModel, reaction, composed, actionText } = computeCurrentReaction();
+    state.lastSkyModel = skyModel;
+    if (state.expandedSlot && $astroTip && $astroTip.classList.contains('aoc-tip-visible')) {
+      hideAstroTip(true);
+    }
     renderHeader(skyContext, reaction, skyModel);
     renderSkyPopover(skyContext, skyModel);
     renderSettingsPopover();
@@ -2428,6 +2692,9 @@ function createCraftingWorkbench(options) {
     const actionEl = ev.target && ev.target.closest ? ev.target.closest('[data-aoc-action]') : null;
     if (actionEl) {
       const action = actionEl.getAttribute('data-aoc-action');
+      if (action !== 'set-reveal') {
+        hideAstroTip(true);
+      }
       const val = actionEl.getAttribute('data-aoc-value');
       const slotKey = actionEl.getAttribute('data-aoc-slot');
       const stackId = actionEl.getAttribute('data-aoc-stack');
@@ -2687,6 +2954,10 @@ function createCraftingWorkbench(options) {
         state.revealMode = val === 'open' ? 'open' : 'blackbox';
         saveAocPrefs({ revealMode: state.revealMode }, win);
         renderAll();
+        if (state.astroTipTargetEl && state.astroTipTargetEl.isConnected && $astroTip && $astroTip.classList.contains('aoc-tip-visible')) {
+          $astroTip.innerHTML = renderAstroTipMarkup(state.astroTipTargetEl);
+          positionAstroTip(state.astroTipTargetEl);
+        }
         if (state.flyoutItemKey && $flyout.classList.contains('aoc-flyout-visible')) {
           const allSlotItems = ['primary', 'secondary', 'medium', 'catalyst'].reduce(
             (acc, k) => acc.concat(normalizeSlotItems(state.slots[k])),
@@ -2920,11 +3191,45 @@ function createCraftingWorkbench(options) {
     // Direct click on a material tile assigns to active/next empty slot
     const cardEl = ev.target && ev.target.closest ? ev.target.closest('.aoc-inv-card[data-aoc-stack]') : null;
     if (cardEl) {
+      hideAstroTip(true);
       const found = findInventoryByStackId(cardEl.getAttribute('data-aoc-stack'));
       if (found) {
         assignItemToSlot(pickAutoTargetSlot(), found);
       }
       return;
+    }
+
+    // Tap / click on an astrolabe star, luminary glyph, extra satellite, or chord anchor node
+    const astroTarget = ev.target && ev.target.closest ? ev.target.closest('.aoc-astro-target[data-aoc-astro-kind]') : null;
+    if (astroTarget && !state.expandedSlot) {
+      const targetKey = getAstroTargetKey(astroTarget);
+      if (state.astroTipPinned && state.astroFocusKey === targetKey && $astroTip && $astroTip.classList.contains('aoc-tip-visible')) {
+        hideAstroTip(true);
+        return;
+      }
+      const hasOpenMobileSheet = isMobileViewport() && Boolean(state.drawerOpen || state.previewDrawerOpen || state.inspectorOpen);
+      if (hasOpenMobileSheet) {
+        state.drawerOpen = false;
+        state.previewDrawerOpen = false;
+        state.inspectorOpen = false;
+        state.pendingTargetSlot = null;
+        renderAll();
+        const refreshedTarget = targetKey.startsWith('star:')
+          ? $arena.querySelector('.aoc-astro-target[data-aoc-star="' + targetKey.slice(5) + '"]')
+          : (targetKey.startsWith('luminary:')
+              ? $arena.querySelector('.aoc-astro-target[data-aoc-luminary="' + targetKey.slice(9) + '"]')
+              : astroTarget);
+        setAstrolabeZoom(true);
+        showAstroTip(refreshedTarget || astroTarget, true);
+        return;
+      }
+      setAstrolabeZoom(true);
+      showAstroTip(astroTarget, true);
+      return;
+    }
+
+    if (($astroTip && $astroTip.classList.contains('aoc-tip-visible')) || ($arena && $arena.querySelector('.aoc-stage-wrap.is-astro-zoomed'))) {
+      hideAstroTip(true);
     }
 
     // Mobile outside-sheet tap dismisses open bottom drawers cleanly
@@ -2974,6 +3279,29 @@ function createCraftingWorkbench(options) {
   }
 
   overlay.addEventListener('mouseover', (ev) => {
+    if (!isMobileViewport() && !state.expandedSlot) {
+      const astroTarget = ev.target && ev.target.closest ? ev.target.closest('.aoc-astro-target[data-aoc-astro-kind]') : null;
+      if (astroTarget) {
+        if (!ev.relatedTarget || !astroTarget.contains(ev.relatedTarget)) {
+          setAstrolabeZoom(true);
+          if (!state.astroTipPinned) {
+            showAstroTip(astroTarget, false);
+          }
+        }
+        return;
+      }
+      const discHit = ev.target && ev.target.closest ? ev.target.closest('.aoc-astro-disc-hit') : null;
+      if (discHit) {
+        setAstrolabeZoom(true);
+        if (!state.astroTipPinned) {
+          hideAstroTip(false);
+        }
+        return;
+      }
+      if (!state.astroTipPinned) {
+        hideAstroTip(true);
+      }
+    }
     const resolved = resolveFlyoutTargetFromEvent(ev.target);
     if (!resolved) return;
     if (ev.relatedTarget && resolved.anchor.contains(ev.relatedTarget)) return;
@@ -2981,6 +3309,28 @@ function createCraftingWorkbench(options) {
   });
 
   overlay.addEventListener('mouseout', (ev) => {
+    if (!isMobileViewport()) {
+      const fromAstro = ev.target && ev.target.closest
+        ? ev.target.closest('.aoc-astro-target[data-aoc-astro-kind], .aoc-astro-disc-hit')
+        : null;
+      if (fromAstro) {
+        const toTarget = ev.relatedTarget && ev.relatedTarget.closest
+          ? ev.relatedTarget.closest('.aoc-astro-target[data-aoc-astro-kind]')
+          : null;
+        const toDisc = ev.relatedTarget && ev.relatedTarget.closest
+          ? ev.relatedTarget.closest('.aoc-astro-disc-hit')
+          : null;
+        if (toTarget) {
+          // Moving onto another star/glyph target; mouseover transitions tooltip seamlessly
+        } else if (toDisc) {
+          if (!state.astroTipPinned) {
+            hideAstroTip(false);
+          }
+        } else if (!state.astroTipPinned) {
+          hideAstroTip(true);
+        }
+      }
+    }
     const resolved = resolveFlyoutTargetFromEvent(ev.target);
     if (!resolved) return;
     if (ev.relatedTarget && resolved.anchor.contains(ev.relatedTarget)) return;
@@ -3034,6 +3384,7 @@ function createCraftingWorkbench(options) {
   // HTML5 Drag & Drop from Inventory Tile onto Any Satellite Crystal Slot
   overlay.addEventListener('dragstart', (ev) => {
     hideItemFlyout(true);
+    hideAstroTip(true);
     const cardEl = ev.target && ev.target.closest ? ev.target.closest('.aoc-inv-card[data-aoc-stack]') : null;
     if (!cardEl || !ev.dataTransfer) return;
     if (cardEl.getAttribute('draggable') !== 'true' || cardEl.getAttribute('data-aoc-exhausted') === 'true') {
@@ -3137,6 +3488,10 @@ function createCraftingWorkbench(options) {
 
   function onKeyDown(ev) {
     if (!state.open || ev.key !== 'Escape') return;
+    if ($astroTip && $astroTip.classList.contains('aoc-tip-visible')) {
+      hideAstroTip(true);
+      return;
+    }
     if ($flyout.classList.contains('aoc-flyout-visible')) {
       hideItemFlyout(true);
       return;
@@ -3171,6 +3526,7 @@ function createCraftingWorkbench(options) {
     const mobile = isMobileViewport();
     if (state.lastMobileViewport === mobile) return;
     state.lastMobileViewport = mobile;
+    hideAstroTip(true);
     if (mobile) {
       if (state.expandedSlot) {
         state.pendingTargetSlot = state.expandedSlot;
@@ -3210,6 +3566,7 @@ function createCraftingWorkbench(options) {
     state.expandedSlot = null;
     state.pendingTargetSlot = null;
     hideItemFlyout(true);
+    hideAstroTip(true);
     renderAll();
     try { onOpenStateChange(true); } catch (_) {}
   }
@@ -3221,6 +3578,7 @@ function createCraftingWorkbench(options) {
     }
     cancelLongPressTimer();
     hideItemFlyout(true);
+    hideAstroTip(true);
     state.open = false;
     state.drawerOpen = false;
     state.previewDrawerOpen = false;
@@ -3283,6 +3641,7 @@ function createCraftingWorkbench(options) {
       if (state.dropPulseTimer) clearTimeout(state.dropPulseTimer);
       if (state.sealCloseTimer) clearTimeout(state.sealCloseTimer);
       clearFlyoutTimers();
+      hideAstroTip(true);
       cancelLongPressTimer();
       overlay.removeEventListener('load', onThumbImgLoad, true);
       overlay.removeEventListener('error', onThumbImgError, true);

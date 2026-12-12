@@ -585,11 +585,31 @@ async function runScenario(browser, config) {
   assert.equal(livingCheck.sameSvg, true, name + ': astrolabe SVG root must persist in-place across drops');
   assert.equal(livingCheck.sameBezel, true, name + ': Rank 0 bezel must persist without resetting precession timeline');
   assert.equal(livingCheck.sameDial, true, name + ': Rank 0 dial must persist so CSS rotation transition plays smoothly');
-  assert.equal(livingCheck.r0Diff, '1', name + ': Rank 0 must step back to dof-diff=1 when Rank 1 awakens');
-  assert.equal(livingCheck.r1Awakening, true, name + ': Rank 1 must trigger rack-focus awakening on 0->1 ascent');
+  assert.equal(livingCheck.r0Diff, '0', name + ': C+ astrolabe Rank 0 must stay razor-sharp (dof-diff=0)');
+  assert.equal(livingCheck.r1Awakening, true, name + ': Rank 1 must trigger awakening animation on 0->1 ascent');
   assert.equal(livingCheck.soulBeforeRank0, true, name + ': discipline soul layer must sit as backdrop before rank0');
   assert.equal(livingCheck.soulDiff, '1', name + ': discipline soul backdrop must step back to dof-diff=1 when depth=1');
   assert.ok(livingCheck.soulOpAfter < livingCheck.soulOpBefore, name + ': discipline soul opacity must recede on material drop');
+
+  // C+ Astrolabe Optics Check: zero DOF blur filter on rank0..rank4 & isolated tethers layer
+  const crispOpticsCheck = await page.evaluate(() => {
+    const rankKeys = ['rank0', 'rank1', 'rank2', 'rank3', 'rank4'];
+    const anyRankBlurred = rankKeys.some((k) => {
+      const el = document.querySelector('[data-aoc-layer="' + k + '"]');
+      return !el || el.getAttribute('data-aoc-dof-diff') !== '0' || Boolean(el.getAttribute('filter'));
+    });
+    return {
+      anyRankBlurred,
+      hasTethersLayer: Boolean(document.querySelector('[data-aoc-layer="tethers"]')),
+      starCount: document.querySelectorAll('.aoc-astrolabe-svg [data-aoc-astro-kind="star"]').length,
+      lumCount: document.querySelectorAll('.aoc-astrolabe-svg [data-aoc-astro-kind="luminary"]').length
+    };
+  });
+  assert.equal(crispOpticsCheck.anyRankBlurred, false, name + ': rank0..rank4 must never have DOF blur filter');
+  assert.equal(crispOpticsCheck.hasTethersLayer, true, name + ': corner tethers must sit in dedicated unscaled layer');
+  assert.equal(crispOpticsCheck.starCount, 26, name + ': all 26 stars must have interactive targets');
+  assert.equal(crispOpticsCheck.lumCount, 7, name + ': all 7 luminary glyphs must have interactive targets');
+
   const phantom = page.locator('.aoc-sigil-phantom-main');
   await phantom.waitFor({ state: 'attached' });
   const sigilMetrics = await page.evaluate(() => {
@@ -614,6 +634,98 @@ async function runScenario(browser, config) {
   assert.deepEqual(astrolabeRectAfter, astrolabeRectBefore, name + ': material drop must not displace the astrolabe');
   await page.waitForTimeout(1000);
   assert.equal(await page.locator('.aoc-sigil-phantom').count(), 0, name + ': phantom must clean itself up');
+
+  // C+ Micro-Zoom & Star / Luminary Tooltip Verification (Desktop Hover vs Mobile Tap, Zero Corner-Orb Collision)
+  const astroTipEl = page.locator('[data-aoc-role="astro-tip"]');
+  const activeStarEl = page.locator('.aoc-astrolabe-svg .aoc-star-active[data-aoc-star="潜日星"]');
+  assert.equal(await activeStarEl.count(), 1, name + ': 晨露白银草 must light up 潜日星 on astrolabe');
+  if (!isMobile) {
+    await activeStarEl.hover();
+    await astroTipEl.waitFor({ state: 'visible', timeout: 2000 });
+    await page.waitForTimeout(330);
+    const desktopAstroCheck = await page.evaluate(() => {
+      const wrap = document.querySelector('.aoc-stage-wrap');
+      const tip = document.querySelector('[data-aoc-role="astro-tip"]');
+      const bezel = document.querySelector('.aoc-astro-bezel');
+      const tr = tip.getBoundingClientRect();
+      const br = bezel.getBoundingClientRect();
+      const cx = br.left + br.width / 2;
+      const cy = br.top + br.height / 2;
+      const bezelRadius = br.width / 2;
+      const orbs = Array.from(document.querySelectorAll('.aoc-slot-orb'));
+      const orbChecks = orbs.map((orb) => {
+        const sphere = orb.querySelector('.aoc-orb-sphere') || orb;
+        const sr = sphere.getBoundingClientRect();
+        const ocx = sr.left + sr.width / 2;
+        const ocy = sr.top + sr.height / 2;
+        const dist = Math.hypot(ocx - cx, ocy - cy);
+        const centerHit = document.elementFromPoint(Math.round(ocx), Math.round(ocy));
+        return {
+          slot: orb.getAttribute('data-aoc-slot'),
+          clearancePx: dist - (bezelRadius + sr.width / 2),
+          clickable: Boolean(centerHit && orb.contains(centerHit))
+        };
+      });
+      return {
+        zoomed: wrap.classList.contains('is-astro-zoomed'),
+        text: tip.textContent,
+        styleLeft: tip.style.left,
+        styleTop: tip.style.top,
+        left: tr.left,
+        right: tr.right,
+        top: tr.top,
+        bottom: tr.bottom,
+        vw: window.innerWidth,
+        vh: window.innerHeight,
+        orbChecks
+      };
+    });
+    assert.equal(desktopAstroCheck.zoomed, true, name + ': hovering astrolabe star must activate micro-zoom');
+    assert.match(desktopAstroCheck.text, /潜日星/);
+    assert.match(desktopAstroCheck.text, /金曜主星/);
+    assert.match(desktopAstroCheck.text, /金丝芳泽/);
+    assert.match(desktopAstroCheck.text, /晨露白银草/);
+    assert.doesNotMatch(desktopAstroCheck.text, /寒热/, name + ': blackbox star tooltip must not leak numeric polarity');
+    assert.match(desktopAstroCheck.styleLeft, /^\d+px$/, name + ': astro-tip left must be integer px for WebView2 sharpness');
+    assert.match(desktopAstroCheck.styleTop, /^\d+px$/, name + ': astro-tip top must be integer px for WebView2 sharpness');
+    assert.ok(desktopAstroCheck.left >= 0 && desktopAstroCheck.right <= desktopAstroCheck.vw + 1, name + ': astro-tip overflowed horizontally');
+    assert.ok(desktopAstroCheck.top >= 0 && desktopAstroCheck.bottom <= desktopAstroCheck.vh + 1, name + ': astro-tip overflowed vertically');
+    for (const oc of desktopAstroCheck.orbChecks) {
+      assert.ok(oc.clearancePx > 4, name + ': zoomed astrolabe must not collide with corner orb ' + oc.slot + ' (clearance=' + oc.clearancePx.toFixed(1) + 'px)');
+      assert.equal(oc.clickable, true, name + ': corner orb ' + oc.slot + ' must remain unobstructed while astrolabe is zoomed');
+    }
+
+    // Hover luminary glyph -> seamless swap to luminary name & active star resonance
+    await page.locator('.aoc-astrolabe-svg .aoc-astro-glyph[data-aoc-luminary="venus"]').hover();
+    const lumTipText = await astroTipEl.textContent();
+    assert.match(lumTipText, /金曜/);
+    assert.match(lumTipText, /芬芳之硫与柔润之汞/);
+    assert.match(lumTipText, /潜日星/);
+  } else {
+    // Mobile 390x844: tap star -> shows crisp bounded tooltip; tap same star again -> dismisses cleanly
+    await closeDrawer();
+    await activeStarEl.click();
+    await astroTipEl.waitFor({ state: 'visible', timeout: 2000 });
+    const mobileAstroCheck = await page.evaluate(() => {
+      const tip = document.querySelector('[data-aoc-role="astro-tip"]');
+      const tr = tip.getBoundingClientRect();
+      return {
+        text: tip.textContent,
+        styleLeft: tip.style.left,
+        styleTop: tip.style.top,
+        left: tr.left,
+        right: tr.right,
+        vw: window.innerWidth
+      };
+    });
+    assert.match(mobileAstroCheck.text, /潜日星/);
+    assert.match(mobileAstroCheck.text, /晨露白银草/);
+    assert.match(mobileAstroCheck.styleLeft, /^\d+px$/);
+    assert.match(mobileAstroCheck.styleTop, /^\d+px$/);
+    assert.ok(mobileAstroCheck.left >= 0 && mobileAstroCheck.right <= mobileAstroCheck.vw + 1, name + ': mobile astro-tip overflowed 390px viewport');
+    await activeStarEl.click();
+    assert.equal(await page.locator('[data-aoc-role="astro-tip"].aoc-tip-visible').count(), 0, name + ': tapping focused star again on mobile must dismiss tooltip');
+  }
 
   const flyoutEl = page.locator('[data-aoc-role="item-flyout"]');
   if (!isMobile) {
@@ -1391,6 +1503,12 @@ async function runRealSkyScenario(browser) {
     Math.abs(starPoint.cx - decoX) > 1 || Math.abs(starPoint.cy - decoY) > 1,
     name + ': real-sky position must differ from the decorative layout (' + JSON.stringify(starPoint) + ')'
   );
+  await page.locator('[data-aoc-star="炽炬星"]').hover();
+  const realSkyStarTip = page.locator('[data-aoc-role="astro-tip"]');
+  await realSkyStarTip.waitFor({ state: 'visible', timeout: 2000 });
+  const realSkyTipText = await realSkyStarTip.textContent();
+  assert.match(realSkyTipText, /炽炬星/);
+  assert.match(realSkyTipText, /天穹实测：黄经/);
 
   // 4. Sky popover exposes the real-sky summary
   await page.locator('[data-aoc-role="sky-status"]').click();

@@ -29,6 +29,7 @@ const { composeBlackboxAndRiddle } = require('../src/core/riddleComposer.js');
 const { buildReactionActionText } = require('../src/core/actionTextBuilder.js');
 const { extractCraftCredentials } = require('../src/bridge/inventoryScanner.js');
 const { parseWorldTimeSignals, inferBasicWeatherType } = require('../src/bridge/astariaProvider.js');
+const { buildDisciplineStageModel, renderDisciplineStageSvg } = require('../src/ui/stageArt.js');
 
 function starSlot(starName, baseIdOverride) {
   const st = getStarInfo(starName);
@@ -321,4 +322,40 @@ test('v0.4.0 Multi-item slots allocation + Actor-isolated Grimoire proficiency &
   assert.equal(creds.byDiscipline.forging.tier, 0);
   assert.ok(creds.byDiscipline.alchemy.recognizedBonuses.length >= 2);
   assert.equal(JSON.stringify(statWithCreds), snap);
+});
+
+test('C+ Precision Astrolabe: zero DOF blur on celestial/chord layers, isolated corner tethers, recessed soul backdrop & 26-star/7-luminary hit targets', () => {
+  const slots4 = {
+    primary: starSlot('潜日星'),
+    secondary: starSlot('银侍星'),
+    medium: starSlot('月坠'),
+    catalyst: starSlot('守望星')
+  };
+  const reaction = evaluateCraftingReaction({
+    discipline: 'alchemy',
+    targetQuality: '稀有',
+    slots: slots4
+  });
+  const model = buildDisciplineStageModel('alchemy', reaction, slots4);
+  assert.equal(model.activeDepth, 4);
+
+  // All 5 celestial/chord layers must stay 100% razor-sharp (zero blur filter, zero step-back dofDiff)
+  for (const key of ['rank0', 'rank1', 'rank2', 'rank3', 'rank4']) {
+    assert.equal(model.layers[key].filterUrl, '', key + ' must have zero DOF blur filter');
+    assert.equal(model.layers[key].dofDiff, 0, key + ' must have dofDiff=0');
+  }
+  // Corner tethers isolated in dedicated unscaled layer; central discipline soul recedes cleanly
+  assert.ok(model.layers.tethers, 'tethers must be isolated in its own top-level layer');
+  assert.equal(model.layers.tethers.dofDiff, 0);
+  assert.equal(model.layers.soul.dofDiff, 4);
+  assert.ok(Number(model.layers.soul.opacity) <= 0.24, 'soul backdrop must recede when slots are filled');
+
+  const svg = renderDisciplineStageSvg('alchemy', reaction, slots4);
+  const starTargetMatches = svg.match(/data-aoc-astro-kind="star"/g) || [];
+  const lumTargetMatches = svg.match(/data-aoc-astro-kind="luminary"/g) || [];
+  const anchorTargetMatches = svg.match(/data-aoc-astro-kind="slot-anchor"/g) || [];
+  assert.equal(starTargetMatches.length, 26, 'all 26 named stars must render interactive hit targets');
+  assert.equal(lumTargetMatches.length, 7, 'all 7 luminary glyphs must render interactive hit targets');
+  assert.equal(anchorTargetMatches.length, 4, 'all 4 filled slots must render interactive chord anchor targets');
+  assert.match(svg, /class="aoc-astro-disc-hit"/);
 });
