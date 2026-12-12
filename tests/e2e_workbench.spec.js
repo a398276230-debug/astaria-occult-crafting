@@ -274,10 +274,25 @@ async function runScenario(browser, config) {
   const mode = await page.evaluate(() => window.__AOC_API__.getMode());
   assert.equal(mode, withAstariaLive ? 'astaria-live' : 'standalone-fallback', name + ': mode mismatch');
 
-  // Open workbench via floating launcher click
-  await page.locator('#aoc-floating-launcher').click();
-  await page.locator('#aoc-workbench-overlay.aoc-open').waitFor({ state: 'visible' });
-
+  // Open workbench via floating launcher (on mobile, simulate mobile-browser touch tap with 7px thumb roll + suppressed/delayed synthetic click)
+  if (viewport.width <= 959) {
+    await page.evaluate(() => {
+      const btn = document.getElementById('aoc-floating-launcher');
+      const r = btn.getBoundingClientRect();
+      const cx = Math.round(r.left + r.width / 2);
+      const cy = Math.round(r.top + r.height / 2);
+      btn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: cx, clientY: cy }));
+      window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: cx + 6, clientY: cy + 4 }));
+      window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, pointerId: 7, pointerType: 'touch', isPrimary: true, clientX: cx + 6, clientY: cy + 4 }));
+    });
+    await page.locator('#aoc-workbench-overlay.aoc-open').waitFor({ state: 'visible' });
+    // Verify trailing synthetic click within dedupe window does NOT accidentally close it right back
+    await page.evaluate(() => document.getElementById('aoc-floating-launcher').click());
+    assert.equal(await page.locator('#aoc-workbench-overlay.aoc-open').count(), 1, name + ': trailing synthetic click must be deduped');
+  } else {
+    await page.locator('#aoc-floating-launcher').click();
+    await page.locator('#aoc-workbench-overlay.aoc-open').waitFor({ state: 'visible' });
+  }
   // Verify default Obsidian theme, zero inline onerror handlers, and zero legacy checkboxes
   const shellMeta = await page.evaluate(() => {
     const ov = document.getElementById('aoc-workbench-overlay');
@@ -345,27 +360,29 @@ async function runScenario(browser, config) {
     assert.ok(Math.abs(barAlign.qualCy - barAlign.qtyCy) <= 1.5, name + ': target quality select misaligned vertically with qty input (' + JSON.stringify(barAlign) + ')');
   }
 
-  // Verify stage-tray NEVER overlaps arena slots, target-bar, or mobile preview rail
+  // Verify stage-tray NEVER overlaps arena slots, target-bar, or footer, and mobile preview starts collapsed in drawer
   const stackNoOverlap = await page.evaluate(() => {
     const arenaR = document.querySelector('[data-aoc-role="arena"]').getBoundingClientRect();
     const trayR = document.querySelector('[data-aoc-role="stage-tray"]').getBoundingClientRect();
     const targetR = document.querySelector('[data-aoc-role="target-bar"]').getBoundingClientRect();
     const previewR = document.querySelector('[data-aoc-section="preview"]').getBoundingClientRect();
+    const footerR = document.querySelector('[data-aoc-section="footer"]').getBoundingClientRect();
     return {
       arenaBottom: arenaR.bottom,
       trayTop: trayR.top,
       trayBottom: trayR.bottom,
       targetTop: targetR.top,
       targetBottom: targetR.bottom,
-      previewTop: previewR.top
+      previewHeight: previewR.height,
+      footerTop: footerR.top
     };
   });
   assert.ok(stackNoOverlap.arenaBottom <= stackNoOverlap.trayTop + 4, name + ': arena overlapped stage-tray (' + JSON.stringify(stackNoOverlap) + ')');
   assert.ok(stackNoOverlap.trayBottom <= stackNoOverlap.targetTop + 2, name + ': stage-tray overlapped target-bar (' + JSON.stringify(stackNoOverlap) + ')');
   if (viewport.width <= 959) {
-    assert.ok(stackNoOverlap.targetBottom <= stackNoOverlap.previewTop + 2, name + ': mobile target-bar overlapped preview rail (' + JSON.stringify(stackNoOverlap) + ')');
+    assert.equal(stackNoOverlap.previewHeight, 0, name + ': mobile preview must be collapsed into drawer by default (' + JSON.stringify(stackNoOverlap) + ')');
+    assert.ok(stackNoOverlap.targetBottom <= stackNoOverlap.footerTop + 2, name + ': mobile target-bar overlapped footer (' + JSON.stringify(stackNoOverlap) + ')');
   }
-
   // Test 4-discipline graphical switch, animated stage SVG swap & updated produce labels
   await page.locator('[data-aoc-action="set-discipline"][data-aoc-value="forging"]').click();
   assert.equal(
@@ -683,6 +700,12 @@ async function runScenario(browser, config) {
   await page.locator('.aoc-inv-card[data-aoc-item="晨露白银草"] [data-aoc-action="assign-slot"][data-aoc-slot="primary"]').click();
   await page.locator('.aoc-slot-orb[data-aoc-slot="primary"]').click();
   await page.locator('[data-aoc-role="slot-stage-panel"]').waitFor({ state: 'visible' });
+  const panelAlpha = await page.locator('[data-aoc-role="slot-stage-panel"]').evaluate((el) => {
+    const bg = getComputedStyle(el).backgroundColor || '';
+    const m = bg.match(/rgba?\([^,]+,[^,]+,[^,]+(?:,\s*([0-9.]+))?\)/);
+    return m ? (m[1] != null ? parseFloat(m[1]) : 1) : 0;
+  });
+  assert.ok(panelAlpha >= 0.8, name + ': slot-stage-panel background opacity must be >= 0.8 for legibility, got ' + panelAlpha);
   assert.equal(
     await page.locator('[data-aoc-role="slot-stage-panel"] .aoc-slot-chip[data-aoc-slot="primary"]').count(),
     2,
@@ -756,6 +779,11 @@ async function runScenario(browser, config) {
 
   // Toggle to Open Mode and verify vertical TriPrima tubes + dcMod card + breakdown + polarization masteryShift + slide-over inspector drawer
   await page.locator('[data-aoc-action="set-reveal"][data-aoc-value="open"]').click();
+  if (isMobile) {
+    assert.equal(await page.locator('[data-aoc-section="preview"]').isVisible(), false, name + ': mobile preview drawer must start collapsed');
+    await page.locator('[data-aoc-action="toggle-preview-drawer"]').click();
+    await page.locator('[data-aoc-section="preview"].aoc-preview-drawer-open').waitFor({ state: 'visible' });
+  }
   const previewOpen = await page.locator('[data-aoc-section="preview"]').textContent();
   assert.match(previewOpen, /明牌算子与\s*DC\s*修正解析/);
   assert.match(previewOpen, /硫 S/);
@@ -766,6 +794,37 @@ async function runScenario(browser, config) {
   assert.match(previewOpen, /精益线 -1/);
   assert.equal(await page.locator('[data-aoc-role="open-dc-breakdown"]').count(), 1, name + ': open-dc-breakdown subtitle must render');
   assert.match(await page.locator('[data-aoc-role="open-dc-breakdown"]').textContent(), /仪式\s*(?:[+-]\d+|±0)/);
+
+  // Verify TriPrima gauge columns never collide/overlap horizontally or vertically
+  const gaugeCollision = await page.evaluate(() => {
+    const cols = Array.from(document.querySelectorAll('.aoc-gauges-rail .aoc-gauge-col')).map((el) => el.getBoundingClientRect());
+    for (let i = 0; i < cols.length; i++) {
+      for (let j = i + 1; j < cols.length; j++) {
+        const a = cols[i];
+        const b = cols[j];
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (overlapX > 1 && overlapY > 1) return { collided: true, a, b };
+      }
+    }
+    const labels = Array.from(document.querySelectorAll('.aoc-gauges-rail .aoc-gauge-meta')).map((el) => el.getBoundingClientRect());
+    for (let i = 0; i < labels.length; i++) {
+      for (let j = i + 1; j < labels.length; j++) {
+        const a = labels[i];
+        const b = labels[j];
+        const overlapX = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+        const overlapY = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (overlapX > 1 && overlapY > 1) return { collided: true, a, b };
+      }
+    }
+    return { collided: false, count: cols.length };
+  });
+  assert.equal(gaugeCollision.collided, false, name + ': TriPrima gauges/labels collided (' + JSON.stringify(gaugeCollision) + ')');
+
+  if (isMobile) {
+    await page.locator('[data-aoc-action="close-preview-drawer"]').click();
+    assert.equal(await page.locator('[data-aoc-section="preview"]').isVisible(), false, name + ': mobile preview drawer must close cleanly');
+  }
 
   // Open slide-over inspector drawer and verify operators + ledger reconciliation + action preview render cleanly
   await page.locator('[data-aoc-section="footer"] [data-aoc-action="toggle-inspector"]').click();
@@ -778,7 +837,9 @@ async function runScenario(browser, config) {
   assert.equal(await page.locator('[data-aoc-ledger="dc-summary"]').count(), 1, name + ': dc-summary ledger card must render');
   assert.equal(await page.locator('[data-aoc-ledger="mastery-shift"]').count(), 1, name + ': mastery-shift ledger card must render');
   await page.locator('[data-aoc-section="inspector"] [data-aoc-action="toggle-inspector"]').click();
-  // Verify custom prompt settings popover (modern role="switch" + localStorage persistence)
+  // Verify gear icon on settings button + custom prompt settings popover (modern role="switch" + localStorage persistence)
+  const settingsGearHtml = await page.locator('[data-aoc-action="toggle-settings-popover"]').innerHTML();
+  assert.match(settingsGearHtml, /1\.65\s+1\.65/, name + ': settings button must use 8-tooth gear SVG icon');
   await page.locator('[data-aoc-action="toggle-settings-popover"]').click();
   await page.locator('[data-aoc-section="settings-popover"].aoc-visible').waitFor({ state: 'visible' });
   assert.match(await page.locator('.aoc-version-number').textContent(), /v0\.4\.2/, name + ': version card must show current build version');

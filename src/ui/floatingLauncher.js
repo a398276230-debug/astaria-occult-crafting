@@ -15,7 +15,7 @@ function createFloatingLauncher(options) {
   const onToggle = (options && options.onToggle) || onOpen;
   const isOpenFn = (options && options.isOpen) || function () { return false; };
 
-  if (!win || !doc || !doc.body) {
+  if (!win || !doc) {
     return {
       updateTheme() {},
       updateModeBadge() {},
@@ -75,21 +75,39 @@ function createFloatingLauncher(options) {
     return vw <= 959 ? 40 : 44;
   }
 
+  function readViewportBox() {
+    const vv = win.visualViewport;
+    const docEl = doc.documentElement;
+    const rawW = (vv && vv.width > 0 ? vv.width : 0) || win.innerWidth || (docEl && docEl.clientWidth) || 1280;
+    const rawH = (vv && vv.height > 0 ? vv.height : 0) || win.innerHeight || (docEl && docEl.clientHeight) || 800;
+    const offsetLeft = vv && Number.isFinite(vv.offsetLeft) ? Math.max(0, Math.round(vv.offsetLeft)) : 0;
+    const offsetTop = vv && Number.isFinite(vv.offsetTop) ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+    return {
+      vw: Math.max(200, Math.round(rawW)),
+      vh: Math.max(200, Math.round(rawH)),
+      offsetLeft,
+      offsetTop
+    };
+  }
+
   function applyClampedPosition(pos) {
-    const vw = Math.round(win.innerWidth || 1280);
-    const vh = Math.round(win.innerHeight || 800);
+    const { vw, vh, offsetLeft, offsetTop } = readViewportBox();
     const size = resolveLauncherSize(vw);
     const isNarrow = vw <= 959;
     const marginX = isNarrow ? 12 : 18;
     const marginBottom = isNarrow ? 116 : 92;
     const minEdge = 8;
-    const defaultX = Math.max(minEdge, vw - size - marginX);
-    const defaultY = Math.max(minEdge, vh - size - marginBottom);
+    const minX = offsetLeft + minEdge;
+    const maxX = Math.max(minX, offsetLeft + vw - size - minEdge);
+    const minY = offsetTop + minEdge;
+    const maxY = Math.max(minY, offsetTop + vh - size - minEdge);
+    const defaultX = aocClamp(offsetLeft + vw - size - marginX, minX, maxX);
+    const defaultY = aocClamp(offsetTop + vh - size - marginBottom, minY, maxY);
     const x = pos && Number.isFinite(pos.x)
-      ? aocClamp(Math.round(pos.x), minEdge, Math.max(minEdge, vw - size - minEdge))
+      ? aocClamp(Math.round(pos.x), minX, maxX)
       : defaultX;
     const y = pos && Number.isFinite(pos.y)
-      ? aocClamp(Math.round(pos.y), minEdge, Math.max(minEdge, vh - size - minEdge))
+      ? aocClamp(Math.round(pos.y), minY, maxY)
       : defaultY;
     btn.style.left = x + 'px';
     btn.style.top = y + 'px';
@@ -101,66 +119,175 @@ function createFloatingLauncher(options) {
     : null;
   let currentPos = applyClampedPosition(savedUserPos);
 
-  // Pointer drag with 5px threshold + pointercancel safety + synthetic click suppression
+  // Mobile-browser safe tap + drag state machine:
+  // - Never call setPointerCapture on pointerdown before drag threshold (iOS Safari / mobile browsers drop synthetic click).
+  // - Use 10px Euclidean slop for touch/pen so thumb pad roll doesn't get misclassified as a drag.
+  // - Fire toggle directly on touch pointerup / touchend and dedupe trailing synthetic click within 420ms.
+  const TAP_DEDUPE_MS = 420;
   let dragging = false;
+  let activePointerId = null;
+  let activePointerType = 'mouse';
+  let pointerCaptured = false;
   let moved = false;
   let startX = 0;
   let startY = 0;
   let origX = 0;
   let origY = 0;
+  let lastDirectToggleAt = 0;
+  let suppressClickUntil = 0;
+
+  let touchTracking = false;
+  let touchMoved = false;
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let touchOrigX = 0;
+  let touchOrigY = 0;
+
+  function dragThresholdFor(pointerType) {
+    return pointerType === 'mouse' ? 5 : 10;
+  }
+
+  function triggerDirectToggle() {
+    const now = Date.now();
+    if (now - lastDirectToggleAt < TAP_DEDUPE_MS) return;
+    lastDirectToggleAt = now;
+    onToggle();
+  }
+
+  function releaseCaptureSafe(pointerId) {
+    if (!pointerCaptured || pointerId == null) return;
+    pointerCaptured = false;
+    try {
+      btn.releasePointerCapture(pointerId);
+    } catch (_) {}
+  }
 
   function onPointerDown(ev) {
-    if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+    if (ev.isPrimary === false) return;
+    if (ev.button != null && ev.button !== 0 && ev.pointerType === 'mouse') return;
+    if (ev.stopPropagation) ev.stopPropagation();
     dragging = true;
+    activePointerId = ev.pointerId != null ? ev.pointerId : null;
+    activePointerType = ev.pointerType || 'mouse';
+    pointerCaptured = false;
     moved = false;
     startX = ev.clientX;
     startY = ev.clientY;
     const rect = btn.getBoundingClientRect();
     origX = Math.round(rect.left);
     origY = Math.round(rect.top);
-    try {
-      btn.setPointerCapture(ev.pointerId);
-    } catch (_) {}
   }
 
   function onPointerMove(ev) {
     if (!dragging) return;
+    if (activePointerId != null && ev.pointerId != null && ev.pointerId !== activePointerId) return;
     const dx = ev.clientX - startX;
     const dy = ev.clientY - startY;
-    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+    if (!moved && Math.hypot(dx, dy) > dragThresholdFor(activePointerType)) {
       moved = true;
+      if (activePointerId != null && typeof btn.setPointerCapture === 'function') {
+        try {
+          btn.setPointerCapture(activePointerId);
+          pointerCaptured = true;
+        } catch (_) {}
+      }
     }
     if (moved) {
+      if (ev.cancelable && ev.preventDefault) ev.preventDefault();
       currentPos = applyClampedPosition({ x: origX + dx, y: origY + dy });
     }
   }
 
-  function finishPointerSession(ev, persist) {
+  function onPointerUp(ev) {
     if (!dragging) return;
+    if (activePointerId != null && ev && ev.pointerId != null && ev.pointerId !== activePointerId) return;
+    const wasMoved = moved;
+    const pType = (ev && ev.pointerType) || activePointerType;
+    const pId = ev && ev.pointerId != null ? ev.pointerId : activePointerId;
     dragging = false;
-    if (ev && ev.pointerId != null) {
-      try {
-        btn.releasePointerCapture(ev.pointerId);
-      } catch (_) {}
-    }
-    if (persist && moved) {
+    moved = false;
+    activePointerId = null;
+    releaseCaptureSafe(pId);
+
+    if (wasMoved) {
+      suppressClickUntil = Date.now() + TAP_DEDUPE_MS;
       savedUserPos = { x: currentPos.x, y: currentPos.y };
       saveAocPrefs({ launcherPos: savedUserPos }, win);
+      return;
     }
-  }
-
-  function onPointerUp(ev) {
-    finishPointerSession(ev, true);
+    if (pType && pType !== 'mouse') {
+      triggerDirectToggle();
+    }
   }
 
   function onPointerCancel(ev) {
-    finishPointerSession(ev, false);
+    if (!dragging) return;
+    const pId = ev && ev.pointerId != null ? ev.pointerId : activePointerId;
+    dragging = false;
     moved = false;
+    activePointerId = null;
+    releaseCaptureSafe(pId);
+  }
+
+  // Legacy / mobile-browser touch fallback when PointerEvent click synthesis is suppressed by host drawers
+  function onTouchStart(ev) {
+    if (ev.stopPropagation) ev.stopPropagation();
+    if (dragging) return; // PointerEvent session already active
+    const t = ev.touches && ev.touches[0];
+    if (!t) return;
+    touchTracking = true;
+    touchMoved = false;
+    touchStartX = t.clientX;
+    touchStartY = t.clientY;
+    const rect = btn.getBoundingClientRect();
+    touchOrigX = Math.round(rect.left);
+    touchOrigY = Math.round(rect.top);
+  }
+
+  function onTouchMove(ev) {
+    if (!touchTracking || dragging) return;
+    const t = ev.touches && ev.touches[0];
+    if (!t) return;
+    const dx = t.clientX - touchStartX;
+    const dy = t.clientY - touchStartY;
+    if (!touchMoved && Math.hypot(dx, dy) > 10) {
+      touchMoved = true;
+    }
+    if (touchMoved) {
+      if (ev.cancelable && ev.preventDefault) ev.preventDefault();
+      currentPos = applyClampedPosition({ x: touchOrigX + dx, y: touchOrigY + dy });
+    }
+  }
+
+  function onTouchEnd(ev) {
+    if (ev.stopPropagation) ev.stopPropagation();
+    if (!touchTracking) return;
+    const wasMoved = touchMoved;
+    touchTracking = false;
+    touchMoved = false;
+    if (wasMoved) {
+      suppressClickUntil = Date.now() + TAP_DEDUPE_MS;
+      savedUserPos = { x: currentPos.x, y: currentPos.y };
+      saveAocPrefs({ launcherPos: savedUserPos }, win);
+      return;
+    }
+    triggerDirectToggle();
+  }
+
+  function onTouchCancel() {
+    touchTracking = false;
+    touchMoved = false;
   }
 
   function onClick(ev) {
-    if (moved) {
+    const now = Date.now();
+    if (moved || now < suppressClickUntil) {
       moved = false;
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
+    if (now - lastDirectToggleAt < TAP_DEDUPE_MS) {
       ev.preventDefault();
       ev.stopPropagation();
       return;
@@ -173,13 +300,33 @@ function createFloatingLauncher(options) {
   }
 
   btn.addEventListener('pointerdown', onPointerDown);
-  btn.addEventListener('pointermove', onPointerMove);
-  btn.addEventListener('pointerup', onPointerUp);
-  btn.addEventListener('pointercancel', onPointerCancel);
+  win.addEventListener('pointermove', onPointerMove);
+  win.addEventListener('pointerup', onPointerUp);
+  win.addEventListener('pointercancel', onPointerCancel);
+  btn.addEventListener('touchstart', onTouchStart, { passive: true });
+  btn.addEventListener('touchmove', onTouchMove, { passive: false });
+  btn.addEventListener('touchend', onTouchEnd);
+  btn.addEventListener('touchcancel', onTouchCancel);
   btn.addEventListener('click', onClick);
   win.addEventListener('resize', onResize);
+  if (win.visualViewport && typeof win.visualViewport.addEventListener === 'function') {
+    win.visualViewport.addEventListener('resize', onResize);
+  }
 
-  doc.body.appendChild(btn);
+  let pendingDomReady = null;
+  if (doc.body) {
+    doc.body.appendChild(btn);
+  } else {
+    pendingDomReady = () => {
+      pendingDomReady = null;
+      const mountRoot = doc.body || doc.documentElement;
+      if (mountRoot && !btn.parentNode) {
+        mountRoot.appendChild(btn);
+        currentPos = applyClampedPosition(savedUserPos);
+      }
+    };
+    doc.addEventListener('DOMContentLoaded', pendingDomReady, { once: true });
+  }
 
   // Optional read-only HUD applet registration when AstariaWeather.ui is present
   let hudAppletRegistered = false;
@@ -241,12 +388,23 @@ function createFloatingLauncher(options) {
       syncAriaLabel();
     },
     destroy() {
+      if (pendingDomReady) {
+        doc.removeEventListener('DOMContentLoaded', pendingDomReady);
+        pendingDomReady = null;
+      }
       btn.removeEventListener('pointerdown', onPointerDown);
-      btn.removeEventListener('pointermove', onPointerMove);
-      btn.removeEventListener('pointerup', onPointerUp);
-      btn.removeEventListener('pointercancel', onPointerCancel);
+      win.removeEventListener('pointermove', onPointerMove);
+      win.removeEventListener('pointerup', onPointerUp);
+      win.removeEventListener('pointercancel', onPointerCancel);
+      btn.removeEventListener('touchstart', onTouchStart);
+      btn.removeEventListener('touchmove', onTouchMove);
+      btn.removeEventListener('touchend', onTouchEnd);
+      btn.removeEventListener('touchcancel', onTouchCancel);
       btn.removeEventListener('click', onClick);
       win.removeEventListener('resize', onResize);
+      if (win.visualViewport && typeof win.visualViewport.removeEventListener === 'function') {
+        win.visualViewport.removeEventListener('resize', onResize);
+      }
       if (btn.parentNode) {
         btn.parentNode.removeChild(btn);
       }

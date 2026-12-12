@@ -168,6 +168,7 @@ function createCraftingWorkbench(options) {
     searchQuery: '',
     invFilter: 'all',
     drawerOpen: false,
+    previewDrawerOpen: false,
     pendingTargetSlot: null,
     expandedSlot: null,
     lastRenderedExpandedSlot: null,
@@ -864,7 +865,7 @@ function createCraftingWorkbench(options) {
             renderAocIcon('eyeOpen', 12) + ' 明牌' +
           '</button>' +
         '</div>' +
-        '<button type="button" class="aoc-btn aoc-btn-icon' + (state.customPromptEnabled && state.customPromptText.trim() ? ' aoc-btn-active' : '') + (state.updateStatus && state.updateStatus.ok && state.updateStatus.hasUpdate && state.updateStatus.sameLineSafe ? ' aoc-has-update-dot' : '') + '" data-aoc-action="toggle-settings-popover" aria-label="自定义提示词设置" title="自定义叙事提示词设置">' +
+        '<button type="button" class="aoc-btn aoc-btn-icon' + (state.customPromptEnabled && state.customPromptText.trim() ? ' aoc-btn-active' : '') + (state.updateStatus && state.updateStatus.ok && state.updateStatus.hasUpdate && state.updateStatus.sameLineSafe ? ' aoc-has-update-dot' : '') + '" data-aoc-action="toggle-settings-popover" aria-label="界面、提示词与更新设置" title="界面、提示词与更新设置">' +
           renderAocIcon('settings', 14) +
         '</button>' +
         '<button type="button" class="aoc-btn aoc-btn-icon" data-aoc-action="refresh-inv" title="只读刷新背包">' +
@@ -1847,44 +1848,63 @@ function createCraftingWorkbench(options) {
     const lH = reaction.ready ? Math.max(lPct > 0 ? 10 : 4, lPct) : 6;
 
     $preview.setAttribute('data-aoc-preview-mode', state.revealMode);
+    $preview.classList.toggle('aoc-preview-drawer-open', Boolean(state.previewDrawerOpen));
 
     const previewShell = getDisciplineShell(state.discipline);
     const triSub = previewShell.triPrimaSub || {};
+    const mobileCloseBtnHtml =
+      '<button type="button" class="aoc-btn aoc-btn-sm aoc-mobile-only" data-aoc-action="close-preview-drawer">' +
+        renderAocIcon('close', 13) + ' 收起' +
+      '</button>';
 
     const headHtml = isOpen
       ? '<div class="aoc-preview-head">' +
-          '<span class="aoc-preview-title">' + renderAocIcon('eyeOpen', 13) + ' 明牌算子与 DC 修正解析</span>' +
-          '<span class="aoc-badge' + (tp.inGoldenMercuryBand ? ' aoc-badge-good' : '') + '">' +
-            (reaction.mutationMeta && reaction.mutationMeta.name ? aocEscapeHtml(reaction.mutationMeta.name) : (tp.inGoldenMercuryBand ? aocEscapeHtml(previewShell.goldenBandTitle) : '三原素分布')) +
-          '</span>' +
+          '<div class="aoc-preview-head-main">' +
+            '<span class="aoc-preview-title">' + renderAocIcon('eyeOpen', 13) + ' 明牌算子与 DC 修正解析</span>' +
+            '<span class="aoc-badge' + (tp.inGoldenMercuryBand ? ' aoc-badge-good' : '') + '">' +
+              (reaction.mutationMeta && reaction.mutationMeta.name ? aocEscapeHtml(reaction.mutationMeta.name) : (tp.inGoldenMercuryBand ? aocEscapeHtml(previewShell.goldenBandTitle) : '三原素分布')) +
+            '</span>' +
+          '</div>' +
+          mobileCloseBtnHtml +
         '</div>'
       : '<div class="aoc-preview-head">' +
-          '<span class="aoc-preview-title">' + renderAocIcon('eyeClosed', 13) + ' ' + aocEscapeHtml(previewShell.blackboxWindowTitle) + '</span>' +
-          '<span class="aoc-badge">盲测态</span>' +
+          '<div class="aoc-preview-head-main">' +
+            '<span class="aoc-preview-title">' + renderAocIcon('eyeClosed', 13) + ' ' + aocEscapeHtml(previewShell.blackboxWindowTitle) + '</span>' +
+            '<span class="aoc-badge">盲测态</span>' +
+          '</div>' +
+          mobileCloseBtnHtml +
         '</div>';
 
     const gaugesHtml =
       '<div class="aoc-gauges-rail">' +
-        '<div class="aoc-gauge-col">' +
+        '<div class="aoc-gauge-col" data-aoc-prima="sulfur">' +
           '<span class="aoc-gauge-val">' + (isOpen ? sPct + '%' : '') + '</span>' +
-          '<div class="aoc-gauge-tube"><div class="aoc-gauge-liquid aoc-liq-s" style="height:' + sH + '%;"></div></div>' +
-          '<span class="aoc-gauge-label">' + renderAocIcon('sulfur', 11) + (isOpen ? ' 硫 S · ' + aocEscapeHtml(triSub.sulfur || '') : ' 硫') + '</span>' +
+          '<div class="aoc-gauge-tube"><div class="aoc-gauge-liquid aoc-liq-s" style="--aoc-liq-fill:' + sH + '%;height:' + sH + '%;"></div></div>' +
+          '<div class="aoc-gauge-meta">' +
+            '<span class="aoc-gauge-label">' + renderAocIcon('sulfur', 11) + (isOpen ? ' 硫 S' : ' 硫') + '</span>' +
+            (isOpen && triSub.sulfur ? '<span class="aoc-gauge-sub">' + aocEscapeHtml(triSub.sulfur) + '</span>' : '') +
+          '</div>' +
         '</div>' +
-        '<div class="aoc-gauge-col">' +
+        '<div class="aoc-gauge-col" data-aoc-prima="mercury">' +
           '<span class="aoc-gauge-val">' + (isOpen ? mPct + '%' : '') + '</span>' +
           '<div class="aoc-gauge-tube">' +
             (isOpen ? '<div class="aoc-gauge-golden-band" title="25%-50% ' + aocEscapeHtml(previewShell.goldenBandTitle) + '区间"></div>' : '') +
-            '<div class="aoc-gauge-liquid aoc-liq-m" style="height:' + mH + '%;"></div>' +
+            '<div class="aoc-gauge-liquid aoc-liq-m" style="--aoc-liq-fill:' + mH + '%;height:' + mH + '%;"></div>' +
           '</div>' +
-          '<span class="aoc-gauge-label">' + renderAocIcon('mercuryPrima', 11) + (isOpen ? ' 汞 M · ' + aocEscapeHtml(triSub.mercury || '') : ' 汞') + '</span>' +
+          '<div class="aoc-gauge-meta">' +
+            '<span class="aoc-gauge-label">' + renderAocIcon('mercuryPrima', 11) + (isOpen ? ' 汞 M' : ' 汞') + '</span>' +
+            (isOpen && triSub.mercury ? '<span class="aoc-gauge-sub">' + aocEscapeHtml(triSub.mercury) + '</span>' : '') +
+          '</div>' +
         '</div>' +
-        '<div class="aoc-gauge-col">' +
+        '<div class="aoc-gauge-col" data-aoc-prima="salt">' +
           '<span class="aoc-gauge-val">' + (isOpen ? lPct + '%' : '') + '</span>' +
-          '<div class="aoc-gauge-tube"><div class="aoc-gauge-liquid aoc-liq-l" style="height:' + lH + '%;"></div></div>' +
-          '<span class="aoc-gauge-label">' + renderAocIcon('salt', 11) + (isOpen ? ' 盐 L · ' + aocEscapeHtml(triSub.salt || '') : ' 盐') + '</span>' +
+          '<div class="aoc-gauge-tube"><div class="aoc-gauge-liquid aoc-liq-l" style="--aoc-liq-fill:' + lH + '%;height:' + lH + '%;"></div></div>' +
+          '<div class="aoc-gauge-meta">' +
+            '<span class="aoc-gauge-label">' + renderAocIcon('salt', 11) + (isOpen ? ' 盐 L' : ' 盐') + '</span>' +
+            (isOpen && triSub.salt ? '<span class="aoc-gauge-sub">' + aocEscapeHtml(triSub.salt) + '</span>' : '') +
+          '</div>' +
         '</div>' +
       '</div>';
-
     const vol = Number(reaction.volatility) || 0;
     const volDots = [1, 2, 3, 4, 5].map((n) => {
       const cls = n <= vol ? (vol >= 4 ? ' is-hot' : ' is-lit') : '';
@@ -2116,11 +2136,13 @@ function createCraftingWorkbench(options) {
         '<div class="aoc-whisper-strip">' +
           renderAocIcon('spark', 13) +
           '<span class="aoc-whisper-text" data-aoc-role="status-msg" title="' + aocEscapeHtml(whisperMsg) + '">' + aocEscapeHtml(whisperMsg) + '</span>' +
+          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost aoc-mobile-only' + (state.previewDrawerOpen ? ' aoc-btn-active' : '') + '" data-aoc-action="toggle-preview-drawer" title="展开三原素与状态视窗">' +
+            renderAocIcon('mercuryPrima', 12) + ' 三原素' +
+          '</button>' +
           '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="toggle-inspector" title="展开算子明细与行动文本预览">' +
             renderAocIcon(state.inspectorOpen ? 'chevronDown' : 'chevronUp', 12) + ' 明细' +
           '</button>' +
         '</div>' +
-        '<div class="aoc-footer-actions">' +
           '<button type="button" class="aoc-btn aoc-btn-sm aoc-mobile-only" data-aoc-action="open-drawer">' +
             renderAocIcon('drawer', 13) + ' 素材匣(' + state.inventory.length + ')' +
           '</button>' +
@@ -2514,6 +2536,10 @@ function createCraftingWorkbench(options) {
         hideItemFlyout(true);
       } else if (action === 'toggle-inspector') {
         state.inspectorOpen = !state.inspectorOpen;
+        if (state.inspectorOpen) {
+          state.previewDrawerOpen = false;
+          state.drawerOpen = false;
+        }
         renderAll();
       } else if (action === 'toggle-inv-collapse') {
         state.invCollapsed = !state.invCollapsed;
@@ -2560,12 +2586,28 @@ function createCraftingWorkbench(options) {
         renderInventory();
       } else if (action === 'open-drawer') {
         state.drawerOpen = true;
-        renderInventory();
+        state.previewDrawerOpen = false;
+        state.inspectorOpen = false;
+        renderAll();
       } else if (action === 'close-drawer') {
         state.drawerOpen = false;
         state.pendingTargetSlot = null;
         renderInventory();
-      } else if (action === 'click-step') {
+      } else if (action === 'toggle-preview-drawer') {
+        state.previewDrawerOpen = !state.previewDrawerOpen;
+        if (state.previewDrawerOpen) {
+          state.drawerOpen = false;
+          state.inspectorOpen = false;
+        }
+        renderAll();
+      } else if (action === 'open-preview-drawer') {
+        state.previewDrawerOpen = true;
+        state.drawerOpen = false;
+        state.inspectorOpen = false;
+        renderAll();
+      } else if (action === 'close-preview-drawer') {
+        state.previewDrawerOpen = false;
+        renderAll();
         const stepIdx = parseInt(actionEl.getAttribute('data-aoc-step'), 10);
         if (stepIdx === 0) {
           state.preprocessOpen = !state.preprocessOpen;
@@ -2928,10 +2970,12 @@ function createCraftingWorkbench(options) {
       hideItemFlyout(true);
       return;
     }
-    if (state.skyPopoverOpen || state.settingsPopoverOpen || state.preprocessOpen || state.inspectorOpen || state.blueprintPopoverOpen) {
+    if (state.skyPopoverOpen || state.settingsPopoverOpen || state.preprocessOpen || state.inspectorOpen || state.blueprintPopoverOpen || state.previewDrawerOpen || state.drawerOpen) {
       state.skyPopoverOpen = false;
       state.settingsPopoverOpen = false;
       state.blueprintPopoverOpen = false;
+      state.previewDrawerOpen = false;
+      state.drawerOpen = false;
       if (state.preprocessOpen) {
         state.preprocessOpen = false;
         state.preprocessItem = null;
@@ -2964,6 +3008,8 @@ function createCraftingWorkbench(options) {
     refreshInventoryFromHost();
     state.open = true;
     state.pendingConfirm = null;
+    state.drawerOpen = false;
+    state.previewDrawerOpen = false;
     state.skyPopoverOpen = false;
     state.settingsPopoverOpen = false;
     state.blueprintPopoverOpen = false;
@@ -2984,6 +3030,7 @@ function createCraftingWorkbench(options) {
     hideItemFlyout(true);
     state.open = false;
     state.drawerOpen = false;
+    state.previewDrawerOpen = false;
     state.skyPopoverOpen = false;
     state.settingsPopoverOpen = false;
     state.blueprintPopoverOpen = false;

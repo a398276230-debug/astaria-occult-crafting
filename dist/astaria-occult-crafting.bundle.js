@@ -6193,17 +6193,59 @@ const DEFAULT_AOC_PREFS = Object.freeze({
   customPromptText: ''
 });
 
+function hasHostShellMarkers(doc) {
+  try {
+    return Boolean(doc && doc.querySelector && doc.querySelector('#chat, #send_textarea, #send_form, #extensionsMenu, #leftSendForm, #rightSendForm'));
+  } catch (_) {
+    return false;
+  }
+}
+
 function resolveTopWindow(fallbackWin) {
   const baseWin = fallbackWin || (typeof window !== 'undefined' ? window : null);
   if (!baseWin) return null;
+
+  const chain = [];
+  let cur = baseWin;
+  for (let depth = 0; depth < 12 && cur; depth++) {
+    try {
+      if (cur.document) {
+        chain.push(cur);
+      }
+    } catch (_) {
+      break;
+    }
+    let nextParent = null;
+    try {
+      nextParent = cur.parent;
+    } catch (_) {
+      nextParent = null;
+    }
+    if (!nextParent || nextParent === cur) break;
+    cur = nextParent;
+  }
+
   try {
-    if (baseWin.top && baseWin.top.document) {
-      return baseWin.top;
+    if (baseWin.top && baseWin.top.document && chain.indexOf(baseWin.top) < 0) {
+      chain.push(baseWin.top);
     }
   } catch (_) {
-    // Cross-origin frame: safely stay on current window
+    // Outer cross-origin wrapper frame: keep highest same-origin ancestor in chain
   }
-  return baseWin;
+
+  for (let i = chain.length - 1; i >= 0; i--) {
+    if (hasHostShellMarkers(chain[i].document)) {
+      return chain[i];
+    }
+  }
+  for (let i = chain.length - 1; i >= 0; i--) {
+    try {
+      if (chain[i].document && chain[i].document.body) {
+        return chain[i];
+      }
+    } catch (_) {}
+  }
+  return chain.length > 0 ? chain[chain.length - 1] : baseWin;
 }
 
 function resolveTopDocument(fallbackWin) {
@@ -8705,7 +8747,7 @@ const AOC_SVG_PATHS = Object.freeze({
   loupe: '<circle cx="10.5" cy="10.5" r="5.5"/><path d="M14.8 14.8L19.5 19.5"/><path d="M10.5 8.2v4.6M8.2 10.5h4.6" opacity=".78"/>',
   scroll: '<path d="M7 4.5h10a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6.5a2 2 0 0 1-2-2v-1h10.5"/><path d="M7 4.5a2 2 0 0 0-2 2v9h10"/><path d="M8.5 8.5h6M8.5 11.5h4.5" opacity=".75"/>',
   tag: '<path d="M3.8 12.2V5.8a2 2 0 0 1 2-2h6.4l8 8-6.4 6.4-8-8Z"/><circle cx="7.8" cy="7.8" r="1.1" fill="currentColor" stroke="none"/>',
-  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M3.5 12h2.2M18.3 12h2.2M5.9 5.9l1.6 1.6M16.5 16.5l1.6 1.6M18.1 5.9l-1.6 1.6M7.5 16.5l-1.6 1.6"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1.08-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1.08 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>',
   solventWater: '<polygon points="4.5,6.2 19.5,6.2 12,18.8"/><line x1="8.2" y1="10.2" x2="15.8" y2="10.2" opacity=".75"/>',
   solventOil: '<polygon points="12,5.2 19.5,17.8 4.5,17.8"/><circle cx="12" cy="13.6" r="1.9" fill="currentColor" stroke="none"/>',
   quenchWater: '<path d="M12 3.8L16.8 11.2a5.5 5.5 0 1 1-9.6 0L12 3.8Z"/><path d="M9.5 14.5L12 11l2.5 3.5" opacity=".78"/>',
@@ -10262,13 +10304,13 @@ const AOC_WORKBENCH_CSS = `
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: 244px minmax(0, 1fr) 186px;
+  grid-template-columns: 244px minmax(0, 1fr) 204px;
   overflow: hidden;
   transition: grid-template-columns 220ms ease;
 }
 
 .aoc-body.aoc-inv-collapsed {
-  grid-template-columns: 42px minmax(0, 1fr) 172px;
+  grid-template-columns: 42px minmax(0, 1fr) 196px;
 }
 
 .aoc-col {
@@ -11438,10 +11480,10 @@ select.aoc-input {
   height: 60px;
   border-radius: 999px;
   border: 1px dashed var(--aoc-border-strong);
-  background: radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.08), rgba(14, 18, 28, 0.72) 70%);
+  background: radial-gradient(circle at 32% 28%, rgba(34, 42, 62, 0.92), rgba(12, 16, 26, 0.90) 70%);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 20px rgba(0, 0, 0, 0.32);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 20px rgba(0, 0, 0, 0.36);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -11449,8 +11491,8 @@ select.aoc-input {
 }
 
 .aoc-theme-parchment .aoc-orb-sphere {
-  background: radial-gradient(circle at 32% 28%, rgba(255, 252, 244, 0.92), rgba(235, 224, 204, 0.84) 72%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 6px 16px rgba(68, 46, 20, 0.14);
+  background: radial-gradient(circle at 32% 28%, rgba(255, 253, 247, 0.96), rgba(235, 224, 204, 0.93) 72%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 6px 16px rgba(68, 46, 20, 0.16);
 }
 
 .aoc-slot-orb.aoc-slot-filled .aoc-orb-sphere {
@@ -11552,17 +11594,17 @@ select.aoc-input {
   color: var(--aoc-ink-secondary);
   padding: 1px 7px;
   border-radius: 999px;
-  background: rgba(10, 14, 22, 0.56);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(10, 14, 22, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   white-space: nowrap;
 }
 
 .aoc-theme-parchment .aoc-orb-label {
-  background: rgba(246, 240, 228, 0.82);
-  border-color: rgba(124, 92, 48, 0.22);
+  background: rgba(246, 240, 228, 0.94);
+  border-color: rgba(124, 92, 48, 0.28);
 }
 
-/* Expanded Translucent Stage Panel (shows Astrolabe geometry clearly through light mist glass) */
+/* Expanded Frosted Stage Panel (crisp readable foreground over veiled Astrolabe silhouette) */
 .aoc-slot-stage-panel {
   position: absolute;
   inset: 6px 8px;
@@ -11572,11 +11614,11 @@ select.aoc-input {
   gap: 8px;
   padding: 11px 13px;
   border-radius: 16px;
-  border: 1px solid rgba(212, 169, 98, 0.30);
-  background: rgba(11, 15, 24, 0.24);
-  backdrop-filter: blur(2px) saturate(110%);
-  -webkit-backdrop-filter: blur(2px) saturate(110%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 12px 30px rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(212, 169, 98, 0.38);
+  background: rgba(11, 15, 24, 0.84);
+  backdrop-filter: blur(10px) saturate(115%);
+  -webkit-backdrop-filter: blur(10px) saturate(115%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 12px 30px rgba(0, 0, 0, 0.38);
 }
 
 .aoc-slot-stage-panel.aoc-panel-entering {
@@ -11584,9 +11626,9 @@ select.aoc-input {
 }
 
 .aoc-theme-parchment .aoc-slot-stage-panel {
-  border-color: rgba(124, 92, 48, 0.30);
-  background: rgba(248, 242, 230, 0.30);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78), 0 10px 26px rgba(68, 46, 20, 0.14);
+  border-color: rgba(124, 92, 48, 0.36);
+  background: rgba(248, 242, 230, 0.90);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.84), 0 10px 26px rgba(68, 46, 20, 0.18);
 }
 
 .aoc-slot-stage-panel.aoc-slot-dragover {
@@ -11618,13 +11660,17 @@ select.aoc-input {
   padding: 0 9px;
   border-radius: 999px;
   border: 1px solid var(--aoc-border);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(16, 21, 34, 0.76);
   color: var(--aoc-ink-secondary);
   font-size: calc(11.5px * var(--aoc-font-scale, 1));
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
   transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+}
+
+.aoc-theme-parchment .aoc-orb-panel-tab {
+  background: rgba(255, 252, 245, 0.82);
 }
 
 .aoc-orb-panel-tab:hover {
@@ -11678,15 +11724,15 @@ select.aoc-input {
   gap: 10px;
   padding: 9px 11px;
   border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  background: rgba(13, 18, 30, 0.64);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(15, 21, 34, 0.86);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .aoc-theme-parchment .aoc-orb-item-row {
-  border-color: rgba(124, 92, 48, 0.24);
-  background: rgba(255, 252, 245, 0.76);
+  border-color: rgba(124, 92, 48, 0.28);
+  background: rgba(255, 252, 245, 0.92);
 }
 
 .aoc-orb-item-main {
@@ -11786,15 +11832,15 @@ select.aoc-input {
   gap: 10px;
   padding: 8px 11px;
   border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(13, 18, 30, 0.54);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(15, 21, 34, 0.86);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .aoc-theme-parchment .aoc-slot-chip.aoc-orb-item-row {
-  border-color: rgba(124, 92, 48, 0.24);
-  background: rgba(255, 252, 245, 0.72);
+  border-color: rgba(124, 92, 48, 0.28);
+  background: rgba(255, 252, 245, 0.92);
 }
 
 .aoc-slot-chip-top {
@@ -12218,6 +12264,14 @@ select.aoc-input {
   text-align: center;
 }
 
+.aoc-preview-head-main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+
 .aoc-preview-title {
   font-size: 11px;
   font-weight: 700;
@@ -12231,9 +12285,9 @@ select.aoc-input {
 .aoc-gauges-rail {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  align-items: end;
-  padding: 4px 2px;
+  gap: 10px;
+  align-items: start;
+  padding: 6px 2px;
 }
 
 .aoc-gauge-col {
@@ -12241,6 +12295,7 @@ select.aoc-input {
   flex-direction: column;
   align-items: center;
   gap: 5px;
+  min-width: 0;
 }
 
 .aoc-gauge-val {
@@ -12253,8 +12308,8 @@ select.aoc-input {
 
 .aoc-gauge-tube {
   position: relative;
-  width: 24px;
-  height: 158px;
+  width: 22px;
+  height: 142px;
   border-radius: 999px;
   border: 1px solid var(--aoc-border-strong);
   background: var(--aoc-tube-bg);
@@ -12301,6 +12356,15 @@ select.aoc-input {
   pointer-events: none;
 }
 
+.aoc-gauge-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  width: 100%;
+}
+
 .aoc-gauge-label {
   display: inline-flex;
   align-items: center;
@@ -12311,6 +12375,13 @@ select.aoc-input {
   white-space: nowrap;
 }
 
+.aoc-gauge-sub {
+  font-size: 9.5px;
+  line-height: 1.2;
+  color: var(--aoc-ink-muted);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
 .aoc-thermo-wrap {
   display: flex;
   flex-direction: column;
@@ -13055,8 +13126,10 @@ select.aoc-input {
   .aoc-shell {
     width: 100vw;
     height: 100vh;
+    height: 100dvh;
     max-width: 100vw;
     max-height: 100vh;
+    max-height: 100dvh;
     border-radius: 0;
     border: none;
     transform: none;
@@ -13098,12 +13171,10 @@ select.aoc-input {
 
   .aoc-body,
   .aoc-body.aoc-inv-collapsed {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 114px;
-    grid-template-rows: auto auto;
+    display: flex;
+    flex-direction: column;
     overflow-y: auto;
     overflow-x: hidden;
-    align-content: start;
   }
 
   /* Inventory becomes slide-up bottom sheet */
@@ -13114,6 +13185,7 @@ select.aoc-input {
     bottom: 0;
     top: auto;
     height: 70vh;
+    height: 70dvh;
     z-index: 2147483265;
     border-right: none;
     border-top: 1px solid var(--aoc-border-strong);
@@ -13128,12 +13200,14 @@ select.aoc-input {
   }
 
   .aoc-col-center {
-    grid-column: 1 / 3;
+    flex: 1 1 auto;
+    width: 100%;
     height: auto;
     min-height: auto;
     overflow: visible;
-    padding: 8px 8px 6px;
-    gap: 8px;
+    padding: 10px 10px 8px;
+    gap: 10px;
+    justify-content: space-between;
   }
 
   .aoc-stepper {
@@ -13159,15 +13233,15 @@ select.aoc-input {
   /* Mobile Arena: Astrolabe (top) + 4 Floating Orbs in a single crisp row below + Full-Stage Glass Expansion */
   .aoc-arena {
     position: relative;
-    flex: 0 0 auto;
+    flex: 1 1 auto;
     height: auto;
-    min-height: 296px;
+    min-height: 320px;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    align-items: start;
+    align-items: center;
     justify-items: center;
-    gap: 6px;
-    padding: 4px 2px 6px;
+    gap: 8px;
+    padding: 6px 4px 8px;
   }
 
   .aoc-stage-tray {
@@ -13184,8 +13258,8 @@ select.aoc-input {
 
   .aoc-stage-wrap,
   .aoc-stage-svg {
-    width: 224px;
-    height: 224px;
+    width: 240px;
+    height: 240px;
   }
 
   .aoc-slot-orb,
@@ -13201,8 +13275,8 @@ select.aoc-input {
   }
 
   .aoc-orb-sphere {
-    width: 52px;
-    height: 52px;
+    width: 54px;
+    height: 54px;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
@@ -13225,32 +13299,125 @@ select.aoc-input {
     max-height: 54px;
   }
 
+  /* TriPrima & Vessel Preview becomes slide-up bottom drawer with 3 full-width horizontal liquid channels */
   .aoc-col-preview {
-    grid-column: 1 / 3;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
     height: auto;
-    min-height: auto;
+    max-height: 74vh;
+    max-height: 74dvh;
+    z-index: 2147483265;
     border-left: none;
-    border-top: 1px solid var(--aoc-border);
-    padding: 8px 10px;
+    border-top: 1px solid var(--aoc-border-strong);
+    border-radius: 14px 14px 0 0;
+    background: var(--aoc-popover-bg);
+    box-shadow: var(--aoc-shadow-shell);
+    padding: 12px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 10px;
+    overflow-y: auto;
+    display: none;
+  }
+
+  .aoc-col-preview.aoc-preview-drawer-open {
+    display: flex;
+  }
+
+  .aoc-col-preview .aoc-preview-head {
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
-    overflow: visible;
+    text-align: left;
+    max-width: none;
+    width: 100%;
+    gap: 8px;
   }
 
-  .aoc-preview-head {
+  .aoc-col-preview .aoc-preview-head-main {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    text-align: left;
+  }
+
+  .aoc-col-preview .aoc-gauges-rail {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    padding: 2px 0;
+  }
+
+  .aoc-col-preview .aoc-gauge-col {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--aoc-border);
+    background: var(--aoc-card-bg);
+  }
+
+  .aoc-col-preview .aoc-gauge-meta {
+    order: 1;
     align-items: flex-start;
     text-align: left;
-    max-width: 120px;
   }
 
-  .aoc-gauge-tube {
-    width: 20px;
-    height: 76px;
+  .aoc-col-preview .aoc-gauge-sub {
+    text-align: left;
   }
 
-  .aoc-gauges-rail {
-    gap: 8px;
+  .aoc-col-preview .aoc-gauge-tube {
+    order: 2;
+    width: 100%;
+    height: 14px;
+  }
+
+  .aoc-col-preview .aoc-gauge-liquid {
+    top: 2px;
+    bottom: 2px;
+    left: 2px;
+    right: auto;
+    height: auto !important;
+    width: var(--aoc-liq-fill, 6%);
+    transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1), filter 320ms ease;
+  }
+
+  .aoc-col-preview .aoc-gauge-liquid.aoc-liq-s {
+    background: linear-gradient(90deg, #8f3f1c 0%, var(--aoc-prima-s) 55%, #efb086 100%);
+  }
+  .aoc-col-preview .aoc-gauge-liquid.aoc-liq-m {
+    background: linear-gradient(90deg, #376e78 0%, var(--aoc-prima-m) 55%, #a6dde6 100%);
+  }
+  .aoc-col-preview .aoc-gauge-liquid.aoc-liq-l {
+    background: linear-gradient(90deg, #5c507a 0%, var(--aoc-prima-l) 55%, #cdc3e6 100%);
+  }
+
+  .aoc-col-preview .aoc-gauge-golden-band {
+    top: 0;
+    bottom: 0;
+    left: 25%;
+    width: 25%;
+    right: auto;
+    height: auto;
+    border-top: none;
+    border-bottom: none;
+    border-left: 1px dashed var(--aoc-good);
+    border-right: 1px dashed var(--aoc-good);
+  }
+
+  .aoc-col-preview .aoc-gauge-val {
+    order: 3;
+    min-width: 34px;
+    min-height: 0;
+    text-align: right;
+    font-size: calc(11px * var(--aoc-font-scale, 1));
   }
 
   .aoc-sky-popover {
@@ -13266,6 +13433,7 @@ select.aoc-input {
     width: auto;
     top: 86px;
     max-height: calc(100vh - 100px);
+    max-height: calc(100dvh - 100px);
   }
 
   .aoc-prep-popover {
@@ -13319,7 +13487,7 @@ select.aoc-input {
   }
 
   .aoc-footer {
-    padding: 6px 8px;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
   }
 
   .aoc-footer-main {
@@ -13371,7 +13539,7 @@ function createFloatingLauncher(options) {
   const onToggle = (options && options.onToggle) || onOpen;
   const isOpenFn = (options && options.isOpen) || function () { return false; };
 
-  if (!win || !doc || !doc.body) {
+  if (!win || !doc) {
     return {
       updateTheme() {},
       updateModeBadge() {},
@@ -13431,21 +13599,39 @@ function createFloatingLauncher(options) {
     return vw <= 959 ? 40 : 44;
   }
 
+  function readViewportBox() {
+    const vv = win.visualViewport;
+    const docEl = doc.documentElement;
+    const rawW = (vv && vv.width > 0 ? vv.width : 0) || win.innerWidth || (docEl && docEl.clientWidth) || 1280;
+    const rawH = (vv && vv.height > 0 ? vv.height : 0) || win.innerHeight || (docEl && docEl.clientHeight) || 800;
+    const offsetLeft = vv && Number.isFinite(vv.offsetLeft) ? Math.max(0, Math.round(vv.offsetLeft)) : 0;
+    const offsetTop = vv && Number.isFinite(vv.offsetTop) ? Math.max(0, Math.round(vv.offsetTop)) : 0;
+    return {
+      vw: Math.max(200, Math.round(rawW)),
+      vh: Math.max(200, Math.round(rawH)),
+      offsetLeft,
+      offsetTop
+    };
+  }
+
   function applyClampedPosition(pos) {
-    const vw = Math.round(win.innerWidth || 1280);
-    const vh = Math.round(win.innerHeight || 800);
+    const { vw, vh, offsetLeft, offsetTop } = readViewportBox();
     const size = resolveLauncherSize(vw);
     const isNarrow = vw <= 959;
     const marginX = isNarrow ? 12 : 18;
     const marginBottom = isNarrow ? 116 : 92;
     const minEdge = 8;
-    const defaultX = Math.max(minEdge, vw - size - marginX);
-    const defaultY = Math.max(minEdge, vh - size - marginBottom);
+    const minX = offsetLeft + minEdge;
+    const maxX = Math.max(minX, offsetLeft + vw - size - minEdge);
+    const minY = offsetTop + minEdge;
+    const maxY = Math.max(minY, offsetTop + vh - size - minEdge);
+    const defaultX = aocClamp(offsetLeft + vw - size - marginX, minX, maxX);
+    const defaultY = aocClamp(offsetTop + vh - size - marginBottom, minY, maxY);
     const x = pos && Number.isFinite(pos.x)
-      ? aocClamp(Math.round(pos.x), minEdge, Math.max(minEdge, vw - size - minEdge))
+      ? aocClamp(Math.round(pos.x), minX, maxX)
       : defaultX;
     const y = pos && Number.isFinite(pos.y)
-      ? aocClamp(Math.round(pos.y), minEdge, Math.max(minEdge, vh - size - minEdge))
+      ? aocClamp(Math.round(pos.y), minY, maxY)
       : defaultY;
     btn.style.left = x + 'px';
     btn.style.top = y + 'px';
@@ -13457,66 +13643,175 @@ function createFloatingLauncher(options) {
     : null;
   let currentPos = applyClampedPosition(savedUserPos);
 
-  // Pointer drag with 5px threshold + pointercancel safety + synthetic click suppression
+  // Mobile-browser safe tap + drag state machine:
+  // - Never call setPointerCapture on pointerdown before drag threshold (iOS Safari / mobile browsers drop synthetic click).
+  // - Use 10px Euclidean slop for touch/pen so thumb pad roll doesn't get misclassified as a drag.
+  // - Fire toggle directly on touch pointerup / touchend and dedupe trailing synthetic click within 420ms.
+  const TAP_DEDUPE_MS = 420;
   let dragging = false;
+  let activePointerId = null;
+  let activePointerType = 'mouse';
+  let pointerCaptured = false;
   let moved = false;
   let startX = 0;
   let startY = 0;
   let origX = 0;
   let origY = 0;
+  let lastDirectToggleAt = 0;
+  let suppressClickUntil = 0;
+
+  let touchTracking = false;
+  let touchMoved = false;
+  let touchStartX = 0;
+  let touchStartY = 0;
+  let touchOrigX = 0;
+  let touchOrigY = 0;
+
+  function dragThresholdFor(pointerType) {
+    return pointerType === 'mouse' ? 5 : 10;
+  }
+
+  function triggerDirectToggle() {
+    const now = Date.now();
+    if (now - lastDirectToggleAt < TAP_DEDUPE_MS) return;
+    lastDirectToggleAt = now;
+    onToggle();
+  }
+
+  function releaseCaptureSafe(pointerId) {
+    if (!pointerCaptured || pointerId == null) return;
+    pointerCaptured = false;
+    try {
+      btn.releasePointerCapture(pointerId);
+    } catch (_) {}
+  }
 
   function onPointerDown(ev) {
-    if (ev.button !== 0 && ev.pointerType === 'mouse') return;
+    if (ev.isPrimary === false) return;
+    if (ev.button != null && ev.button !== 0 && ev.pointerType === 'mouse') return;
+    if (ev.stopPropagation) ev.stopPropagation();
     dragging = true;
+    activePointerId = ev.pointerId != null ? ev.pointerId : null;
+    activePointerType = ev.pointerType || 'mouse';
+    pointerCaptured = false;
     moved = false;
     startX = ev.clientX;
     startY = ev.clientY;
     const rect = btn.getBoundingClientRect();
     origX = Math.round(rect.left);
     origY = Math.round(rect.top);
-    try {
-      btn.setPointerCapture(ev.pointerId);
-    } catch (_) {}
   }
 
   function onPointerMove(ev) {
     if (!dragging) return;
+    if (activePointerId != null && ev.pointerId != null && ev.pointerId !== activePointerId) return;
     const dx = ev.clientX - startX;
     const dy = ev.clientY - startY;
-    if (Math.abs(dx) > 5 || Math.abs(dy) > 5) {
+    if (!moved && Math.hypot(dx, dy) > dragThresholdFor(activePointerType)) {
       moved = true;
+      if (activePointerId != null && typeof btn.setPointerCapture === 'function') {
+        try {
+          btn.setPointerCapture(activePointerId);
+          pointerCaptured = true;
+        } catch (_) {}
+      }
     }
     if (moved) {
+      if (ev.cancelable && ev.preventDefault) ev.preventDefault();
       currentPos = applyClampedPosition({ x: origX + dx, y: origY + dy });
     }
   }
 
-  function finishPointerSession(ev, persist) {
+  function onPointerUp(ev) {
     if (!dragging) return;
+    if (activePointerId != null && ev && ev.pointerId != null && ev.pointerId !== activePointerId) return;
+    const wasMoved = moved;
+    const pType = (ev && ev.pointerType) || activePointerType;
+    const pId = ev && ev.pointerId != null ? ev.pointerId : activePointerId;
     dragging = false;
-    if (ev && ev.pointerId != null) {
-      try {
-        btn.releasePointerCapture(ev.pointerId);
-      } catch (_) {}
-    }
-    if (persist && moved) {
+    moved = false;
+    activePointerId = null;
+    releaseCaptureSafe(pId);
+
+    if (wasMoved) {
+      suppressClickUntil = Date.now() + TAP_DEDUPE_MS;
       savedUserPos = { x: currentPos.x, y: currentPos.y };
       saveAocPrefs({ launcherPos: savedUserPos }, win);
+      return;
     }
-  }
-
-  function onPointerUp(ev) {
-    finishPointerSession(ev, true);
+    if (pType && pType !== 'mouse') {
+      triggerDirectToggle();
+    }
   }
 
   function onPointerCancel(ev) {
-    finishPointerSession(ev, false);
+    if (!dragging) return;
+    const pId = ev && ev.pointerId != null ? ev.pointerId : activePointerId;
+    dragging = false;
     moved = false;
+    activePointerId = null;
+    releaseCaptureSafe(pId);
+  }
+
+  // Legacy / mobile-browser touch fallback when PointerEvent click synthesis is suppressed by host drawers
+  function onTouchStart(ev) {
+    if (ev.stopPropagation) ev.stopPropagation();
+    if (dragging) return; // PointerEvent session already active
+    const t = ev.touches && ev.touches[0];
+    if (!t) return;
+    touchTracking = true;
+    touchMoved = false;
+    touchStartX = t.clientX;
+    touchStartY = t.clientY;
+    const rect = btn.getBoundingClientRect();
+    touchOrigX = Math.round(rect.left);
+    touchOrigY = Math.round(rect.top);
+  }
+
+  function onTouchMove(ev) {
+    if (!touchTracking || dragging) return;
+    const t = ev.touches && ev.touches[0];
+    if (!t) return;
+    const dx = t.clientX - touchStartX;
+    const dy = t.clientY - touchStartY;
+    if (!touchMoved && Math.hypot(dx, dy) > 10) {
+      touchMoved = true;
+    }
+    if (touchMoved) {
+      if (ev.cancelable && ev.preventDefault) ev.preventDefault();
+      currentPos = applyClampedPosition({ x: touchOrigX + dx, y: touchOrigY + dy });
+    }
+  }
+
+  function onTouchEnd(ev) {
+    if (ev.stopPropagation) ev.stopPropagation();
+    if (!touchTracking) return;
+    const wasMoved = touchMoved;
+    touchTracking = false;
+    touchMoved = false;
+    if (wasMoved) {
+      suppressClickUntil = Date.now() + TAP_DEDUPE_MS;
+      savedUserPos = { x: currentPos.x, y: currentPos.y };
+      saveAocPrefs({ launcherPos: savedUserPos }, win);
+      return;
+    }
+    triggerDirectToggle();
+  }
+
+  function onTouchCancel() {
+    touchTracking = false;
+    touchMoved = false;
   }
 
   function onClick(ev) {
-    if (moved) {
+    const now = Date.now();
+    if (moved || now < suppressClickUntil) {
       moved = false;
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
+    if (now - lastDirectToggleAt < TAP_DEDUPE_MS) {
       ev.preventDefault();
       ev.stopPropagation();
       return;
@@ -13529,13 +13824,33 @@ function createFloatingLauncher(options) {
   }
 
   btn.addEventListener('pointerdown', onPointerDown);
-  btn.addEventListener('pointermove', onPointerMove);
-  btn.addEventListener('pointerup', onPointerUp);
-  btn.addEventListener('pointercancel', onPointerCancel);
+  win.addEventListener('pointermove', onPointerMove);
+  win.addEventListener('pointerup', onPointerUp);
+  win.addEventListener('pointercancel', onPointerCancel);
+  btn.addEventListener('touchstart', onTouchStart, { passive: true });
+  btn.addEventListener('touchmove', onTouchMove, { passive: false });
+  btn.addEventListener('touchend', onTouchEnd);
+  btn.addEventListener('touchcancel', onTouchCancel);
   btn.addEventListener('click', onClick);
   win.addEventListener('resize', onResize);
+  if (win.visualViewport && typeof win.visualViewport.addEventListener === 'function') {
+    win.visualViewport.addEventListener('resize', onResize);
+  }
 
-  doc.body.appendChild(btn);
+  let pendingDomReady = null;
+  if (doc.body) {
+    doc.body.appendChild(btn);
+  } else {
+    pendingDomReady = () => {
+      pendingDomReady = null;
+      const mountRoot = doc.body || doc.documentElement;
+      if (mountRoot && !btn.parentNode) {
+        mountRoot.appendChild(btn);
+        currentPos = applyClampedPosition(savedUserPos);
+      }
+    };
+    doc.addEventListener('DOMContentLoaded', pendingDomReady, { once: true });
+  }
 
   // Optional read-only HUD applet registration when AstariaWeather.ui is present
   let hudAppletRegistered = false;
@@ -13597,12 +13912,23 @@ function createFloatingLauncher(options) {
       syncAriaLabel();
     },
     destroy() {
+      if (pendingDomReady) {
+        doc.removeEventListener('DOMContentLoaded', pendingDomReady);
+        pendingDomReady = null;
+      }
       btn.removeEventListener('pointerdown', onPointerDown);
-      btn.removeEventListener('pointermove', onPointerMove);
-      btn.removeEventListener('pointerup', onPointerUp);
-      btn.removeEventListener('pointercancel', onPointerCancel);
+      win.removeEventListener('pointermove', onPointerMove);
+      win.removeEventListener('pointerup', onPointerUp);
+      win.removeEventListener('pointercancel', onPointerCancel);
+      btn.removeEventListener('touchstart', onTouchStart);
+      btn.removeEventListener('touchmove', onTouchMove);
+      btn.removeEventListener('touchend', onTouchEnd);
+      btn.removeEventListener('touchcancel', onTouchCancel);
       btn.removeEventListener('click', onClick);
       win.removeEventListener('resize', onResize);
+      if (win.visualViewport && typeof win.visualViewport.removeEventListener === 'function') {
+        win.visualViewport.removeEventListener('resize', onResize);
+      }
       if (btn.parentNode) {
         btn.parentNode.removeChild(btn);
       }
@@ -13730,6 +14056,7 @@ function createCraftingWorkbench(options) {
     searchQuery: '',
     invFilter: 'all',
     drawerOpen: false,
+    previewDrawerOpen: false,
     pendingTargetSlot: null,
     expandedSlot: null,
     lastRenderedExpandedSlot: null,
@@ -14426,7 +14753,7 @@ function createCraftingWorkbench(options) {
             renderAocIcon('eyeOpen', 12) + ' 明牌' +
           '</button>' +
         '</div>' +
-        '<button type="button" class="aoc-btn aoc-btn-icon' + (state.customPromptEnabled && state.customPromptText.trim() ? ' aoc-btn-active' : '') + (state.updateStatus && state.updateStatus.ok && state.updateStatus.hasUpdate && state.updateStatus.sameLineSafe ? ' aoc-has-update-dot' : '') + '" data-aoc-action="toggle-settings-popover" aria-label="自定义提示词设置" title="自定义叙事提示词设置">' +
+        '<button type="button" class="aoc-btn aoc-btn-icon' + (state.customPromptEnabled && state.customPromptText.trim() ? ' aoc-btn-active' : '') + (state.updateStatus && state.updateStatus.ok && state.updateStatus.hasUpdate && state.updateStatus.sameLineSafe ? ' aoc-has-update-dot' : '') + '" data-aoc-action="toggle-settings-popover" aria-label="界面、提示词与更新设置" title="界面、提示词与更新设置">' +
           renderAocIcon('settings', 14) +
         '</button>' +
         '<button type="button" class="aoc-btn aoc-btn-icon" data-aoc-action="refresh-inv" title="只读刷新背包">' +
@@ -15409,44 +15736,63 @@ function createCraftingWorkbench(options) {
     const lH = reaction.ready ? Math.max(lPct > 0 ? 10 : 4, lPct) : 6;
 
     $preview.setAttribute('data-aoc-preview-mode', state.revealMode);
+    $preview.classList.toggle('aoc-preview-drawer-open', Boolean(state.previewDrawerOpen));
 
     const previewShell = getDisciplineShell(state.discipline);
     const triSub = previewShell.triPrimaSub || {};
+    const mobileCloseBtnHtml =
+      '<button type="button" class="aoc-btn aoc-btn-sm aoc-mobile-only" data-aoc-action="close-preview-drawer">' +
+        renderAocIcon('close', 13) + ' 收起' +
+      '</button>';
 
     const headHtml = isOpen
       ? '<div class="aoc-preview-head">' +
-          '<span class="aoc-preview-title">' + renderAocIcon('eyeOpen', 13) + ' 明牌算子与 DC 修正解析</span>' +
-          '<span class="aoc-badge' + (tp.inGoldenMercuryBand ? ' aoc-badge-good' : '') + '">' +
-            (reaction.mutationMeta && reaction.mutationMeta.name ? aocEscapeHtml(reaction.mutationMeta.name) : (tp.inGoldenMercuryBand ? aocEscapeHtml(previewShell.goldenBandTitle) : '三原素分布')) +
-          '</span>' +
+          '<div class="aoc-preview-head-main">' +
+            '<span class="aoc-preview-title">' + renderAocIcon('eyeOpen', 13) + ' 明牌算子与 DC 修正解析</span>' +
+            '<span class="aoc-badge' + (tp.inGoldenMercuryBand ? ' aoc-badge-good' : '') + '">' +
+              (reaction.mutationMeta && reaction.mutationMeta.name ? aocEscapeHtml(reaction.mutationMeta.name) : (tp.inGoldenMercuryBand ? aocEscapeHtml(previewShell.goldenBandTitle) : '三原素分布')) +
+            '</span>' +
+          '</div>' +
+          mobileCloseBtnHtml +
         '</div>'
       : '<div class="aoc-preview-head">' +
-          '<span class="aoc-preview-title">' + renderAocIcon('eyeClosed', 13) + ' ' + aocEscapeHtml(previewShell.blackboxWindowTitle) + '</span>' +
-          '<span class="aoc-badge">盲测态</span>' +
+          '<div class="aoc-preview-head-main">' +
+            '<span class="aoc-preview-title">' + renderAocIcon('eyeClosed', 13) + ' ' + aocEscapeHtml(previewShell.blackboxWindowTitle) + '</span>' +
+            '<span class="aoc-badge">盲测态</span>' +
+          '</div>' +
+          mobileCloseBtnHtml +
         '</div>';
 
     const gaugesHtml =
       '<div class="aoc-gauges-rail">' +
-        '<div class="aoc-gauge-col">' +
+        '<div class="aoc-gauge-col" data-aoc-prima="sulfur">' +
           '<span class="aoc-gauge-val">' + (isOpen ? sPct + '%' : '') + '</span>' +
-          '<div class="aoc-gauge-tube"><div class="aoc-gauge-liquid aoc-liq-s" style="height:' + sH + '%;"></div></div>' +
-          '<span class="aoc-gauge-label">' + renderAocIcon('sulfur', 11) + (isOpen ? ' 硫 S · ' + aocEscapeHtml(triSub.sulfur || '') : ' 硫') + '</span>' +
+          '<div class="aoc-gauge-tube"><div class="aoc-gauge-liquid aoc-liq-s" style="--aoc-liq-fill:' + sH + '%;height:' + sH + '%;"></div></div>' +
+          '<div class="aoc-gauge-meta">' +
+            '<span class="aoc-gauge-label">' + renderAocIcon('sulfur', 11) + (isOpen ? ' 硫 S' : ' 硫') + '</span>' +
+            (isOpen && triSub.sulfur ? '<span class="aoc-gauge-sub">' + aocEscapeHtml(triSub.sulfur) + '</span>' : '') +
+          '</div>' +
         '</div>' +
-        '<div class="aoc-gauge-col">' +
+        '<div class="aoc-gauge-col" data-aoc-prima="mercury">' +
           '<span class="aoc-gauge-val">' + (isOpen ? mPct + '%' : '') + '</span>' +
           '<div class="aoc-gauge-tube">' +
             (isOpen ? '<div class="aoc-gauge-golden-band" title="25%-50% ' + aocEscapeHtml(previewShell.goldenBandTitle) + '区间"></div>' : '') +
-            '<div class="aoc-gauge-liquid aoc-liq-m" style="height:' + mH + '%;"></div>' +
+            '<div class="aoc-gauge-liquid aoc-liq-m" style="--aoc-liq-fill:' + mH + '%;height:' + mH + '%;"></div>' +
           '</div>' +
-          '<span class="aoc-gauge-label">' + renderAocIcon('mercuryPrima', 11) + (isOpen ? ' 汞 M · ' + aocEscapeHtml(triSub.mercury || '') : ' 汞') + '</span>' +
+          '<div class="aoc-gauge-meta">' +
+            '<span class="aoc-gauge-label">' + renderAocIcon('mercuryPrima', 11) + (isOpen ? ' 汞 M' : ' 汞') + '</span>' +
+            (isOpen && triSub.mercury ? '<span class="aoc-gauge-sub">' + aocEscapeHtml(triSub.mercury) + '</span>' : '') +
+          '</div>' +
         '</div>' +
-        '<div class="aoc-gauge-col">' +
+        '<div class="aoc-gauge-col" data-aoc-prima="salt">' +
           '<span class="aoc-gauge-val">' + (isOpen ? lPct + '%' : '') + '</span>' +
-          '<div class="aoc-gauge-tube"><div class="aoc-gauge-liquid aoc-liq-l" style="height:' + lH + '%;"></div></div>' +
-          '<span class="aoc-gauge-label">' + renderAocIcon('salt', 11) + (isOpen ? ' 盐 L · ' + aocEscapeHtml(triSub.salt || '') : ' 盐') + '</span>' +
+          '<div class="aoc-gauge-tube"><div class="aoc-gauge-liquid aoc-liq-l" style="--aoc-liq-fill:' + lH + '%;height:' + lH + '%;"></div></div>' +
+          '<div class="aoc-gauge-meta">' +
+            '<span class="aoc-gauge-label">' + renderAocIcon('salt', 11) + (isOpen ? ' 盐 L' : ' 盐') + '</span>' +
+            (isOpen && triSub.salt ? '<span class="aoc-gauge-sub">' + aocEscapeHtml(triSub.salt) + '</span>' : '') +
+          '</div>' +
         '</div>' +
       '</div>';
-
     const vol = Number(reaction.volatility) || 0;
     const volDots = [1, 2, 3, 4, 5].map((n) => {
       const cls = n <= vol ? (vol >= 4 ? ' is-hot' : ' is-lit') : '';
@@ -15678,11 +16024,13 @@ function createCraftingWorkbench(options) {
         '<div class="aoc-whisper-strip">' +
           renderAocIcon('spark', 13) +
           '<span class="aoc-whisper-text" data-aoc-role="status-msg" title="' + aocEscapeHtml(whisperMsg) + '">' + aocEscapeHtml(whisperMsg) + '</span>' +
+          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost aoc-mobile-only' + (state.previewDrawerOpen ? ' aoc-btn-active' : '') + '" data-aoc-action="toggle-preview-drawer" title="展开三原素与状态视窗">' +
+            renderAocIcon('mercuryPrima', 12) + ' 三原素' +
+          '</button>' +
           '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="toggle-inspector" title="展开算子明细与行动文本预览">' +
             renderAocIcon(state.inspectorOpen ? 'chevronDown' : 'chevronUp', 12) + ' 明细' +
           '</button>' +
         '</div>' +
-        '<div class="aoc-footer-actions">' +
           '<button type="button" class="aoc-btn aoc-btn-sm aoc-mobile-only" data-aoc-action="open-drawer">' +
             renderAocIcon('drawer', 13) + ' 素材匣(' + state.inventory.length + ')' +
           '</button>' +
@@ -16076,6 +16424,10 @@ function createCraftingWorkbench(options) {
         hideItemFlyout(true);
       } else if (action === 'toggle-inspector') {
         state.inspectorOpen = !state.inspectorOpen;
+        if (state.inspectorOpen) {
+          state.previewDrawerOpen = false;
+          state.drawerOpen = false;
+        }
         renderAll();
       } else if (action === 'toggle-inv-collapse') {
         state.invCollapsed = !state.invCollapsed;
@@ -16122,12 +16474,28 @@ function createCraftingWorkbench(options) {
         renderInventory();
       } else if (action === 'open-drawer') {
         state.drawerOpen = true;
-        renderInventory();
+        state.previewDrawerOpen = false;
+        state.inspectorOpen = false;
+        renderAll();
       } else if (action === 'close-drawer') {
         state.drawerOpen = false;
         state.pendingTargetSlot = null;
         renderInventory();
-      } else if (action === 'click-step') {
+      } else if (action === 'toggle-preview-drawer') {
+        state.previewDrawerOpen = !state.previewDrawerOpen;
+        if (state.previewDrawerOpen) {
+          state.drawerOpen = false;
+          state.inspectorOpen = false;
+        }
+        renderAll();
+      } else if (action === 'open-preview-drawer') {
+        state.previewDrawerOpen = true;
+        state.drawerOpen = false;
+        state.inspectorOpen = false;
+        renderAll();
+      } else if (action === 'close-preview-drawer') {
+        state.previewDrawerOpen = false;
+        renderAll();
         const stepIdx = parseInt(actionEl.getAttribute('data-aoc-step'), 10);
         if (stepIdx === 0) {
           state.preprocessOpen = !state.preprocessOpen;
@@ -16490,10 +16858,12 @@ function createCraftingWorkbench(options) {
       hideItemFlyout(true);
       return;
     }
-    if (state.skyPopoverOpen || state.settingsPopoverOpen || state.preprocessOpen || state.inspectorOpen || state.blueprintPopoverOpen) {
+    if (state.skyPopoverOpen || state.settingsPopoverOpen || state.preprocessOpen || state.inspectorOpen || state.blueprintPopoverOpen || state.previewDrawerOpen || state.drawerOpen) {
       state.skyPopoverOpen = false;
       state.settingsPopoverOpen = false;
       state.blueprintPopoverOpen = false;
+      state.previewDrawerOpen = false;
+      state.drawerOpen = false;
       if (state.preprocessOpen) {
         state.preprocessOpen = false;
         state.preprocessItem = null;
@@ -16526,6 +16896,8 @@ function createCraftingWorkbench(options) {
     refreshInventoryFromHost();
     state.open = true;
     state.pendingConfirm = null;
+    state.drawerOpen = false;
+    state.previewDrawerOpen = false;
     state.skyPopoverOpen = false;
     state.settingsPopoverOpen = false;
     state.blueprintPopoverOpen = false;
@@ -16546,6 +16918,7 @@ function createCraftingWorkbench(options) {
     hideItemFlyout(true);
     state.open = false;
     state.drawerOpen = false;
+    state.previewDrawerOpen = false;
     state.skyPopoverOpen = false;
     state.settingsPopoverOpen = false;
     state.blueprintPopoverOpen = false;

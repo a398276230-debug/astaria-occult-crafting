@@ -734,13 +734,13 @@ const AOC_WORKBENCH_CSS = `
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
-  grid-template-columns: 244px minmax(0, 1fr) 186px;
+  grid-template-columns: 244px minmax(0, 1fr) 204px;
   overflow: hidden;
   transition: grid-template-columns 220ms ease;
 }
 
 .aoc-body.aoc-inv-collapsed {
-  grid-template-columns: 42px minmax(0, 1fr) 172px;
+  grid-template-columns: 42px minmax(0, 1fr) 196px;
 }
 
 .aoc-col {
@@ -1910,10 +1910,10 @@ select.aoc-input {
   height: 60px;
   border-radius: 999px;
   border: 1px dashed var(--aoc-border-strong);
-  background: radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.08), rgba(14, 18, 28, 0.72) 70%);
+  background: radial-gradient(circle at 32% 28%, rgba(34, 42, 62, 0.92), rgba(12, 16, 26, 0.90) 70%);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 8px 20px rgba(0, 0, 0, 0.32);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 8px 20px rgba(0, 0, 0, 0.36);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1921,8 +1921,8 @@ select.aoc-input {
 }
 
 .aoc-theme-parchment .aoc-orb-sphere {
-  background: radial-gradient(circle at 32% 28%, rgba(255, 252, 244, 0.92), rgba(235, 224, 204, 0.84) 72%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 6px 16px rgba(68, 46, 20, 0.14);
+  background: radial-gradient(circle at 32% 28%, rgba(255, 253, 247, 0.96), rgba(235, 224, 204, 0.93) 72%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.88), 0 6px 16px rgba(68, 46, 20, 0.16);
 }
 
 .aoc-slot-orb.aoc-slot-filled .aoc-orb-sphere {
@@ -2024,17 +2024,17 @@ select.aoc-input {
   color: var(--aoc-ink-secondary);
   padding: 1px 7px;
   border-radius: 999px;
-  background: rgba(10, 14, 22, 0.56);
-  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(10, 14, 22, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   white-space: nowrap;
 }
 
 .aoc-theme-parchment .aoc-orb-label {
-  background: rgba(246, 240, 228, 0.82);
-  border-color: rgba(124, 92, 48, 0.22);
+  background: rgba(246, 240, 228, 0.94);
+  border-color: rgba(124, 92, 48, 0.28);
 }
 
-/* Expanded Translucent Stage Panel (shows Astrolabe geometry clearly through light mist glass) */
+/* Expanded Frosted Stage Panel (crisp readable foreground over veiled Astrolabe silhouette) */
 .aoc-slot-stage-panel {
   position: absolute;
   inset: 6px 8px;
@@ -2044,11 +2044,11 @@ select.aoc-input {
   gap: 8px;
   padding: 11px 13px;
   border-radius: 16px;
-  border: 1px solid rgba(212, 169, 98, 0.30);
-  background: rgba(11, 15, 24, 0.24);
-  backdrop-filter: blur(2px) saturate(110%);
-  -webkit-backdrop-filter: blur(2px) saturate(110%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 12px 30px rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(212, 169, 98, 0.38);
+  background: rgba(11, 15, 24, 0.84);
+  backdrop-filter: blur(10px) saturate(115%);
+  -webkit-backdrop-filter: blur(10px) saturate(115%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 12px 30px rgba(0, 0, 0, 0.38);
 }
 
 .aoc-slot-stage-panel.aoc-panel-entering {
@@ -2056,9 +2056,9 @@ select.aoc-input {
 }
 
 .aoc-theme-parchment .aoc-slot-stage-panel {
-  border-color: rgba(124, 92, 48, 0.30);
-  background: rgba(248, 242, 230, 0.30);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.78), 0 10px 26px rgba(68, 46, 20, 0.14);
+  border-color: rgba(124, 92, 48, 0.36);
+  background: rgba(248, 242, 230, 0.90);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.84), 0 10px 26px rgba(68, 46, 20, 0.18);
 }
 
 .aoc-slot-stage-panel.aoc-slot-dragover {
@@ -2090,13 +2090,17 @@ select.aoc-input {
   padding: 0 9px;
   border-radius: 999px;
   border: 1px solid var(--aoc-border);
-  background: rgba(255, 255, 255, 0.04);
+  background: rgba(16, 21, 34, 0.76);
   color: var(--aoc-ink-secondary);
   font-size: calc(11.5px * var(--aoc-font-scale, 1));
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
   transition: border-color 160ms ease, background 160ms ease, color 160ms ease;
+}
+
+.aoc-theme-parchment .aoc-orb-panel-tab {
+  background: rgba(255, 252, 245, 0.82);
 }
 
 .aoc-orb-panel-tab:hover {
@@ -2150,15 +2154,15 @@ select.aoc-input {
   gap: 10px;
   padding: 9px 11px;
   border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.13);
-  background: rgba(13, 18, 30, 0.64);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(15, 21, 34, 0.86);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .aoc-theme-parchment .aoc-orb-item-row {
-  border-color: rgba(124, 92, 48, 0.24);
-  background: rgba(255, 252, 245, 0.76);
+  border-color: rgba(124, 92, 48, 0.28);
+  background: rgba(255, 252, 245, 0.92);
 }
 
 .aoc-orb-item-main {
@@ -2258,15 +2262,15 @@ select.aoc-input {
   gap: 10px;
   padding: 8px 11px;
   border-radius: 11px;
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(13, 18, 30, 0.54);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(15, 21, 34, 0.86);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .aoc-theme-parchment .aoc-slot-chip.aoc-orb-item-row {
-  border-color: rgba(124, 92, 48, 0.24);
-  background: rgba(255, 252, 245, 0.72);
+  border-color: rgba(124, 92, 48, 0.28);
+  background: rgba(255, 252, 245, 0.92);
 }
 
 .aoc-slot-chip-top {
@@ -2690,6 +2694,14 @@ select.aoc-input {
   text-align: center;
 }
 
+.aoc-preview-head-main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+
 .aoc-preview-title {
   font-size: 11px;
   font-weight: 700;
@@ -2703,9 +2715,9 @@ select.aoc-input {
 .aoc-gauges-rail {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  align-items: end;
-  padding: 4px 2px;
+  gap: 10px;
+  align-items: start;
+  padding: 6px 2px;
 }
 
 .aoc-gauge-col {
@@ -2713,6 +2725,7 @@ select.aoc-input {
   flex-direction: column;
   align-items: center;
   gap: 5px;
+  min-width: 0;
 }
 
 .aoc-gauge-val {
@@ -2725,8 +2738,8 @@ select.aoc-input {
 
 .aoc-gauge-tube {
   position: relative;
-  width: 24px;
-  height: 158px;
+  width: 22px;
+  height: 142px;
   border-radius: 999px;
   border: 1px solid var(--aoc-border-strong);
   background: var(--aoc-tube-bg);
@@ -2773,6 +2786,15 @@ select.aoc-input {
   pointer-events: none;
 }
 
+.aoc-gauge-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+  width: 100%;
+}
+
 .aoc-gauge-label {
   display: inline-flex;
   align-items: center;
@@ -2783,6 +2805,13 @@ select.aoc-input {
   white-space: nowrap;
 }
 
+.aoc-gauge-sub {
+  font-size: 9.5px;
+  line-height: 1.2;
+  color: var(--aoc-ink-muted);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
 .aoc-thermo-wrap {
   display: flex;
   flex-direction: column;
@@ -3527,8 +3556,10 @@ select.aoc-input {
   .aoc-shell {
     width: 100vw;
     height: 100vh;
+    height: 100dvh;
     max-width: 100vw;
     max-height: 100vh;
+    max-height: 100dvh;
     border-radius: 0;
     border: none;
     transform: none;
@@ -3570,12 +3601,10 @@ select.aoc-input {
 
   .aoc-body,
   .aoc-body.aoc-inv-collapsed {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) 114px;
-    grid-template-rows: auto auto;
+    display: flex;
+    flex-direction: column;
     overflow-y: auto;
     overflow-x: hidden;
-    align-content: start;
   }
 
   /* Inventory becomes slide-up bottom sheet */
@@ -3586,6 +3615,7 @@ select.aoc-input {
     bottom: 0;
     top: auto;
     height: 70vh;
+    height: 70dvh;
     z-index: 2147483265;
     border-right: none;
     border-top: 1px solid var(--aoc-border-strong);
@@ -3600,12 +3630,14 @@ select.aoc-input {
   }
 
   .aoc-col-center {
-    grid-column: 1 / 3;
+    flex: 1 1 auto;
+    width: 100%;
     height: auto;
     min-height: auto;
     overflow: visible;
-    padding: 8px 8px 6px;
-    gap: 8px;
+    padding: 10px 10px 8px;
+    gap: 10px;
+    justify-content: space-between;
   }
 
   .aoc-stepper {
@@ -3631,15 +3663,15 @@ select.aoc-input {
   /* Mobile Arena: Astrolabe (top) + 4 Floating Orbs in a single crisp row below + Full-Stage Glass Expansion */
   .aoc-arena {
     position: relative;
-    flex: 0 0 auto;
+    flex: 1 1 auto;
     height: auto;
-    min-height: 296px;
+    min-height: 320px;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    align-items: start;
+    align-items: center;
     justify-items: center;
-    gap: 6px;
-    padding: 4px 2px 6px;
+    gap: 8px;
+    padding: 6px 4px 8px;
   }
 
   .aoc-stage-tray {
@@ -3656,8 +3688,8 @@ select.aoc-input {
 
   .aoc-stage-wrap,
   .aoc-stage-svg {
-    width: 224px;
-    height: 224px;
+    width: 240px;
+    height: 240px;
   }
 
   .aoc-slot-orb,
@@ -3673,8 +3705,8 @@ select.aoc-input {
   }
 
   .aoc-orb-sphere {
-    width: 52px;
-    height: 52px;
+    width: 54px;
+    height: 54px;
     backdrop-filter: none;
     -webkit-backdrop-filter: none;
   }
@@ -3697,32 +3729,125 @@ select.aoc-input {
     max-height: 54px;
   }
 
+  /* TriPrima & Vessel Preview becomes slide-up bottom drawer with 3 full-width horizontal liquid channels */
   .aoc-col-preview {
-    grid-column: 1 / 3;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    top: auto;
     height: auto;
-    min-height: auto;
+    max-height: 74vh;
+    max-height: 74dvh;
+    z-index: 2147483265;
     border-left: none;
-    border-top: 1px solid var(--aoc-border);
-    padding: 8px 10px;
+    border-top: 1px solid var(--aoc-border-strong);
+    border-radius: 14px 14px 0 0;
+    background: var(--aoc-popover-bg);
+    box-shadow: var(--aoc-shadow-shell);
+    padding: 12px 14px calc(14px + env(safe-area-inset-bottom, 0px));
+    flex-direction: column;
+    align-items: stretch;
+    justify-content: flex-start;
+    gap: 10px;
+    overflow-y: auto;
+    display: none;
+  }
+
+  .aoc-col-preview.aoc-preview-drawer-open {
+    display: flex;
+  }
+
+  .aoc-col-preview .aoc-preview-head {
     flex-direction: row;
     align-items: center;
     justify-content: space-between;
-    overflow: visible;
+    text-align: left;
+    max-width: none;
+    width: 100%;
+    gap: 8px;
   }
 
-  .aoc-preview-head {
+  .aoc-col-preview .aoc-preview-head-main {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+    text-align: left;
+  }
+
+  .aoc-col-preview .aoc-gauges-rail {
+    grid-template-columns: 1fr;
+    gap: 8px;
+    padding: 2px 0;
+  }
+
+  .aoc-col-preview .aoc-gauge-col {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 10px;
+    padding: 7px 10px;
+    border-radius: 9px;
+    border: 1px solid var(--aoc-border);
+    background: var(--aoc-card-bg);
+  }
+
+  .aoc-col-preview .aoc-gauge-meta {
+    order: 1;
     align-items: flex-start;
     text-align: left;
-    max-width: 120px;
   }
 
-  .aoc-gauge-tube {
-    width: 20px;
-    height: 76px;
+  .aoc-col-preview .aoc-gauge-sub {
+    text-align: left;
   }
 
-  .aoc-gauges-rail {
-    gap: 8px;
+  .aoc-col-preview .aoc-gauge-tube {
+    order: 2;
+    width: 100%;
+    height: 14px;
+  }
+
+  .aoc-col-preview .aoc-gauge-liquid {
+    top: 2px;
+    bottom: 2px;
+    left: 2px;
+    right: auto;
+    height: auto !important;
+    width: var(--aoc-liq-fill, 6%);
+    transition: width 360ms cubic-bezier(0.22, 1, 0.36, 1), filter 320ms ease;
+  }
+
+  .aoc-col-preview .aoc-gauge-liquid.aoc-liq-s {
+    background: linear-gradient(90deg, #8f3f1c 0%, var(--aoc-prima-s) 55%, #efb086 100%);
+  }
+  .aoc-col-preview .aoc-gauge-liquid.aoc-liq-m {
+    background: linear-gradient(90deg, #376e78 0%, var(--aoc-prima-m) 55%, #a6dde6 100%);
+  }
+  .aoc-col-preview .aoc-gauge-liquid.aoc-liq-l {
+    background: linear-gradient(90deg, #5c507a 0%, var(--aoc-prima-l) 55%, #cdc3e6 100%);
+  }
+
+  .aoc-col-preview .aoc-gauge-golden-band {
+    top: 0;
+    bottom: 0;
+    left: 25%;
+    width: 25%;
+    right: auto;
+    height: auto;
+    border-top: none;
+    border-bottom: none;
+    border-left: 1px dashed var(--aoc-good);
+    border-right: 1px dashed var(--aoc-good);
+  }
+
+  .aoc-col-preview .aoc-gauge-val {
+    order: 3;
+    min-width: 34px;
+    min-height: 0;
+    text-align: right;
+    font-size: calc(11px * var(--aoc-font-scale, 1));
   }
 
   .aoc-sky-popover {
@@ -3738,6 +3863,7 @@ select.aoc-input {
     width: auto;
     top: 86px;
     max-height: calc(100vh - 100px);
+    max-height: calc(100dvh - 100px);
   }
 
   .aoc-prep-popover {
@@ -3791,7 +3917,7 @@ select.aoc-input {
   }
 
   .aoc-footer {
-    padding: 6px 8px;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
   }
 
   .aoc-footer-main {

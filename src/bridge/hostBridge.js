@@ -28,17 +28,59 @@ const DEFAULT_AOC_PREFS = Object.freeze({
   customPromptText: ''
 });
 
+function hasHostShellMarkers(doc) {
+  try {
+    return Boolean(doc && doc.querySelector && doc.querySelector('#chat, #send_textarea, #send_form, #extensionsMenu, #leftSendForm, #rightSendForm'));
+  } catch (_) {
+    return false;
+  }
+}
+
 function resolveTopWindow(fallbackWin) {
   const baseWin = fallbackWin || (typeof window !== 'undefined' ? window : null);
   if (!baseWin) return null;
+
+  const chain = [];
+  let cur = baseWin;
+  for (let depth = 0; depth < 12 && cur; depth++) {
+    try {
+      if (cur.document) {
+        chain.push(cur);
+      }
+    } catch (_) {
+      break;
+    }
+    let nextParent = null;
+    try {
+      nextParent = cur.parent;
+    } catch (_) {
+      nextParent = null;
+    }
+    if (!nextParent || nextParent === cur) break;
+    cur = nextParent;
+  }
+
   try {
-    if (baseWin.top && baseWin.top.document) {
-      return baseWin.top;
+    if (baseWin.top && baseWin.top.document && chain.indexOf(baseWin.top) < 0) {
+      chain.push(baseWin.top);
     }
   } catch (_) {
-    // Cross-origin frame: safely stay on current window
+    // Outer cross-origin wrapper frame: keep highest same-origin ancestor in chain
   }
-  return baseWin;
+
+  for (let i = chain.length - 1; i >= 0; i--) {
+    if (hasHostShellMarkers(chain[i].document)) {
+      return chain[i];
+    }
+  }
+  for (let i = chain.length - 1; i >= 0; i--) {
+    try {
+      if (chain[i].document && chain[i].document.body) {
+        return chain[i];
+      }
+    } catch (_) {}
+  }
+  return chain.length > 0 ? chain[chain.length - 1] : baseWin;
 }
 
 function resolveTopDocument(fallbackWin) {

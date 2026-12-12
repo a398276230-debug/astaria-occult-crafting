@@ -196,3 +196,28 @@ test('session hot update destroys old instance and restores previous code on exe
   assert.equal(destroyed, 1);
   assert.deepEqual(executed, [next, previous]);
 });
+
+test('resolveTopWindow climbs same-origin parent chain to SillyTavern host when outer window.top is cross-origin', () => {
+  const { resolveTopWindow } = require('../src/bridge/hostBridge.js');
+  const crossOriginTop = {};
+  Object.defineProperty(crossOriginTop, 'document', {
+    get() { throw new Error('SecurityError: cross-origin frame'); }
+  });
+  const tavernParent = {
+    parent: crossOriginTop,
+    top: crossOriginTop,
+    document: {
+      body: {},
+      querySelector: (sel) => (sel.includes('#send_textarea') ? {} : null)
+    }
+  };
+  const hiddenScriptIframe = {
+    parent: tavernParent,
+    top: crossOriginTop,
+    document: {
+      body: {},
+      querySelector: () => null
+    }
+  };
+  assert.equal(resolveTopWindow(hiddenScriptIframe), tavernParent);
+});
