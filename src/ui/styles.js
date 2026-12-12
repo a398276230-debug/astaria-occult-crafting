@@ -3545,6 +3545,9 @@ select.aoc-input {
 /* Mobile Narrow Viewport (<= 959px, verified at 390x844) */
 @media (max-width: 959px) {
   .aoc-overlay {
+    /* Mobile SillyTavern's transformed html can have zero layout height. */
+    height: 100vh;
+    height: 100dvh;
     padding: 0;
   }
 

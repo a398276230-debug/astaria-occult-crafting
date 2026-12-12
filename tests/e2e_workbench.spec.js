@@ -1385,6 +1385,57 @@ async function runRealSkyScenario(browser) {
   console.log('[E2E] PASS: ' + name + ' (1280x800, ephemeris entry detected -> real sky)');
 }
 
+async function runMobileSillyTavernViewportScenario(browser) {
+  const viewport = { width: 360, height: 704 };
+  const context = await browser.newContext({ viewport, isMobile: true, hasTouch: true });
+  try {
+    const page = await context.newPage();
+    const errors = [];
+    page.on('pageerror', error => errors.push(String(error)));
+    page.on('console', message => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    await page.setContent(buildHarnessHtml());
+    // SillyTavern's root transform and mobile fixed body leave a zero-height
+    // containing block for fixed descendants, despite a full-height viewport.
+    await page.addStyleTag({ content: `
+      html { -webkit-transform: translateZ(0); padding: 0; }
+      body { position: fixed; width: 100%; height: 100dvh; padding: 0; overflow: hidden; }
+    ` });
+    const frame = await (await page.evaluateHandle(() => {
+      const iframe = document.createElement('iframe');
+      iframe.hidden = true;
+      document.body.appendChild(iframe);
+      return iframe;
+    })).asElement().contentFrame();
+    await frame.addScriptTag({ path: BUNDLE_PATH });
+    await page.locator('#aoc-floating-launcher').tap();
+    assert.equal(await page.locator('#aoc-floating-launcher').getAttribute('aria-expanded'), 'true');
+    const layout = await page.locator('#aoc-workbench-overlay').evaluate(panel => {
+      const bounds = el => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return [x, y, width, height];
+      };
+      return {
+        overlay: bounds(panel),
+        shell: bounds(panel.querySelector('.aoc-shell')),
+        hitsPanel: panel.contains(document.elementFromPoint(innerWidth / 2, innerHeight / 2))
+      };
+    });
+    assert.deepEqual(layout, {
+      overlay: [0, 0, viewport.width, viewport.height],
+      shell: [0, 0, viewport.width, viewport.height],
+      hitsPanel: true
+    }, 'SillyTavern mobile: opening the workbench must paint the full viewport');
+    await page.getByRole('button', { name: '关闭调剂台' }).tap();
+    assert.equal(await page.locator('#aoc-workbench-overlay').isVisible(), false);
+    assert.deepEqual(errors, [], 'SillyTavern mobile: unexpected page or console errors');
+  } finally {
+    await context.close();
+  }
+  console.log('[E2E] PASS: Mobile SillyTavern (360x704, real touch tap and viewport coverage)');
+}
+
 async function main() {
   if (!fs.existsSync(BUNDLE_PATH)) {
     throw new Error('Bundle missing at ' + BUNDLE_PATH + '. Run npm run build first.');
@@ -1392,6 +1443,7 @@ async function main() {
   const { chromium } = loadPlaywright();
   const browser = await chromium.launch({ headless: true });
   try {
+    await runMobileSillyTavernViewportScenario(browser);
     await runScenario(browser, {
       name: 'Desktop Live AstariaWeather',
       viewport: { width: 1280, height: 800 },
@@ -1417,7 +1469,7 @@ async function main() {
   } finally {
     await browser.close();
   }
-  console.log('[E2E] ALL 6 SCENARIOS PASSED (0 page errors, 0 console errors, 0 horizontal overflow, stat_data deep-equal).');
+  console.log('[E2E] ALL 7 SCENARIOS PASSED (0 page errors, 0 console errors, 0 horizontal overflow, stat_data deep-equal).');
 }
 
 main().catch((err) => {
