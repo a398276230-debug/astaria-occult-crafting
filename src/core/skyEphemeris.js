@@ -8,9 +8,11 @@
  *   - [天穹概览] 观测叙事（颜色 / 亮度 / 奇观 / 周期）
  *   - [星体系统] 物理参数（质量 / 轨道半径 / 轨道周期 / 温度）
  *
- * 激活门槛：宿主世界书存在「阿斯塔利亚实时星历」条目且渲染成功
- * （兄弟仓 src/loreScanner.js:49-59 通过 AstariaWeather.api.environment.getCurrentEphemeris() 暴露）。
- * 未检测到条目时 computeRealSky() 返回 null，调用方 100% 回退既有装饰布局。
+ * 激活门槛（满足其一即激活，均 100% 只读）：
+ *   1. 宿主激活世界书（角色主/附加世界书、聊天世界书、全局世界书）中存在已启用的
+ *      [天穹概览] 或 [星体系统] 条目（对应《阿斯塔利亚天穹概览与所在星系环境设定》世界书）；
+ *   2. 兼容：宿主实时星历条目渲染成功（active === true && items.length >= 2）。
+ * 未命中时 computeRealSky() 返回 null，调用方 100% 回退既有装饰布局。
  *
  * 本模块为纯函数、零 DOM、确定性：同一世界时间输入必得同一输出。
  */
@@ -161,18 +163,94 @@ function isDaylight(period) {
 }
 
 // ---------------------------------------------------------------------------
-// 条目检测（唯一激活门槛）
+// 条目与世界书检测（激活门槛）
 // ---------------------------------------------------------------------------
 
+const CELESTIAL_LORE_TITLE_RE = /^\[(?:天穹概览|星体系统)\]$/;
+const CELESTIAL_LORE_BOOK_NAME_RE = /阿斯塔利亚天穹概览|所在星系环境设定|天穹概览|星体系统|星象|星历/;
+
+function isWorldbookEntryEnabled(entry) {
+  if (!entry || typeof entry !== 'object') return false;
+  if (entry.disable === true || entry.disabled === true || entry.enabled === false) return false;
+  return true;
+}
+
 /**
- * 判定宿主是否存在并成功渲染「阿斯塔利亚实时星历」条目。
- * 与兄弟仓 loreScanner 的 DTO 形状一致：{ active, items: [...] }，items 至少 2 条。
+ * 纯函数：从一组世界书条目中检测是否已启用《阿斯塔利亚天穹概览与所在星系环境设定》的天穹/星体条目。
+ * 兼容 TavernHelper getWorldbook() 数组与原生酒馆 JSON entries 对象字典。
+ */
+function detectCelestialLorebookEntries(entries, bookName) {
+  const list = Array.isArray(entries)
+    ? entries
+    : (entries && typeof entries === 'object' ? Object.values(entries) : []);
+  const matchedEntries = [];
+  const seen = new Set();
+
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    if (!isWorldbookEntryEnabled(item)) continue;
+    const title = String(item.comment || item.name || '').trim();
+    const content = String(item.content || '');
+    let matchedLabel = '';
+
+    if (CELESTIAL_LORE_TITLE_RE.test(title)) {
+      matchedLabel = title;
+    } else if (content.indexOf('<天穹概览>') >= 0) {
+      matchedLabel = title || '[天穹概览]';
+    } else if (
+      content.indexOf('<星体系统>') >= 0 ||
+      (content.indexOf('BH-ASTER') >= 0 && content.indexOf('渊瞳星') >= 0)
+    ) {
+      matchedLabel = title || '[星体系统]';
+    }
+
+    if (matchedLabel && !seen.has(matchedLabel)) {
+      seen.add(matchedLabel);
+      matchedEntries.push(matchedLabel);
+    }
+  }
+
+  return {
+    detected: matchedEntries.length > 0,
+    matchedBookName: matchedEntries.length > 0 ? String(bookName || '') : '',
+    matchedEntries
+  };
+}
+
+/**
+ * 判定宿主是否存在并成功渲染「阿斯塔利亚实时星历」条目（兼容路径）。
  */
 function detectEphemerisEntry(ephemeris) {
   if (!ephemeris || typeof ephemeris !== 'object') return false;
   if (ephemeris.active !== true) return false;
   if (!Array.isArray(ephemeris.items)) return false;
   return ephemeris.items.length >= 2;
+}
+
+/**
+ * 统一激活门槛：命中《阿斯塔利亚天穹概览与所在星系环境设定》世界书条目 OR 实时星历渲染条目。
+ */
+function resolveRealSkyActivation(ephemeris) {
+  if (!ephemeris || typeof ephemeris !== 'object') {
+    return { active: false, source: null, matchedBookName: '', matchedEntries: [] };
+  }
+  if (ephemeris.lorebookDetected === true) {
+    return {
+      active: true,
+      source: 'celestial-lorebook',
+      matchedBookName: String(ephemeris.lorebookName || ''),
+      matchedEntries: Array.isArray(ephemeris.lorebookEntries) ? ephemeris.lorebookEntries.slice() : []
+    };
+  }
+  if (detectEphemerisEntry(ephemeris)) {
+    return {
+      active: true,
+      source: 'ephemeris-entry',
+      matchedBookName: String(ephemeris.title || ''),
+      matchedEntries: []
+    };
+  }
+  return { active: false, source: null, matchedBookName: '', matchedEntries: [] };
 }
 
 // ---------------------------------------------------------------------------
@@ -439,7 +517,8 @@ function resolveClockPhenomenon(dayIndex, ctx) {
  */
 function computeRealSky(input) {
   const src = input && typeof input === 'object' ? input : {};
-  if (!detectEphemerisEntry(src.ephemeris)) return null;
+  const activation = resolveRealSkyActivation(src.ephemeris);
+  if (!activation.active) return null;
 
   const timeSrc = src.time && typeof src.time === 'object' ? src.time : {};
   const cal = resolveDayIndex(timeSrc);
@@ -556,10 +635,15 @@ function computeRealSky(input) {
     ready: true,
     mode: 'real',
     entryDetected: true,
+    activationSource: activation.source,
+    matchedBookName: activation.matchedBookName,
+    matchedEntries: activation.matchedEntries,
     year: cal.year,
     month: cal.month,
     day: cal.day,
     hour: round2(cal.hour + cal.minute / 60),
+    hourInt: Math.max(0, Math.min(23, Math.floor(cal.hour))),
+    minuteInt: Math.max(0, Math.min(59, Math.floor(cal.minute))),
     weekday: ctx.weekday,
     period: ctx.period,
     dayOfYear: cal.dayOfYear,
@@ -594,7 +678,11 @@ module.exports = {
   SKY_BODY_TABLE,
   EXTRA_SATELLITES,
   BINARY_WEEK_SWING,
+  CELESTIAL_LORE_BOOK_NAME_RE,
+  isWorldbookEntryEnabled,
+  detectCelestialLorebookEntries,
   detectEphemerisEntry,
+  resolveRealSkyActivation,
   computeRealSky,
   findRealSkyBody
 };

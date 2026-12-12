@@ -4794,9 +4794,11 @@ function evaluateReactionPass(input, modifiersOnly) {
  *   - [天穹概览] 观测叙事（颜色 / 亮度 / 奇观 / 周期）
  *   - [星体系统] 物理参数（质量 / 轨道半径 / 轨道周期 / 温度）
  *
- * 激活门槛：宿主世界书存在「阿斯塔利亚实时星历」条目且渲染成功
- * （兄弟仓 src/loreScanner.js:49-59 通过 AstariaWeather.api.environment.getCurrentEphemeris() 暴露）。
- * 未检测到条目时 computeRealSky() 返回 null，调用方 100% 回退既有装饰布局。
+ * 激活门槛（满足其一即激活，均 100% 只读）：
+ *   1. 宿主激活世界书（角色主/附加世界书、聊天世界书、全局世界书）中存在已启用的
+ *      [天穹概览] 或 [星体系统] 条目（对应《阿斯塔利亚天穹概览与所在星系环境设定》世界书）；
+ *   2. 兼容：宿主实时星历条目渲染成功（active === true && items.length >= 2）。
+ * 未命中时 computeRealSky() 返回 null，调用方 100% 回退既有装饰布局。
  *
  * 本模块为纯函数、零 DOM、确定性：同一世界时间输入必得同一输出。
  */
@@ -4946,18 +4948,94 @@ function isDaylight(period) {
 }
 
 // ---------------------------------------------------------------------------
-// 条目检测（唯一激活门槛）
+// 条目与世界书检测（激活门槛）
 // ---------------------------------------------------------------------------
 
+const CELESTIAL_LORE_TITLE_RE = /^\[(?:天穹概览|星体系统)\]$/;
+const CELESTIAL_LORE_BOOK_NAME_RE = /阿斯塔利亚天穹概览|所在星系环境设定|天穹概览|星体系统|星象|星历/;
+
+function isWorldbookEntryEnabled(entry) {
+  if (!entry || typeof entry !== 'object') return false;
+  if (entry.disable === true || entry.disabled === true || entry.enabled === false) return false;
+  return true;
+}
+
 /**
- * 判定宿主是否存在并成功渲染「阿斯塔利亚实时星历」条目。
- * 与兄弟仓 loreScanner 的 DTO 形状一致：{ active, items: [...] }，items 至少 2 条。
+ * 纯函数：从一组世界书条目中检测是否已启用《阿斯塔利亚天穹概览与所在星系环境设定》的天穹/星体条目。
+ * 兼容 TavernHelper getWorldbook() 数组与原生酒馆 JSON entries 对象字典。
+ */
+function detectCelestialLorebookEntries(entries, bookName) {
+  const list = Array.isArray(entries)
+    ? entries
+    : (entries && typeof entries === 'object' ? Object.values(entries) : []);
+  const matchedEntries = [];
+  const seen = new Set();
+
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
+    if (!isWorldbookEntryEnabled(item)) continue;
+    const title = String(item.comment || item.name || '').trim();
+    const content = String(item.content || '');
+    let matchedLabel = '';
+
+    if (CELESTIAL_LORE_TITLE_RE.test(title)) {
+      matchedLabel = title;
+    } else if (content.indexOf('<天穹概览>') >= 0) {
+      matchedLabel = title || '[天穹概览]';
+    } else if (
+      content.indexOf('<星体系统>') >= 0 ||
+      (content.indexOf('BH-ASTER') >= 0 && content.indexOf('渊瞳星') >= 0)
+    ) {
+      matchedLabel = title || '[星体系统]';
+    }
+
+    if (matchedLabel && !seen.has(matchedLabel)) {
+      seen.add(matchedLabel);
+      matchedEntries.push(matchedLabel);
+    }
+  }
+
+  return {
+    detected: matchedEntries.length > 0,
+    matchedBookName: matchedEntries.length > 0 ? String(bookName || '') : '',
+    matchedEntries
+  };
+}
+
+/**
+ * 判定宿主是否存在并成功渲染「阿斯塔利亚实时星历」条目（兼容路径）。
  */
 function detectEphemerisEntry(ephemeris) {
   if (!ephemeris || typeof ephemeris !== 'object') return false;
   if (ephemeris.active !== true) return false;
   if (!Array.isArray(ephemeris.items)) return false;
   return ephemeris.items.length >= 2;
+}
+
+/**
+ * 统一激活门槛：命中《阿斯塔利亚天穹概览与所在星系环境设定》世界书条目 OR 实时星历渲染条目。
+ */
+function resolveRealSkyActivation(ephemeris) {
+  if (!ephemeris || typeof ephemeris !== 'object') {
+    return { active: false, source: null, matchedBookName: '', matchedEntries: [] };
+  }
+  if (ephemeris.lorebookDetected === true) {
+    return {
+      active: true,
+      source: 'celestial-lorebook',
+      matchedBookName: String(ephemeris.lorebookName || ''),
+      matchedEntries: Array.isArray(ephemeris.lorebookEntries) ? ephemeris.lorebookEntries.slice() : []
+    };
+  }
+  if (detectEphemerisEntry(ephemeris)) {
+    return {
+      active: true,
+      source: 'ephemeris-entry',
+      matchedBookName: String(ephemeris.title || ''),
+      matchedEntries: []
+    };
+  }
+  return { active: false, source: null, matchedBookName: '', matchedEntries: [] };
 }
 
 // ---------------------------------------------------------------------------
@@ -5224,7 +5302,8 @@ function resolveClockPhenomenon(dayIndex, ctx) {
  */
 function computeRealSky(input) {
   const src = input && typeof input === 'object' ? input : {};
-  if (!detectEphemerisEntry(src.ephemeris)) return null;
+  const activation = resolveRealSkyActivation(src.ephemeris);
+  if (!activation.active) return null;
 
   const timeSrc = src.time && typeof src.time === 'object' ? src.time : {};
   const cal = resolveDayIndex(timeSrc);
@@ -5341,10 +5420,15 @@ function computeRealSky(input) {
     ready: true,
     mode: 'real',
     entryDetected: true,
+    activationSource: activation.source,
+    matchedBookName: activation.matchedBookName,
+    matchedEntries: activation.matchedEntries,
     year: cal.year,
     month: cal.month,
     day: cal.day,
     hour: round2(cal.hour + cal.minute / 60),
+    hourInt: Math.max(0, Math.min(23, Math.floor(cal.hour))),
+    minuteInt: Math.max(0, Math.min(59, Math.floor(cal.minute))),
     weekday: ctx.weekday,
     period: ctx.period,
     dayOfYear: cal.dayOfYear,
@@ -6343,6 +6427,160 @@ function readStatDataFromCandidateWindow(win) {
   }
 
   return null;
+}
+
+function resolveReadOnlyWorldbookFn(curWin, topWin, fnName) {
+  const candidates = [];
+  if (curWin) {
+    if (curWin.TavernHelper && typeof curWin.TavernHelper[fnName] === 'function') {
+      candidates.push(curWin.TavernHelper[fnName].bind(curWin.TavernHelper));
+    }
+    if (typeof curWin[fnName] === 'function') {
+      candidates.push(curWin[fnName].bind(curWin));
+    }
+  }
+  if (topWin && topWin !== curWin) {
+    if (topWin.TavernHelper && typeof topWin.TavernHelper[fnName] === 'function') {
+      candidates.push(topWin.TavernHelper[fnName].bind(topWin.TavernHelper));
+    }
+    if (typeof topWin[fnName] === 'function') {
+      candidates.push(topWin[fnName].bind(topWin));
+    }
+  }
+  return candidates[0] || null;
+}
+
+function collectBookNamesIntoSet(raw, targetSet) {
+  if (!raw) return;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed) targetSet.add(trimmed);
+    return;
+  }
+  if (Array.isArray(raw)) {
+    for (let i = 0; i < raw.length; i++) {
+      collectBookNamesIntoSet(raw[i], targetSet);
+    }
+    return;
+  }
+  if (typeof raw === 'object') {
+    if (raw.primary) collectBookNamesIntoSet(raw.primary, targetSet);
+    if (raw.additional) collectBookNamesIntoSet(raw.additional, targetSet);
+    if (raw.books) collectBookNamesIntoSet(raw.books, targetSet);
+  }
+}
+
+/**
+ * 100% 只读扫描宿主当前激活的世界书（角色主/附加世界书、聊天世界书、全局世界书），
+ * 检测是否启用了《阿斯塔利亚天穹概览与所在星系环境设定》中的 [天穹概览] 或 [星体系统] 条目。
+ */
+async function scanHostCelestialLorebook(fallbackWin) {
+  const empty = {
+    scanned: false,
+    detected: false,
+    matchedBookName: '',
+    matchedEntries: [],
+    checkedBooks: []
+  };
+  const curWin = fallbackWin || (typeof window !== 'undefined' ? window : null);
+  const topWin = resolveTopWindow(curWin);
+  const getWorldbook = resolveReadOnlyWorldbookFn(curWin, topWin, 'getWorldbook');
+  const getCharWorldbookNames = resolveReadOnlyWorldbookFn(curWin, topWin, 'getCharWorldbookNames');
+  const getChatWorldbookName = resolveReadOnlyWorldbookFn(curWin, topWin, 'getChatWorldbookName');
+  const getGlobalWorldbookNames = resolveReadOnlyWorldbookFn(curWin, topWin, 'getGlobalWorldbookNames');
+
+  const bookSet = new Set();
+  if (getCharWorldbookNames) {
+    try {
+      const charBooks = await Promise.resolve(getCharWorldbookNames('current'));
+      collectBookNamesIntoSet(charBooks, bookSet);
+    } catch (_) {}
+  }
+  if (getChatWorldbookName) {
+    try {
+      const chatBook = await Promise.resolve(getChatWorldbookName('current'));
+      collectBookNamesIntoSet(chatBook, bookSet);
+    } catch (_) {}
+  }
+  if (getGlobalWorldbookNames) {
+    try {
+      const globals = await Promise.resolve(getGlobalWorldbookNames());
+      collectBookNamesIntoSet(globals, bookSet);
+    } catch (_) {}
+  }
+
+  // SillyTavern.getContext() read-only fallback for active character/chat worldbook names
+  const ctxWins = [curWin, topWin].filter((w, idx, arr) => w && arr.indexOf(w) === idx);
+  for (let i = 0; i < ctxWins.length; i++) {
+    try {
+      const st = ctxWins[i].SillyTavern;
+      if (st && typeof st.getContext === 'function') {
+        const ctx = st.getContext();
+        if (ctx && ctx.chatMetadata && ctx.chatMetadata.world_info) {
+          collectBookNamesIntoSet(ctx.chatMetadata.world_info, bookSet);
+        }
+        const activeChar = ctx && Array.isArray(ctx.characters) && ctx.characterId != null
+          ? ctx.characters[ctx.characterId]
+          : null;
+        const charWorld = activeChar && activeChar.data && activeChar.data.extensions && activeChar.data.extensions.world;
+        if (charWorld) collectBookNamesIntoSet(charWorld, bookSet);
+      }
+    } catch (_) {}
+  }
+
+  const allBooks = Array.from(bookSet);
+  if (allBooks.length === 0) {
+    return {
+      ...empty,
+      scanned: Boolean(getWorldbook || getCharWorldbookNames || getChatWorldbookName || getGlobalWorldbookNames)
+    };
+  }
+
+  // Prioritize worldbooks whose name matches Astaria sky / celestial keywords
+  const orderedBooks = allBooks.slice().sort((a, b) => {
+    const am = CELESTIAL_LORE_BOOK_NAME_RE.test(a) ? 0 : 1;
+    const bm = CELESTIAL_LORE_BOOK_NAME_RE.test(b) ? 0 : 1;
+    return am - bm;
+  });
+
+  if (!getWorldbook) {
+    // Environment exposes only book-name getters without entry reader: fallback to explicit canonical book title match
+    const namedHit = orderedBooks.find((n) => /阿斯塔利亚天穹概览|所在星系环境设定/.test(n));
+    return {
+      scanned: true,
+      detected: Boolean(namedHit),
+      matchedBookName: namedHit || '',
+      matchedEntries: namedHit ? ['[天穹概览]'] : [],
+      checkedBooks: orderedBooks
+    };
+  }
+
+  for (let i = 0; i < orderedBooks.length; i++) {
+    const wbName = orderedBooks[i];
+    try {
+      const entries = await Promise.resolve(getWorldbook(wbName));
+      const check = detectCelestialLorebookEntries(entries, wbName);
+      if (check.detected) {
+        return {
+          scanned: true,
+          detected: true,
+          matchedBookName: check.matchedBookName || wbName,
+          matchedEntries: check.matchedEntries,
+          checkedBooks: orderedBooks
+        };
+      }
+    } catch (_) {
+      // Ignore single worldbook read failure and continue checking remaining active books
+    }
+  }
+
+  return {
+    scanned: true,
+    detected: false,
+    matchedBookName: '',
+    matchedEntries: [],
+    checkedBooks: orderedBooks
+  };
 }
 
 function readHostStatData(fallbackWin) {
@@ -7760,7 +7998,7 @@ function parseWorldTimeSignals(statData) {
   let minute = null;
   const year = parseYearFromText(text);
 
-  const md = text.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
+  const md = text.match(/(\d{1,2})\s*月[\s\-/·.]*(\d{1,2})\s*日/);
   if (md) {
     month = parseInt(md[1], 10);
     day = parseInt(md[2], 10);
@@ -8171,7 +8409,7 @@ function readLiveCatalog(astariaApi) {
   return aocDeepFreeze(Array.from(mergedMap.values()));
 }
 
-function buildLiveSkyContext(astariaApi, fallbackWin) {
+function buildLiveSkyContext(astariaApi, fallbackWin, celestialLore) {
   try {
     const snap = astariaApi && astariaApi.store && typeof astariaApi.store.getSnapshot === 'function'
       ? astariaApi.store.getSnapshot()
@@ -8306,17 +8544,25 @@ function buildLiveSkyContext(astariaApi, fallbackWin) {
 
     const worldSignals = parseWorldTimeSignals(readHostStatData(fallbackWin));
     const benchmarkYear = parseYearFromText(rawEphemeris && rawEphemeris.benchmark && rawEphemeris.benchmark.timeText);
+    const hasFinite = (v) => v != null && v !== '' && Number.isFinite(Number(v));
     const resolvedTime = timeObj
       ? {
           year: Number(timeObj.year) || benchmarkYear || (worldSignals && worldSignals.year) || 1,
           month: Number(timeObj.month) || (worldSignals && worldSignals.month) || 1,
           day: Number(timeObj.day) || (worldSignals && worldSignals.day) || 1,
-          weekday: Number.isFinite(Number(timeObj.weekday)) ? Number(timeObj.weekday) : (worldSignals ? worldSignals.weekday : null),
-          hour: Number.isFinite(Number(timeObj.hour)) ? Number(timeObj.hour) : (worldSignals ? worldSignals.hour : null),
-          minute: Number.isFinite(Number(timeObj.minute)) ? Number(timeObj.minute) : (worldSignals ? worldSignals.minute : 0),
+          weekday: hasFinite(timeObj.weekday) ? Number(timeObj.weekday) : (worldSignals ? worldSignals.weekday : null),
+          hour: hasFinite(timeObj.hour) ? Number(timeObj.hour) : (worldSignals ? worldSignals.hour : null),
+          minute: hasFinite(timeObj.minute) ? Number(timeObj.minute) : (worldSignals && worldSignals.minute != null ? worldSignals.minute : 0),
           period: timeObj.periodId || timeObj.period || (worldSignals && worldSignals.period) || 'noon'
         }
       : worldSignals;
+
+    const loreDetected = Boolean(celestialLore && celestialLore.detected);
+    const loreName = loreDetected ? String(celestialLore.matchedBookName || '') : '';
+    const loreEntries = loreDetected && Array.isArray(celestialLore.matchedEntries)
+      ? celestialLore.matchedEntries.slice()
+      : [];
+    const ephRendered = detectEphemerisEntry(rawEphemeris);
 
     return aocDeepFreeze({
       ready: true,
@@ -8332,9 +8578,13 @@ function buildLiveSkyContext(astariaApi, fallbackWin) {
         : null,
       activeSkyOccult,
       ephemeris: {
-        active: Boolean((rawEphemeris && rawEphemeris.active) || Object.keys(threeMoons).length > 0),
-        // 真实星象激活门槛：宿主世界书「阿斯塔利亚实时星历」条目存在且渲染成功
-        entryDetected: detectEphemerisEntry(rawEphemeris),
+        active: Boolean((rawEphemeris && rawEphemeris.active) || loreDetected || Object.keys(threeMoons).length > 0),
+        // 真实星象激活门槛：宿主世界书已启用 [天穹概览]/[星体系统] 条目，或实时星历条目渲染成功
+        entryDetected: loreDetected || ephRendered,
+        lorebookDetected: loreDetected,
+        lorebookName: loreName,
+        lorebookEntries: loreEntries,
+        title: String((rawEphemeris && rawEphemeris.title) || ''),
         benchmark: (rawEphemeris && rawEphemeris.benchmark) ? {
           timeText: String(rawEphemeris.benchmark.timeText || ''),
           siteText: String(rawEphemeris.benchmark.siteText || ''),
@@ -8361,13 +8611,56 @@ function buildLiveSkyContext(astariaApi, fallbackWin) {
 }
 
 function createOccultWorldProvider(fallbackWin, initialManualPreset) {
-  const topWin = resolveTopWindow(fallbackWin);
+  const baseWin = fallbackWin || (typeof window !== 'undefined' ? window : null);
+  const topWin = resolveTopWindow(baseWin);
   const listeners = new Set();
   let manualPresetId = MANUAL_SKY_PRESETS[initialManualPreset] ? initialManualPreset : 'none';
   let liveUnsub = null;
   let readyUnsub = null;
+  let destroyed = false;
   let cachedCatalog = BUILTIN_OCCULT_CATALOG;
   let cachedIndex = buildMatcherIndex(cachedCatalog);
+  let celestialLoreState = {
+    scanned: false,
+    detected: false,
+    matchedBookName: '',
+    matchedEntries: [],
+    checkedBooks: []
+  };
+  let loreScanInFlight = null;
+
+  function loreSignature(state) {
+    if (!state) return '';
+    return [
+      state.detected ? '1' : '0',
+      state.matchedBookName || '',
+      Array.isArray(state.matchedEntries) ? state.matchedEntries.join(',') : ''
+    ].join('|');
+  }
+
+  function refreshCelestialLorebook(force) {
+    if (destroyed) return Promise.resolve(celestialLoreState);
+    if (loreScanInFlight && !force) return loreScanInFlight;
+    const prevSig = loreSignature(celestialLoreState);
+    const task = Promise.resolve()
+      .then(() => scanHostCelestialLorebook(baseWin))
+      .then((res) => {
+        if (destroyed) return celestialLoreState;
+        if (res && typeof res === 'object') {
+          celestialLoreState = res;
+          if (loreSignature(celestialLoreState) !== prevSig) {
+            notifyAll();
+          }
+        }
+        return celestialLoreState;
+      })
+      .catch(() => celestialLoreState)
+      .finally(() => {
+        if (loreScanInFlight === task) loreScanInFlight = null;
+      });
+    loreScanInFlight = task;
+    return task;
+  }
 
   function getAstariaGlobal() {
     if (!topWin) return null;
@@ -8428,6 +8721,7 @@ function createOccultWorldProvider(fallbackWin, initialManualPreset) {
   }
 
   attachToAstariaIfAvailable();
+  refreshCelestialLorebook(true);
 
   const provider = {
     get mode() {
@@ -8451,25 +8745,47 @@ function createOccultWorldProvider(fallbackWin, initialManualPreset) {
       return matched ? matched.profile : null;
     },
 
+    refreshCelestialLorebook(force) {
+      return refreshCelestialLorebook(Boolean(force));
+    },
+
+    getCelestialLorebookStatus() {
+      return aocDeepFreeze({ ...celestialLoreState });
+    },
+
     getSkyContext() {
       attachToAstariaIfAvailable();
       const aw = getAstariaGlobal();
       if (aw && aw.api) {
-        const liveSky = buildLiveSkyContext(aw.api, topWin);
+        const liveSky = buildLiveSkyContext(aw.api, baseWin, celestialLoreState);
         if (liveSky) return liveSky;
       }
       const preset = MANUAL_SKY_PRESETS[manualPresetId] || MANUAL_SKY_PRESETS.none;
-      const worldSignals = parseWorldTimeSignals(readHostStatData(topWin));
+      const worldSignals = parseWorldTimeSignals(readHostStatData(baseWin));
       const mergedTime = preset.time || worldSignals || null;
+      const loreDetected = Boolean(celestialLoreState && celestialLoreState.detected);
+      const baseEph = (preset.ephemeris && typeof preset.ephemeris === 'object')
+        ? preset.ephemeris
+        : { active: false, threeMoons: {}, highlightedStars: [] };
+      const mergedEph = {
+        ...baseEph,
+        active: Boolean(baseEph.active || loreDetected),
+        entryDetected: loreDetected,
+        lorebookDetected: loreDetected,
+        lorebookName: loreDetected ? String(celestialLoreState.matchedBookName || '') : '',
+        lorebookEntries: loreDetected && Array.isArray(celestialLoreState.matchedEntries)
+          ? celestialLoreState.matchedEntries.slice()
+          : []
+      };
       return aocDeepFreeze({
-        ready: preset.ready,
+        ready: preset.ready || loreDetected,
         source: 'standalone-fallback',
         manualPresetId: preset.id,
         weatherType: preset.weatherType || 'clear',
         time: mergedTime,
         location: preset.location,
         activeSkyOccult: preset.activeSkyOccult,
-        ephemeris: preset.ephemeris
+        ephemeris: mergedEph
       });
     },
 
@@ -8498,6 +8814,7 @@ function createOccultWorldProvider(fallbackWin, initialManualPreset) {
     },
 
     destroy() {
+      destroyed = true;
       listeners.clear();
       if (typeof liveUnsub === 'function') {
         try { liveUnsub(); } catch (_) {}
@@ -14763,6 +15080,9 @@ function createCraftingWorkbench(options) {
   overlay.addEventListener('error', onThumbImgError, true);
 
   function refreshInventoryFromHost() {
+    if (provider && typeof provider.refreshCelestialLorebook === 'function') {
+      provider.refreshCelestialLorebook(true);
+    }
     const statData = readHostStatData(win);
     const catalog = provider ? provider.listOccultCatalog() : null;
     const scanned = scanInventoryForCrafting(statData, catalog, {
@@ -15177,7 +15497,7 @@ function createCraftingWorkbench(options) {
         skyWinBtnHtml +
         manualPresetHtml +
         (skyModel
-          ? '<span class="aoc-badge aoc-badge-good aoc-real-sky-badge" data-aoc-role="real-sky-badge" title="已接入「阿斯塔利亚实时星历」条目：星盘按真实天穹方位排布">真实星象</span>'
+          ? '<span class="aoc-badge aoc-badge-good aoc-real-sky-badge" data-aoc-role="real-sky-badge" aria-label="已接入阿斯塔利亚天穹设定：星盘按真实天穹方位排布">真实星象</span>'
           : '') +
       '</div>' +
       '<div class="aoc-header-right">' +
@@ -15213,7 +15533,12 @@ function createCraftingWorkbench(options) {
     const isLive = Boolean(skyContext && skyContext.source === 'astaria-live');
     const periodMap = { morning: '晨', noon: '午', dusk: '暮', night: '夜' };
     const t = skyContext && skyContext.time;
-    const timeText = t ? (t.month + '月' + t.day + '日 · ' + (periodMap[t.period] || t.period)) : '未接入星历时钟';
+    const pad2 = (n) => (Number(n) < 10 ? '0' + Number(n) : String(Number(n)));
+    const hmText = (t && t.hour != null && Number.isFinite(Number(t.hour)))
+      ? (' ' + pad2(Math.floor(Number(t.hour))) + ':' + pad2(t.minute != null && Number.isFinite(Number(t.minute)) ? Math.floor(Number(t.minute)) : 0))
+      : '';
+    const yearPrefix = (t && Number(t.year) > 1) ? (Number(t.year) + '年') : '';
+    const timeText = t ? (yearPrefix + t.month + '月' + t.day + '日' + hmText + ' · ' + (periodMap[t.period] || t.period)) : '未接入星历时钟';
     const loc = skyContext && skyContext.location;
     const locText = loc ? (loc.regionName + (loc.gateMode === 'sanctuary' ? '（室内庇护）' : '（露天原野）')) : '独立工坊室内';
     const weatherText = (skyContext && skyContext.activeSkyOccult && skyContext.activeSkyOccult.length > 0)
@@ -15248,10 +15573,25 @@ function createCraftingWorkbench(options) {
             '<div class="aoc-muted">' + aocEscapeHtml(p.detail) + '</div></div>'
           ).join('')
         : '<div class="aoc-muted">暂无特殊天象</div>';
+      const sourceLabel = skyModel.activationSource === 'celestial-lorebook'
+        ? '真实星象（天穹世界书已接入）'
+        : '真实星象（星历条目已接入）';
+      const sourceDetailParts = [];
+      if (skyModel.matchedBookName) sourceDetailParts.push(skyModel.matchedBookName);
+      if (Array.isArray(skyModel.matchedEntries) && skyModel.matchedEntries.length > 0) {
+        sourceDetailParts.push(skyModel.matchedEntries.join(' / '));
+      }
+      const sourceDetailHtml = sourceDetailParts.length > 0
+        ? '<div class="aoc-muted">' + aocEscapeHtml(sourceDetailParts.join(' · ')) + '</div>'
+        : '';
+      const clockStamp = skyModel.year + '年' + skyModel.month + '月' + skyModel.day + '日 ' +
+        pad2(skyModel.hourInt != null ? skyModel.hourInt : Math.floor(skyModel.hour || 0)) + ':' +
+        pad2(skyModel.minuteInt != null ? skyModel.minuteInt : 0) + ' · ' + periodCn;
       realSkyHtml =
         '<div class="aoc-op-item" data-aoc-role="real-sky-summary">' +
-          '<div class="aoc-op-top"><span>真实星象（星历条目已接入）</span>' +
-            '<span class="aoc-badge aoc-badge-good">' + aocEscapeHtml(skyModel.year + '年' + skyModel.month + '月' + skyModel.day + '日 · ' + periodCn) + '</span></div>' +
+          '<div class="aoc-op-top"><span>' + aocEscapeHtml(sourceLabel) + '</span>' +
+            '<span class="aoc-badge aoc-badge-good">' + aocEscapeHtml(clockStamp) + '</span></div>' +
+          sourceDetailHtml +
           '<div class="aoc-muted">太阳黄经 ' + skyModel.sun.lonDeg + '° · 星环' +
             (skyModel.ring.brightness === 'bright' ? '较亮' : (skyModel.ring.brightness === 'dim' ? '较暗' : '隐没')) + '</div>' +
         '</div>' +

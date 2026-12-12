@@ -439,6 +439,9 @@ function createCraftingWorkbench(options) {
   overlay.addEventListener('error', onThumbImgError, true);
 
   function refreshInventoryFromHost() {
+    if (provider && typeof provider.refreshCelestialLorebook === 'function') {
+      provider.refreshCelestialLorebook(true);
+    }
     const statData = readHostStatData(win);
     const catalog = provider ? provider.listOccultCatalog() : null;
     const scanned = scanInventoryForCrafting(statData, catalog, {
@@ -853,7 +856,7 @@ function createCraftingWorkbench(options) {
         skyWinBtnHtml +
         manualPresetHtml +
         (skyModel
-          ? '<span class="aoc-badge aoc-badge-good aoc-real-sky-badge" data-aoc-role="real-sky-badge" title="已接入「阿斯塔利亚实时星历」条目：星盘按真实天穹方位排布">真实星象</span>'
+          ? '<span class="aoc-badge aoc-badge-good aoc-real-sky-badge" data-aoc-role="real-sky-badge" aria-label="已接入阿斯塔利亚天穹设定：星盘按真实天穹方位排布">真实星象</span>'
           : '') +
       '</div>' +
       '<div class="aoc-header-right">' +
@@ -889,7 +892,12 @@ function createCraftingWorkbench(options) {
     const isLive = Boolean(skyContext && skyContext.source === 'astaria-live');
     const periodMap = { morning: '晨', noon: '午', dusk: '暮', night: '夜' };
     const t = skyContext && skyContext.time;
-    const timeText = t ? (t.month + '月' + t.day + '日 · ' + (periodMap[t.period] || t.period)) : '未接入星历时钟';
+    const pad2 = (n) => (Number(n) < 10 ? '0' + Number(n) : String(Number(n)));
+    const hmText = (t && t.hour != null && Number.isFinite(Number(t.hour)))
+      ? (' ' + pad2(Math.floor(Number(t.hour))) + ':' + pad2(t.minute != null && Number.isFinite(Number(t.minute)) ? Math.floor(Number(t.minute)) : 0))
+      : '';
+    const yearPrefix = (t && Number(t.year) > 1) ? (Number(t.year) + '年') : '';
+    const timeText = t ? (yearPrefix + t.month + '月' + t.day + '日' + hmText + ' · ' + (periodMap[t.period] || t.period)) : '未接入星历时钟';
     const loc = skyContext && skyContext.location;
     const locText = loc ? (loc.regionName + (loc.gateMode === 'sanctuary' ? '（室内庇护）' : '（露天原野）')) : '独立工坊室内';
     const weatherText = (skyContext && skyContext.activeSkyOccult && skyContext.activeSkyOccult.length > 0)
@@ -924,10 +932,25 @@ function createCraftingWorkbench(options) {
             '<div class="aoc-muted">' + aocEscapeHtml(p.detail) + '</div></div>'
           ).join('')
         : '<div class="aoc-muted">暂无特殊天象</div>';
+      const sourceLabel = skyModel.activationSource === 'celestial-lorebook'
+        ? '真实星象（天穹世界书已接入）'
+        : '真实星象（星历条目已接入）';
+      const sourceDetailParts = [];
+      if (skyModel.matchedBookName) sourceDetailParts.push(skyModel.matchedBookName);
+      if (Array.isArray(skyModel.matchedEntries) && skyModel.matchedEntries.length > 0) {
+        sourceDetailParts.push(skyModel.matchedEntries.join(' / '));
+      }
+      const sourceDetailHtml = sourceDetailParts.length > 0
+        ? '<div class="aoc-muted">' + aocEscapeHtml(sourceDetailParts.join(' · ')) + '</div>'
+        : '';
+      const clockStamp = skyModel.year + '年' + skyModel.month + '月' + skyModel.day + '日 ' +
+        pad2(skyModel.hourInt != null ? skyModel.hourInt : Math.floor(skyModel.hour || 0)) + ':' +
+        pad2(skyModel.minuteInt != null ? skyModel.minuteInt : 0) + ' · ' + periodCn;
       realSkyHtml =
         '<div class="aoc-op-item" data-aoc-role="real-sky-summary">' +
-          '<div class="aoc-op-top"><span>真实星象（星历条目已接入）</span>' +
-            '<span class="aoc-badge aoc-badge-good">' + aocEscapeHtml(skyModel.year + '年' + skyModel.month + '月' + skyModel.day + '日 · ' + periodCn) + '</span></div>' +
+          '<div class="aoc-op-top"><span>' + aocEscapeHtml(sourceLabel) + '</span>' +
+            '<span class="aoc-badge aoc-badge-good">' + aocEscapeHtml(clockStamp) + '</span></div>' +
+          sourceDetailHtml +
           '<div class="aoc-muted">太阳黄经 ' + skyModel.sun.lonDeg + '° · 星环' +
             (skyModel.ring.brightness === 'bright' ? '较亮' : (skyModel.ring.brightness === 'dim' ? '较暗' : '隐没')) + '</div>' +
         '</div>' +

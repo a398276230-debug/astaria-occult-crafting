@@ -8,10 +8,14 @@ const {
   MONTH_DAYS,
   SKY_BODY_TABLE,
   EXTRA_SATELLITES,
+  detectCelestialLorebookEntries,
   detectEphemerisEntry,
+  resolveRealSkyActivation,
   computeRealSky,
   findRealSkyBody
 } = require('../src/core/skyEphemeris.js');
+const { scanHostCelestialLorebook } = require('../src/bridge/hostBridge.js');
+const { parseWorldTimeSignals, createOccultWorldProvider } = require('../src/bridge/astariaProvider.js');
 const { STAR_LEXICON } = require('../src/core/occultLexicon.js');
 
 const ENTRY = Object.freeze({
@@ -351,3 +355,191 @@ test('缺失时间字段时安全降级（不抛错）', () => {
   assert.equal(m2.month, 12);
   assert.equal(m2.day, 1);
 });
+
+// ---------------------------------------------------------------------------
+// 天穹设定世界书检测（阿斯塔利亚天穹概览与所在星系环境设定v5.280.23.3）
+// ---------------------------------------------------------------------------
+
+const REAL_CELESTIAL_WORLDBOOK_ENTRIES = Object.freeze([
+  { comment: '[世界主设定]', disable: false, content: '<世界主设定> 宇宙架构' },
+  { comment: '[天穹概览]', disable: false, content: '<天穹概览> 天空的底色：白昼呈极深的蓝宝石色' },
+  { comment: '[星体系统]', disable: false, content: '<星体系统> - BH-ASTER, 渊瞳星, 1000M☉' },
+  { comment: '[本体][变量][mvu_update]变量更新规则', disable: true, content: 'variables_update_rules:' }
+]);
+
+test('天穹世界书检测：命中已启用的 [天穹概览] / [星体系统] 条目，禁用后自动关闭', () => {
+  const hit = detectCelestialLorebookEntries(
+    REAL_CELESTIAL_WORLDBOOK_ENTRIES,
+    '阿斯塔利亚天穹概览与所在星系环境设定v5.280.23.3'
+  );
+  assert.equal(hit.detected, true);
+  assert.equal(hit.matchedBookName, '阿斯塔利亚天穹概览与所在星系环境设定v5.280.23.3');
+  assert.deepEqual(hit.matchedEntries, ['[天穹概览]', '[星体系统]']);
+
+  // 仅开启其中一条也能激活
+  const onlyOne = detectCelestialLorebookEntries([
+    { comment: '[天穹概览]', enabled: false, content: '<天穹概览>' },
+    { comment: '[星体系统]', enabled: true, content: '<星体系统>' }
+  ], '阿斯塔利亚天穹概览与所在星系环境设定v5.280.23.3');
+  assert.equal(onlyOne.detected, true);
+  assert.deepEqual(onlyOne.matchedEntries, ['[星体系统]']);
+
+  // 两条全部禁用 → 不激活
+  const disabledAll = detectCelestialLorebookEntries([
+    { comment: '[世界主设定]', disable: false, content: '<世界主设定>' },
+    { comment: '[天穹概览]', disable: true, content: '<天穹概览>' },
+    { comment: '[星体系统]', enabled: false, content: '<星体系统> BH-ASTER 渊瞳星' }
+  ], '阿斯塔利亚天穹概览与所在星系环境设定v5.280.23.3');
+  assert.equal(disabledAll.detected, false);
+  assert.deepEqual(disabledAll.matchedEntries, []);
+});
+
+test('parseWorldTimeSignals 完整解析真实 stat_data 格式（含年、带连字符月-日、星期、时分）', () => {
+  const parsed = parseWorldTimeSignals({
+    世界: {
+      时间: '复兴纪元488年-03月-15日-星期一-13:15',
+      地点: '阿斯塔利亚大陆中南部-瓦伦蒂亚公国-诺瓦·瓦伦蒂亚城-中城区-西部学者区-灰羽炼金工坊'
+    }
+  });
+  assert.deepEqual(parsed, {
+    year: 488,
+    month: 3,
+    day: 15,
+    weekday: 1,
+    hour: 13,
+    minute: 15,
+    period: 'noon'
+  });
+});
+
+test('scanHostCelestialLorebook 只读扫描角色附加世界书并在禁用后正确关闭', async () => {
+  let entriesEnabled = true;
+  const mockWin = {
+    document: { body: {} },
+    TavernHelper: {
+      getCharWorldbookNames() {
+        return {
+          primary: '主世界书',
+          additional: ['阿斯塔利亚天穹概览与所在星系环境设定v5.280.23.3', '沙盘战斗世界书', '世界的世界书']
+        };
+      },
+      getWorldbook(name) {
+        if (name === '阿斯塔利亚天穹概览与所在星系环境设定v5.280.23.3') {
+          return REAL_CELESTIAL_WORLDBOOK_ENTRIES.map((e) => ({
+            ...e,
+            enabled: e.comment === '[天穹概览]' || e.comment === '[星体系统]' ? entriesEnabled : !e.disable
+          }));
+        }
+        return [];
+      }
+    }
+  };
+  mockWin.parent = mockWin;
+  mockWin.top = mockWin;
+
+  const first = await scanHostCelestialLorebook(mockWin);
+  assert.equal(first.scanned, true);
+  assert.equal(first.detected, true);
+  assert.equal(first.matchedBookName, '阿斯塔利亚天穹概览与所在星系环境设定v5.280.23.3');
+  assert.deepEqual(first.matchedEntries, ['[天穹概览]', '[星体系统]']);
+
+  entriesEnabled = false;
+  const second = await scanHostCelestialLorebook(mockWin);
+  assert.equal(second.scanned, true);
+  assert.equal(second.detected, false);
+});
+
+test('天穹世界书激活真实星象：独立离线模式 & 在线无实时星历模式均可激活并对齐 488年3月15日 13:15', async () => {
+  const statData = {
+    世界: {
+      时间: '复兴纪元488年-03月-15日-星期一-13:15',
+      地点: '灰羽炼金工坊'
+    }
+  };
+
+  // 1) 独立离线模式（未安装 AstariaWeather）
+  const standaloneWin = {
+    document: { body: {} },
+    TavernHelper: {
+      getVariables() { return { stat_data: statData }; },
+      getCharWorldbookNames() {
+        return { primary: null, additional: ['阿斯塔利亚天穹概览与所在星系环境设定v5.280.23.3'] };
+      },
+      getWorldbook(name) {
+        return name === '阿斯塔利亚天穹概览与所在星系环境设定v5.280.23.3' ? REAL_CELESTIAL_WORLDBOOK_ENTRIES : [];
+      }
+    }
+  };
+  standaloneWin.parent = standaloneWin;
+  standaloneWin.top = standaloneWin;
+
+  const pStandalone = createOccultWorldProvider(standaloneWin, 'none');
+  await pStandalone.refreshCelestialLorebook(true);
+  const skyCtxStandalone = pStandalone.getSkyContext();
+  assert.equal(skyCtxStandalone.ephemeris.lorebookDetected, true);
+  assert.equal(resolveRealSkyActivation(skyCtxStandalone.ephemeris).source, 'celestial-lorebook');
+
+  const modelStandalone = computeRealSky({ ephemeris: skyCtxStandalone.ephemeris, time: skyCtxStandalone.time });
+  assert.ok(modelStandalone && modelStandalone.ready === true);
+  assert.equal(modelStandalone.activationSource, 'celestial-lorebook');
+  assert.equal(modelStandalone.matchedBookName, '阿斯塔利亚天穹概览与所在星系环境设定v5.280.23.3');
+  assert.equal(modelStandalone.year, 488);
+  assert.equal(modelStandalone.month, 3);
+  assert.equal(modelStandalone.day, 15);
+  assert.equal(modelStandalone.weekday, 1);
+  assert.equal(modelStandalone.hourInt, 13);
+  assert.equal(modelStandalone.minuteInt, 15);
+  assert.equal(modelStandalone.period, 'noon');
+  pStandalone.destroy();
+
+  // 2) 在线模式：AstariaWeather 存在但 getCurrentEphemeris() 返回 null，且 timeObj 缺 year / hour=null / weekday=null
+  const liveWin = {
+    document: { body: {} },
+    TavernHelper: standaloneWin.TavernHelper,
+    AstariaWeather: {
+      isReady: true,
+      api: {
+        store: {
+          getSnapshot() {
+            return {
+              environment: {
+                time: { month: 3, day: 15, hour: null, minute: null, weekday: null, periodId: 'noon' },
+                location: { raw: '灰羽炼金工坊', isOutdoor: false },
+                weather: { label: '起风' },
+                ecology: { gateMode: 'sanctuary' },
+                celestial: { blueMoon: { label: '满月(望)', illum: 100 } }
+              }
+            };
+          },
+          subscribe() { return () => {}; }
+        },
+        environment: {
+          getCurrentView() { return null; },
+          getCurrentEphemeris() { return null; }
+        },
+        domains: { getCatalog() { return null; } }
+      }
+    }
+  };
+  liveWin.parent = liveWin;
+  liveWin.top = liveWin;
+
+  const pLive = createOccultWorldProvider(liveWin, 'none');
+  await pLive.refreshCelestialLorebook(true);
+  const skyCtxLive = pLive.getSkyContext();
+  assert.equal(skyCtxLive.source, 'astaria-live');
+  assert.equal(skyCtxLive.ephemeris.lorebookDetected, true);
+  assert.equal(skyCtxLive.time.year, 488);
+  assert.equal(skyCtxLive.time.hour, 13);
+  assert.equal(skyCtxLive.time.minute, 15);
+  assert.equal(skyCtxLive.time.weekday, 1);
+
+  const modelLive = computeRealSky({ ephemeris: skyCtxLive.ephemeris, time: skyCtxLive.time });
+  assert.ok(modelLive && modelLive.ready === true);
+  assert.equal(modelLive.year, 488);
+  assert.equal(modelLive.hourInt, 13);
+  assert.equal(modelLive.minuteInt, 15);
+  assert.equal(modelLive.dayIndex, modelStandalone.dayIndex);
+  pLive.destroy();
+});
+

@@ -2,6 +2,10 @@
 
 const { AOC_STORAGE_KEY, AOC_GRIMOIRE_STORAGE_KEY, AOC_DEFAULT_UPDATE_REPO } = require('../versioning.js');
 const { normalizeActorKey, createEmptyActorGrimoire } = require('../core/grimoireEngine.js');
+const {
+  CELESTIAL_LORE_BOOK_NAME_RE,
+  detectCelestialLorebookEntries
+} = require('../core/skyEphemeris.js');
 
 const DEFAULT_AOC_PREFS = Object.freeze({
   revealMode: 'blackbox',
@@ -180,6 +184,160 @@ function readStatDataFromCandidateWindow(win) {
   return null;
 }
 
+function resolveReadOnlyWorldbookFn(curWin, topWin, fnName) {
+  const candidates = [];
+  if (curWin) {
+    if (curWin.TavernHelper && typeof curWin.TavernHelper[fnName] === 'function') {
+      candidates.push(curWin.TavernHelper[fnName].bind(curWin.TavernHelper));
+    }
+    if (typeof curWin[fnName] === 'function') {
+      candidates.push(curWin[fnName].bind(curWin));
+    }
+  }
+  if (topWin && topWin !== curWin) {
+    if (topWin.TavernHelper && typeof topWin.TavernHelper[fnName] === 'function') {
+      candidates.push(topWin.TavernHelper[fnName].bind(topWin.TavernHelper));
+    }
+    if (typeof topWin[fnName] === 'function') {
+      candidates.push(topWin[fnName].bind(topWin));
+    }
+  }
+  return candidates[0] || null;
+}
+
+function collectBookNamesIntoSet(raw, targetSet) {
+  if (!raw) return;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed) targetSet.add(trimmed);
+    return;
+  }
+  if (Array.isArray(raw)) {
+    for (let i = 0; i < raw.length; i++) {
+      collectBookNamesIntoSet(raw[i], targetSet);
+    }
+    return;
+  }
+  if (typeof raw === 'object') {
+    if (raw.primary) collectBookNamesIntoSet(raw.primary, targetSet);
+    if (raw.additional) collectBookNamesIntoSet(raw.additional, targetSet);
+    if (raw.books) collectBookNamesIntoSet(raw.books, targetSet);
+  }
+}
+
+/**
+ * 100% 只读扫描宿主当前激活的世界书（角色主/附加世界书、聊天世界书、全局世界书），
+ * 检测是否启用了《阿斯塔利亚天穹概览与所在星系环境设定》中的 [天穹概览] 或 [星体系统] 条目。
+ */
+async function scanHostCelestialLorebook(fallbackWin) {
+  const empty = {
+    scanned: false,
+    detected: false,
+    matchedBookName: '',
+    matchedEntries: [],
+    checkedBooks: []
+  };
+  const curWin = fallbackWin || (typeof window !== 'undefined' ? window : null);
+  const topWin = resolveTopWindow(curWin);
+  const getWorldbook = resolveReadOnlyWorldbookFn(curWin, topWin, 'getWorldbook');
+  const getCharWorldbookNames = resolveReadOnlyWorldbookFn(curWin, topWin, 'getCharWorldbookNames');
+  const getChatWorldbookName = resolveReadOnlyWorldbookFn(curWin, topWin, 'getChatWorldbookName');
+  const getGlobalWorldbookNames = resolveReadOnlyWorldbookFn(curWin, topWin, 'getGlobalWorldbookNames');
+
+  const bookSet = new Set();
+  if (getCharWorldbookNames) {
+    try {
+      const charBooks = await Promise.resolve(getCharWorldbookNames('current'));
+      collectBookNamesIntoSet(charBooks, bookSet);
+    } catch (_) {}
+  }
+  if (getChatWorldbookName) {
+    try {
+      const chatBook = await Promise.resolve(getChatWorldbookName('current'));
+      collectBookNamesIntoSet(chatBook, bookSet);
+    } catch (_) {}
+  }
+  if (getGlobalWorldbookNames) {
+    try {
+      const globals = await Promise.resolve(getGlobalWorldbookNames());
+      collectBookNamesIntoSet(globals, bookSet);
+    } catch (_) {}
+  }
+
+  // SillyTavern.getContext() read-only fallback for active character/chat worldbook names
+  const ctxWins = [curWin, topWin].filter((w, idx, arr) => w && arr.indexOf(w) === idx);
+  for (let i = 0; i < ctxWins.length; i++) {
+    try {
+      const st = ctxWins[i].SillyTavern;
+      if (st && typeof st.getContext === 'function') {
+        const ctx = st.getContext();
+        if (ctx && ctx.chatMetadata && ctx.chatMetadata.world_info) {
+          collectBookNamesIntoSet(ctx.chatMetadata.world_info, bookSet);
+        }
+        const activeChar = ctx && Array.isArray(ctx.characters) && ctx.characterId != null
+          ? ctx.characters[ctx.characterId]
+          : null;
+        const charWorld = activeChar && activeChar.data && activeChar.data.extensions && activeChar.data.extensions.world;
+        if (charWorld) collectBookNamesIntoSet(charWorld, bookSet);
+      }
+    } catch (_) {}
+  }
+
+  const allBooks = Array.from(bookSet);
+  if (allBooks.length === 0) {
+    return {
+      ...empty,
+      scanned: Boolean(getWorldbook || getCharWorldbookNames || getChatWorldbookName || getGlobalWorldbookNames)
+    };
+  }
+
+  // Prioritize worldbooks whose name matches Astaria sky / celestial keywords
+  const orderedBooks = allBooks.slice().sort((a, b) => {
+    const am = CELESTIAL_LORE_BOOK_NAME_RE.test(a) ? 0 : 1;
+    const bm = CELESTIAL_LORE_BOOK_NAME_RE.test(b) ? 0 : 1;
+    return am - bm;
+  });
+
+  if (!getWorldbook) {
+    // Environment exposes only book-name getters without entry reader: fallback to explicit canonical book title match
+    const namedHit = orderedBooks.find((n) => /阿斯塔利亚天穹概览|所在星系环境设定/.test(n));
+    return {
+      scanned: true,
+      detected: Boolean(namedHit),
+      matchedBookName: namedHit || '',
+      matchedEntries: namedHit ? ['[天穹概览]'] : [],
+      checkedBooks: orderedBooks
+    };
+  }
+
+  for (let i = 0; i < orderedBooks.length; i++) {
+    const wbName = orderedBooks[i];
+    try {
+      const entries = await Promise.resolve(getWorldbook(wbName));
+      const check = detectCelestialLorebookEntries(entries, wbName);
+      if (check.detected) {
+        return {
+          scanned: true,
+          detected: true,
+          matchedBookName: check.matchedBookName || wbName,
+          matchedEntries: check.matchedEntries,
+          checkedBooks: orderedBooks
+        };
+      }
+    } catch (_) {
+      // Ignore single worldbook read failure and continue checking remaining active books
+    }
+  }
+
+  return {
+    scanned: true,
+    detected: false,
+    matchedBookName: '',
+    matchedEntries: [],
+    checkedBooks: orderedBooks
+  };
+}
+
 function readHostStatData(fallbackWin) {
   const curWin = fallbackWin || (typeof window !== 'undefined' ? window : null);
   const topWin = resolveTopWindow(curWin);
@@ -342,6 +500,7 @@ module.exports = {
   resolveTopWindow,
   resolveTopDocument,
   safeCloneReadOnly,
+  scanHostCelestialLorebook,
   readHostStatData,
   loadAocPrefs,
   saveAocPrefs,

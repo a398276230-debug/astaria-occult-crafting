@@ -1541,6 +1541,166 @@ async function runMobileSillyTavernViewportScenario(browser) {
   console.log('[E2E] PASS: Mobile SillyTavern (360x704, real touch tap and viewport coverage)');
 }
 
+async function runCelestialLorebookScenario(browser) {
+  const name = 'Real Sky Celestial Lorebook';
+  const context = await browser.newContext({ viewport: { width: 1280, height: 800 } });
+  const page = await context.newPage();
+
+  const pageErrors = [];
+  const consoleErrors = [];
+  page.on('pageerror', (err) => pageErrors.push(String(err)));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text());
+  });
+
+  await page.setContent(buildHarnessHtml(), { waitUntil: 'domcontentloaded' });
+
+  const initialStatData = await page.evaluate(() => {
+    window.__REGISTERED_HUD_APPLETS__ = [];
+    window.__LORE_ENABLED__ = true;
+    const statData = {
+      世界: {
+        时间: '复兴纪元488年-03月-15日-星期一-13:15',
+        地点: '阿斯塔利亚大陆中南部-瓦伦蒂亚公国-诺瓦·瓦伦蒂亚城-中城区-西部学者区-灰羽炼金工坊'
+      },
+      主角: {
+        姓名: '赛琳娜',
+        属性: { 力量: 7, 智力: 9, 精神: 7, 敏捷: 7 },
+        背包: {
+          赤月硫晶粉: {
+            数量: 4,
+            品质: '优良',
+            类型: '材料',
+            标签: ['矿物'],
+            效果: { 性质与神秘学定性: '暴烈 · 燥热、炉火与炽运（对应火曜·炽炬星）' },
+            描述: '由赤月满月之夜开采的浅层火脉硫矿研磨而成。'
+          }
+        }
+      }
+    };
+    window.__INITIAL_STAT_DATA_REF__ = statData;
+    window.TavernHelper = {
+      getVariables() { return { stat_data: statData }; },
+      async getCharWorldbookNames() {
+        return {
+          primary: '主世界书',
+          additional: ['阿斯塔利亚天穹概览与所在星系环境设定v5.280.23.3', '沙盘战斗世界书', '世界的世界书']
+        };
+      },
+      async getWorldbook(bookName) {
+        if (bookName === '阿斯塔利亚天穹概览与所在星系环境设定v5.280.23.3') {
+          return [
+            { comment: '[世界主设定]', enabled: true, content: '<世界主设定> 宇宙架构' },
+            { comment: '[天穹概览]', enabled: window.__LORE_ENABLED__, content: '<天穹概览> 白昼呈极深的蓝宝石色' },
+            { comment: '[星体系统]', enabled: window.__LORE_ENABLED__, content: '<星体系统> - BH-ASTER, 渊瞳星, 1000M☉' },
+            { comment: '[本体][变量][mvu_update]变量更新规则', enabled: false, content: 'variables_update_rules:' }
+          ];
+        }
+        return [];
+      }
+    };
+
+    // Reproduce real user setup: AstariaWeather live, but getCurrentEphemeris() is null and time lacks year/hour
+    window.AstariaWeather = {
+      isReady: true,
+      apiVersion: '1.1.0',
+      api: {
+        store: {
+          getSnapshot() {
+            return {
+              environment: {
+                time: { month: 3, day: 15, hour: null, minute: null, weekday: null, periodId: 'noon' },
+                location: { raw: statData.世界.地点, isOutdoor: false },
+                weather: { label: '起风' },
+                axes: { celsius: 14 },
+                ecology: { gateMode: 'sanctuary' },
+                celestial: {
+                  redMoon: { label: '半辉', illum: 50 },
+                  silverMoon: { label: '新月隐辉', illum: 4 },
+                  blueMoon: { label: '满月(望)', illum: 100, manaTide: true }
+                }
+              },
+              globalPhenomena: []
+            };
+          },
+          subscribe() { return () => {}; }
+        },
+        environment: {
+          getCurrentView() { return null; },
+          getCurrentEphemeris() { return null; }
+        },
+        domains: { getCatalog() { return null; } }
+      },
+      ui: {
+        registerHudApplet(def) { window.__REGISTERED_HUD_APPLETS__.push(def.id); return true; },
+        unregisterHudApplet(id) { window.__REGISTERED_HUD_APPLETS__ = window.__REGISTERED_HUD_APPLETS__.filter((x) => x !== id); return true; }
+      }
+    };
+    return JSON.parse(JSON.stringify(statData));
+  });
+
+  const bundleCode = fs.readFileSync(BUNDLE_PATH, 'utf8');
+  await page.evaluate((source) => {
+    window.__AOC_E2E_BUNDLE_SOURCE__ = source;
+    window.getScriptId = () => 'aoc-e2e-script';
+    window.getScriptTrees = () => [{ id: 'aoc-e2e-script', type: 'script', content: window.__AOC_E2E_BUNDLE_SOURCE__ }];
+    const originalFetch = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      const url = String(input);
+      if (url.includes('api.github.com/repos/')) return new Response('[]', { status: 200 });
+      if (url.includes('data.jsdelivr.com')) return new Response(JSON.stringify({ versions: [] }), { status: 200 });
+      return originalFetch(input, init);
+    };
+  }, bundleCode);
+  await page.addScriptTag({ content: bundleCode });
+
+  await page.locator('#aoc-floating-launcher').click();
+  await page.locator('#aoc-workbench-overlay.aoc-open').waitFor({ state: 'visible' });
+
+  // Wait for async read-only worldbook scan to activate real sky
+  const svg = page.locator('.aoc-astrolabe-svg');
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.aoc-astrolabe-svg');
+    return el && el.getAttribute('data-aoc-real-sky') === 'true';
+  }, null, { timeout: 5000 });
+
+  // Expected dayIndex for 488y-03m-15d 13:15 = (488-1)*360 + 2*30 + 14 + 13.25/24 = 175394.552...
+  const dayAttr = Number(await svg.getAttribute('data-aoc-real-sky-day'));
+  assert.ok(Math.abs(dayAttr - 175394.55) < 0.05, name + ': dayIndex mismatch (' + dayAttr + ')');
+
+  const badge = page.locator('[data-aoc-role="real-sky-badge"]');
+  assert.equal(await badge.count(), 1, name + ': real-sky badge must render');
+  assert.equal(await badge.getAttribute('title'), null, name + ': real-sky badge must not carry native title tooltip');
+
+  // Sky popover shows celestial lorebook activation and exact world timestamp
+  await page.locator('[data-aoc-role="sky-status"]').click();
+  const summary = page.locator('[data-aoc-role="real-sky-summary"]');
+  await summary.waitFor({ state: 'visible' });
+  const summaryText = await summary.textContent();
+  assert.match(summaryText, /真实星象（天穹世界书已接入）/);
+  assert.match(summaryText, /阿斯塔利亚天穹概览与所在星系环境设定v5\.280\.23\.3/);
+  assert.match(summaryText, /\[天穹概览\]/);
+  assert.match(summaryText, /488年3月15日 13:15 · 午/);
+  await page.locator('[data-aoc-action="close-popovers"]').first().click();
+
+  // Disable both celestial entries and refresh -> must cleanly fall back to decorative layout
+  await page.evaluate(() => { window.__LORE_ENABLED__ = false; });
+  await page.locator('[data-aoc-action="refresh-inv"]').click();
+  await page.waitForFunction(() => {
+    const el = document.querySelector('.aoc-astrolabe-svg');
+    return el && el.getAttribute('data-aoc-real-sky') === 'false';
+  }, null, { timeout: 5000 });
+  assert.equal(await page.locator('[data-aoc-role="real-sky-badge"]').count(), 0, name + ': badge must vanish after disabling entries');
+
+  const finalStatData = await page.evaluate(() => JSON.parse(JSON.stringify(window.__INITIAL_STAT_DATA_REF__)));
+  assert.deepEqual(finalStatData, initialStatData, name + ': host stat_data was mutated!');
+  assert.deepEqual(pageErrors, [], name + ': unexpected page errors');
+  assert.deepEqual(consoleErrors, [], name + ': unexpected console errors');
+
+  await context.close();
+  console.log('[E2E] PASS: ' + name + ' (1280x800, attached celestial lorebook activate & disable fallback)');
+}
+
 async function main() {
   if (!fs.existsSync(BUNDLE_PATH)) {
     throw new Error('Bundle missing at ' + BUNDLE_PATH + '. Run npm run build first.');
@@ -1571,10 +1731,11 @@ async function main() {
     });
     await runIframeTeardownScenario(browser);
     await runRealSkyScenario(browser);
+    await runCelestialLorebookScenario(browser);
   } finally {
     await browser.close();
   }
-  console.log('[E2E] ALL 7 SCENARIOS PASSED (0 page errors, 0 console errors, 0 horizontal overflow, stat_data deep-equal).');
+  console.log('[E2E] ALL 8 SCENARIOS PASSED (0 page errors, 0 console errors, 0 horizontal overflow, stat_data deep-equal).');
 }
 
 main().catch((err) => {

@@ -12,7 +12,7 @@ const {
   matchInventoryItem
 } = require('../core/itemMatcher.js');
 const { detectEphemerisEntry } = require('../core/skyEphemeris.js');
-const { resolveTopWindow, readHostStatData } = require('./hostBridge.js');
+const { resolveTopWindow, readHostStatData, scanHostCelestialLorebook } = require('./hostBridge.js');
 
 const WEEKDAY_CN_MAP = Object.freeze({
   '日': 0, '天': 0, '七': 0,
@@ -52,7 +52,7 @@ function parseWorldTimeSignals(statData) {
   let minute = null;
   const year = parseYearFromText(text);
 
-  const md = text.match(/(\d{1,2})\s*月\s*(\d{1,2})\s*日/);
+  const md = text.match(/(\d{1,2})\s*月[\s\-/·.]*(\d{1,2})\s*日/);
   if (md) {
     month = parseInt(md[1], 10);
     day = parseInt(md[2], 10);
@@ -463,7 +463,7 @@ function readLiveCatalog(astariaApi) {
   return aocDeepFreeze(Array.from(mergedMap.values()));
 }
 
-function buildLiveSkyContext(astariaApi, fallbackWin) {
+function buildLiveSkyContext(astariaApi, fallbackWin, celestialLore) {
   try {
     const snap = astariaApi && astariaApi.store && typeof astariaApi.store.getSnapshot === 'function'
       ? astariaApi.store.getSnapshot()
@@ -598,17 +598,25 @@ function buildLiveSkyContext(astariaApi, fallbackWin) {
 
     const worldSignals = parseWorldTimeSignals(readHostStatData(fallbackWin));
     const benchmarkYear = parseYearFromText(rawEphemeris && rawEphemeris.benchmark && rawEphemeris.benchmark.timeText);
+    const hasFinite = (v) => v != null && v !== '' && Number.isFinite(Number(v));
     const resolvedTime = timeObj
       ? {
           year: Number(timeObj.year) || benchmarkYear || (worldSignals && worldSignals.year) || 1,
           month: Number(timeObj.month) || (worldSignals && worldSignals.month) || 1,
           day: Number(timeObj.day) || (worldSignals && worldSignals.day) || 1,
-          weekday: Number.isFinite(Number(timeObj.weekday)) ? Number(timeObj.weekday) : (worldSignals ? worldSignals.weekday : null),
-          hour: Number.isFinite(Number(timeObj.hour)) ? Number(timeObj.hour) : (worldSignals ? worldSignals.hour : null),
-          minute: Number.isFinite(Number(timeObj.minute)) ? Number(timeObj.minute) : (worldSignals ? worldSignals.minute : 0),
+          weekday: hasFinite(timeObj.weekday) ? Number(timeObj.weekday) : (worldSignals ? worldSignals.weekday : null),
+          hour: hasFinite(timeObj.hour) ? Number(timeObj.hour) : (worldSignals ? worldSignals.hour : null),
+          minute: hasFinite(timeObj.minute) ? Number(timeObj.minute) : (worldSignals && worldSignals.minute != null ? worldSignals.minute : 0),
           period: timeObj.periodId || timeObj.period || (worldSignals && worldSignals.period) || 'noon'
         }
       : worldSignals;
+
+    const loreDetected = Boolean(celestialLore && celestialLore.detected);
+    const loreName = loreDetected ? String(celestialLore.matchedBookName || '') : '';
+    const loreEntries = loreDetected && Array.isArray(celestialLore.matchedEntries)
+      ? celestialLore.matchedEntries.slice()
+      : [];
+    const ephRendered = detectEphemerisEntry(rawEphemeris);
 
     return aocDeepFreeze({
       ready: true,
@@ -624,9 +632,13 @@ function buildLiveSkyContext(astariaApi, fallbackWin) {
         : null,
       activeSkyOccult,
       ephemeris: {
-        active: Boolean((rawEphemeris && rawEphemeris.active) || Object.keys(threeMoons).length > 0),
-        // 真实星象激活门槛：宿主世界书「阿斯塔利亚实时星历」条目存在且渲染成功
-        entryDetected: detectEphemerisEntry(rawEphemeris),
+        active: Boolean((rawEphemeris && rawEphemeris.active) || loreDetected || Object.keys(threeMoons).length > 0),
+        // 真实星象激活门槛：宿主世界书已启用 [天穹概览]/[星体系统] 条目，或实时星历条目渲染成功
+        entryDetected: loreDetected || ephRendered,
+        lorebookDetected: loreDetected,
+        lorebookName: loreName,
+        lorebookEntries: loreEntries,
+        title: String((rawEphemeris && rawEphemeris.title) || ''),
         benchmark: (rawEphemeris && rawEphemeris.benchmark) ? {
           timeText: String(rawEphemeris.benchmark.timeText || ''),
           siteText: String(rawEphemeris.benchmark.siteText || ''),
@@ -653,13 +665,56 @@ function buildLiveSkyContext(astariaApi, fallbackWin) {
 }
 
 function createOccultWorldProvider(fallbackWin, initialManualPreset) {
-  const topWin = resolveTopWindow(fallbackWin);
+  const baseWin = fallbackWin || (typeof window !== 'undefined' ? window : null);
+  const topWin = resolveTopWindow(baseWin);
   const listeners = new Set();
   let manualPresetId = MANUAL_SKY_PRESETS[initialManualPreset] ? initialManualPreset : 'none';
   let liveUnsub = null;
   let readyUnsub = null;
+  let destroyed = false;
   let cachedCatalog = BUILTIN_OCCULT_CATALOG;
   let cachedIndex = buildMatcherIndex(cachedCatalog);
+  let celestialLoreState = {
+    scanned: false,
+    detected: false,
+    matchedBookName: '',
+    matchedEntries: [],
+    checkedBooks: []
+  };
+  let loreScanInFlight = null;
+
+  function loreSignature(state) {
+    if (!state) return '';
+    return [
+      state.detected ? '1' : '0',
+      state.matchedBookName || '',
+      Array.isArray(state.matchedEntries) ? state.matchedEntries.join(',') : ''
+    ].join('|');
+  }
+
+  function refreshCelestialLorebook(force) {
+    if (destroyed) return Promise.resolve(celestialLoreState);
+    if (loreScanInFlight && !force) return loreScanInFlight;
+    const prevSig = loreSignature(celestialLoreState);
+    const task = Promise.resolve()
+      .then(() => scanHostCelestialLorebook(baseWin))
+      .then((res) => {
+        if (destroyed) return celestialLoreState;
+        if (res && typeof res === 'object') {
+          celestialLoreState = res;
+          if (loreSignature(celestialLoreState) !== prevSig) {
+            notifyAll();
+          }
+        }
+        return celestialLoreState;
+      })
+      .catch(() => celestialLoreState)
+      .finally(() => {
+        if (loreScanInFlight === task) loreScanInFlight = null;
+      });
+    loreScanInFlight = task;
+    return task;
+  }
 
   function getAstariaGlobal() {
     if (!topWin) return null;
@@ -720,6 +775,7 @@ function createOccultWorldProvider(fallbackWin, initialManualPreset) {
   }
 
   attachToAstariaIfAvailable();
+  refreshCelestialLorebook(true);
 
   const provider = {
     get mode() {
@@ -743,25 +799,47 @@ function createOccultWorldProvider(fallbackWin, initialManualPreset) {
       return matched ? matched.profile : null;
     },
 
+    refreshCelestialLorebook(force) {
+      return refreshCelestialLorebook(Boolean(force));
+    },
+
+    getCelestialLorebookStatus() {
+      return aocDeepFreeze({ ...celestialLoreState });
+    },
+
     getSkyContext() {
       attachToAstariaIfAvailable();
       const aw = getAstariaGlobal();
       if (aw && aw.api) {
-        const liveSky = buildLiveSkyContext(aw.api, topWin);
+        const liveSky = buildLiveSkyContext(aw.api, baseWin, celestialLoreState);
         if (liveSky) return liveSky;
       }
       const preset = MANUAL_SKY_PRESETS[manualPresetId] || MANUAL_SKY_PRESETS.none;
-      const worldSignals = parseWorldTimeSignals(readHostStatData(topWin));
+      const worldSignals = parseWorldTimeSignals(readHostStatData(baseWin));
       const mergedTime = preset.time || worldSignals || null;
+      const loreDetected = Boolean(celestialLoreState && celestialLoreState.detected);
+      const baseEph = (preset.ephemeris && typeof preset.ephemeris === 'object')
+        ? preset.ephemeris
+        : { active: false, threeMoons: {}, highlightedStars: [] };
+      const mergedEph = {
+        ...baseEph,
+        active: Boolean(baseEph.active || loreDetected),
+        entryDetected: loreDetected,
+        lorebookDetected: loreDetected,
+        lorebookName: loreDetected ? String(celestialLoreState.matchedBookName || '') : '',
+        lorebookEntries: loreDetected && Array.isArray(celestialLoreState.matchedEntries)
+          ? celestialLoreState.matchedEntries.slice()
+          : []
+      };
       return aocDeepFreeze({
-        ready: preset.ready,
+        ready: preset.ready || loreDetected,
         source: 'standalone-fallback',
         manualPresetId: preset.id,
         weatherType: preset.weatherType || 'clear',
         time: mergedTime,
         location: preset.location,
         activeSkyOccult: preset.activeSkyOccult,
-        ephemeris: preset.ephemeris
+        ephemeris: mergedEph
       });
     },
 
@@ -790,6 +868,7 @@ function createOccultWorldProvider(fallbackWin, initialManualPreset) {
     },
 
     destroy() {
+      destroyed = true;
       listeners.clear();
       if (typeof liveUnsub === 'function') {
         try { liveUnsub(); } catch (_) {}

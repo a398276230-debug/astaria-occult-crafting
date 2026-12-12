@@ -223,8 +223,11 @@ export interface IOccultWorldProvider {
   - `青月` 盈满（`tidalStrength >= 1`）：草木魔药、生机料理与织魔 **`检定 +1`**；
 - **逆天象强行施为（炼金对冲）**：酷寒封山天象（如《暴风雪》）下露天强炼纯火曜/日曜造物，或酷暑天象（如《沙海融化》）下强凝寒霜造物 ➔ **`检定 -2`**。
 
-### 3.4 真实星象图（Real Sky Ephemeris，按条目激活）
-- **唯一激活门槛**：宿主世界书存在并成功渲染 `「阿斯塔利亚实时星历」` 条目（兄弟仓 `AstariaWeather.api.environment.getCurrentEphemeris()` 返回 `active: true` 且 `items.length >= 2`）。判定函数 `detectEphemerisEntry()` 位于 `src/core/skyEphemeris.js`；未命中时 `computeRealSky()` 返回 `null`，星盘 **100% 回落既有装饰布局**（26 星 `orbitAngle` + 七曜固定锚点）。
+### 3.4 真实星象图（Real Sky Ephemeris，按天穹世界书自动激活）
+- **激活门槛（100% 只读，双路径兼容）**：
+  1. **主路径（天穹设定世界书）**：通过酒馆助手只读 API（`getCharWorldbookNames` / `getChatWorldbookName` / `getGlobalWorldbookNames` + `getWorldbook`）扫描当前激活世界书（含角色附加世界书），只要检测到《阿斯塔利亚天穹概览与所在星系环境设定》中任意已启用的 `[天穹概览]` 或 `[星体系统]` 条目（或 `<天穹概览>` / `<星体系统>` / `BH-ASTER + 渊瞳星` 锚点），即自动激活真实星象（**无论是否安装《阿斯塔利亚 · 世界》均可独立激活**）；若条目被关闭或世界书解绑，则自动回落装饰布局；
+  2. **兼容路径（实时星历）**：若宿主存在并成功渲染 `「阿斯塔利亚实时星历」`（`active === true && items.length >= 2`），同样激活。
+  判定函数 `detectCelestialLorebookEntries()` / `resolveRealSkyActivation()` 位于 `src/core/skyEphemeris.js`；未命中时 `computeRealSky()` 返回 `null`，星盘 **100% 回落既有装饰布局**（26 星 `orbitAngle` + 七曜固定锚点）。
 - **历法约定**：一年 360 天、一月 30 天（阿斯塔 `orbit 360d`）；春分 = 3 月 1 日（0°）、夏至 = 6 月 1 日（90°）、秋分 = 9 月 1 日、冬至 = 12 月 1 日；缺小时时按时段取代表时刻（晨 7 / 午 12 / 暮 18 / 夜 23）。
 - **方位模型**：太阳黄经 `λ_sun = 360 × (dayIndex / 360)`；外行星按朔望周期推冲日相位（苍帝星 450 天 = 15 月、炽炬/守望 390 天 = 13 月、时钟星 1224 天 = 40 月零 24 天），双子星按合日相位（990 天 = 33 月）；共轨 Trojan 取母体黄经 ± 60°（破晓星 / 暮光星绕太阳，前刻星 / 后刻星绕时钟星）；卫星绕母体受限摆动；渊瞳星 / 长明星 / 离调星为固定黄经；星盘方位 `dialAzimuthDeg = eclipticLonDeg`。
 - **奇观与可见性**：炽炬掩守望（7 天周摆）、时钟星「眨眼 / 摆钟 / 时钟」、双子星 113 年零 1 月换位、天帷星 8 年回归与 4.1–4.10 / 9.15–10.15 流星雨、星环二分二至亮度、银月「弓与翼」、潜日星非日食不可见。
