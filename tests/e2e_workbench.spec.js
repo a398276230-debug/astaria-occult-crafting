@@ -1430,6 +1430,31 @@ async function runMobileSillyTavernViewportScenario(browser) {
       shell: [0, 0, viewport.width, viewport.height],
       hitsPanel: true
     }, 'SillyTavern mobile: opening the workbench must paint the full viewport');
+
+    const drawer = page.locator('[data-aoc-section="inventory"]');
+    const drawerButton = page.locator('[data-aoc-action="open-drawer"]:visible');
+    const drawerClose = drawer.locator('[data-aoc-action="close-drawer"]');
+    await drawerButton.tap();
+    const drawerLayout = await drawer.evaluate(el => {
+      const rect = el.getBoundingClientRect();
+      const close = el.querySelector('[data-aoc-action="close-drawer"]');
+      const button = close.getBoundingClientRect();
+      return {
+        left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom,
+        closeHittable: close.contains(document.elementFromPoint(
+          (button.left + button.right) / 2, (button.top + button.bottom) / 2)),
+        bottomHitsDrawer: el.contains(document.elementFromPoint(innerWidth / 2, innerHeight - 12))
+      };
+    });
+    assert.ok(drawerLayout.top >= 0 && drawerLayout.top < viewport.height,
+      'SillyTavern mobile: inventory drawer must start inside viewport: ' + JSON.stringify(drawerLayout));
+    assert.deepEqual([drawerLayout.left, drawerLayout.right, drawerLayout.bottom],
+      [0, viewport.width, viewport.height], 'SillyTavern mobile: inventory drawer must anchor to viewport bottom');
+    assert.equal(drawerLayout.closeHittable, true, 'SillyTavern mobile: inventory close button must receive taps');
+    assert.equal(drawerLayout.bottomHitsDrawer, true, 'SillyTavern mobile: inventory drawer must paint over footer');
+    await drawerClose.tap();
+    assert.equal(await drawer.isVisible(), false);
+
     await page.getByRole('button', { name: '关闭调剂台' }).tap();
     assert.equal(await page.locator('#aoc-workbench-overlay').isVisible(), false);
     assert.deepEqual(errors, [], 'SillyTavern mobile: unexpected page or console errors');

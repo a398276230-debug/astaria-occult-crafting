@@ -13178,15 +13178,17 @@ select.aoc-input {
 
   .aoc-body,
   .aoc-body.aoc-inv-collapsed {
+    /* Let the inventory sheet anchor to the shell, outside this scrollport. */
+    position: static;
     display: flex;
     flex-direction: column;
     overflow-y: auto;
     overflow-x: hidden;
   }
 
-  /* Inventory becomes slide-up bottom sheet (solid frosted surface cleanly above footer) */
+  /* Anchor to the viewport-sized shell, not SillyTavern's transformed root. */
   .aoc-col-inventory {
-    position: fixed;
+    position: absolute;
     left: 0;
     right: 0;
     bottom: 0;
