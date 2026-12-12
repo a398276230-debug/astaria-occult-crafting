@@ -436,10 +436,31 @@ async function runScenario(browser, config) {
 
   // On mobile narrow viewport, open the slide-up inventory drawer first
   const isMobile = viewport.width < 960;
-  if (isMobile) {
-    await page.locator('[data-aoc-action="open-drawer"]').click();
+  // Mobile uses the fused 配料素材匣 (dock tabs + tray); desktop keeps the stage overlay panel.
+  const openDrawer = async () => {
+    if (!isMobile) return;
+    if (await page.locator('[data-aoc-section="inventory"].aoc-drawer-open').count()) return;
+    await page.locator('[data-aoc-action="open-drawer"]:visible').first().click();
     await page.locator('[data-aoc-section="inventory"].aoc-drawer-open').waitFor({ state: 'visible' });
-  }
+  };
+  const closeDrawer = async () => {
+    if (!isMobile) return;
+    if (!(await page.locator('[data-aoc-section="inventory"].aoc-drawer-open').count())) return;
+    await page.locator('[data-aoc-section="inventory"] [data-aoc-action="close-drawer"]').click();
+  };
+  const clearSlot = async (slotKey) => {
+    if (isMobile) {
+      await openDrawer();
+      await page.locator(`[data-aoc-action="select-drawer-slot"][data-aoc-slot="${slotKey}"]`).click();
+      const btn = page.locator(`.aoc-mobile-slot-dock [data-aoc-action="clear-slot"][data-aoc-slot="${slotKey}"]`);
+      if (await btn.count()) await btn.click();
+    } else {
+      await page.locator(`.aoc-slot-orb[data-aoc-slot="${slotKey}"]`).click();
+      await page.locator(`[data-aoc-role="slot-stage-panel"] [data-aoc-action="clear-slot"][data-aoc-slot="${slotKey}"]`).click();
+      await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="collapse-slot"]').first().click();
+    }
+  };
+  await openDrawer();
 
   // Verify inventory scope switch: default 'all' shows 11 (10 occult + 1 plain 精铁锭, blueprint excluded); 'occult' shows 10
   assert.equal(await page.locator('.aoc-inv-card').count(), 11, name + ': expected 11 craft items in default all scope');
@@ -470,19 +491,12 @@ async function runScenario(browser, config) {
     name + ': 虹冠羽 parsed stars mismatch'
   );
   assert.ok(featherDiag.reaction.triPrima.sulfur > 0, name + ': 虹冠羽 must contribute sulfur triPrima');
-  await page.locator('.aoc-slot-orb[data-aoc-slot="catalyst"]').click();
-  await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="clear-slot"][data-aoc-slot="catalyst"]').click();
-  await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="collapse-slot"]').first().click();
-  if (isMobile) {
-    await page.locator('[data-aoc-action="open-drawer"]').click();
-  }
+  await clearSlot('catalyst');
 
   // Step 0: Real-time slot allocation test on count=1 item (秘银)
   // Put 秘银(count=1) into primary -> remaining drops to 0, exhausted/disabled/draggable=false
   await page.locator('.aoc-inv-card[data-aoc-item="秘银"] [data-aoc-action="assign-slot"][data-aoc-slot="primary"]').click();
-  if (isMobile) {
-    await page.locator('[data-aoc-action="open-drawer"]').click();
-  }
+  await openDrawer();
   const mithrilCard = page.locator('.aoc-inv-card[data-aoc-item="秘银"]');
   assert.equal(await mithrilCard.getAttribute('data-aoc-remaining'), '0', name + ': mithril remaining must be 0');
   assert.equal(await mithrilCard.getAttribute('data-aoc-exhausted'), 'true', name + ': mithril must be marked exhausted');
@@ -516,15 +530,7 @@ async function runScenario(browser, config) {
   );
 
   // Clear primary slot -> mithril must immediately restore to remaining=1, draggable=true, and can enter secondary
-  if (isMobile) {
-    await page.locator('[data-aoc-action="close-drawer"]').click();
-  }
-  await page.locator('.aoc-slot-orb[data-aoc-slot="primary"]').click();
-  await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="clear-slot"][data-aoc-slot="primary"]').click();
-  await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="collapse-slot"]').first().click();
-  if (isMobile) {
-    await page.locator('[data-aoc-action="open-drawer"]').click();
-  }
+  await clearSlot('primary');
   assert.equal(await mithrilCard.getAttribute('data-aoc-remaining'), '1', name + ': mithril remaining must restore to 1');
   assert.equal(await mithrilCard.getAttribute('data-aoc-exhausted'), 'false', name + ': mithril exhausted flag must clear');
   assert.equal(await mithrilCard.getAttribute('draggable'), 'true', name + ': mithril draggable must restore to true');
@@ -535,12 +541,7 @@ async function runScenario(browser, config) {
     name + ': mithril must be assignable to secondary after primary is cleared'
   );
   // Clear secondary to proceed with main crafting scenario
-  await page.locator('.aoc-slot-orb[data-aoc-slot="secondary"]').click();
-  await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="clear-slot"][data-aoc-slot="secondary"]').click();
-  await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="collapse-slot"]').first().click();
-  if (isMobile) {
-    await page.locator('[data-aoc-action="open-drawer"]').click();
-  }
+  await clearSlot('secondary');
 
   // Step 0.2: Verify blueprint separation + inline floating tag chips + Top-Portal flyout (desktop hover vs mobile peek)
   assert.equal(
@@ -645,7 +646,7 @@ async function runScenario(browser, config) {
     await flyoutEl.locator('[data-aoc-action="close-flyout"]').click();
   } else {
     // Mobile: tap peek icon inside bottom drawer -> flyout appears ABOVE drawer (z-index > 2147483265) without horizontal overflow
-    await page.locator('[data-aoc-action="open-drawer"]').click();
+    await openDrawer();
     const invLayerOk = await page.evaluate(() => {
       const invEl = document.querySelector('[data-aoc-section="inventory"]');
       const footEl = document.querySelector('[data-aoc-section="footer"]');
@@ -682,58 +683,66 @@ async function runScenario(browser, config) {
   await page.locator('[data-aoc-action="commit-preprocess"][data-aoc-slot="secondary"]').click();
 
   // Step 2: Put 秘银(史诗) into primary first to verify same-quality mismatch & [史诗]+ controlled warning
-  if (isMobile) {
-    await page.locator('[data-aoc-action="open-drawer"]').click();
-  }
+  await openDrawer();
   await page.locator('.aoc-inv-card[data-aoc-item="秘银"] [data-aoc-action="assign-slot"][data-aoc-slot="primary"]').click();
   assert.equal(await page.locator('[data-aoc-warning="same-quality"]').count(), 1, name + ': expected same-quality warning');
   assert.equal(await page.locator('[data-aoc-warning="controlled"]').count(), 1, name + ': expected controlled license warning');
 
-  // Step 3: Clear primary via orb expand -> clear -> collapse, then add 六角霜花(优良) and 山泉活水(普通)
-  await page.locator('.aoc-slot-orb[data-aoc-slot="primary"]').click();
-  await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="clear-slot"][data-aoc-slot="primary"]').click();
-  await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="collapse-slot"]').first().click();
-  if (isMobile) {
-    await page.locator('[data-aoc-action="open-drawer"]').click();
-  }
+  // Step 3: Clear primary, then add 六角霜花(优良) and 山泉活水(普通)
+  await clearSlot('primary');
   await page.locator('.aoc-inv-card[data-aoc-item="六角霜花"] [data-aoc-action="assign-slot"][data-aoc-slot="primary"]').click();
-  if (isMobile) {
-    await page.locator('[data-aoc-action="open-drawer"]').click();
-  }
+  await openDrawer();
   await page.locator('.aoc-inv-card[data-aoc-item="山泉活水"] [data-aoc-action="assign-slot"][data-aoc-slot="medium"]').click();
 
   // v0.4.0 Floating Orb -> Expanded Glass Stage Panel multi-item check
-  if (isMobile) {
-    await page.locator('[data-aoc-action="open-drawer"]').click();
-  }
+  await openDrawer();
   await page.locator('.aoc-inv-card[data-aoc-item="晨露白银草"] [data-aoc-action="assign-slot"][data-aoc-slot="primary"]').click();
-  await page.locator('.aoc-slot-orb[data-aoc-slot="primary"]').click();
-  await page.locator('[data-aoc-role="slot-stage-panel"]').waitFor({ state: 'visible' });
-  const panelAlpha = await page.locator('[data-aoc-role="slot-stage-panel"]').evaluate((el) => {
-    const bg = getComputedStyle(el).backgroundColor || '';
-    const m = bg.match(/rgba?\([^,]+,[^,]+,[^,]+(?:,\s*([0-9.]+))?\)/);
-    return m ? (m[1] != null ? parseFloat(m[1]) : 1) : 0;
-  });
-  assert.ok(panelAlpha >= 0.8, name + ': slot-stage-panel background opacity must be >= 0.8 for legibility, got ' + panelAlpha);
-  assert.equal(
-    await page.locator('[data-aoc-role="slot-stage-panel"] .aoc-slot-chip[data-aoc-slot="primary"]').count(),
-    2,
-    name + ': expanded primary panel must display 2 full material rows'
-  );
-  await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="remove-slot-item"][data-aoc-slot="primary"]').last().click();
-  assert.equal(
-    await page.locator('[data-aoc-role="slot-stage-panel"] .aoc-slot-chip[data-aoc-slot="primary"]').count(),
-    1,
-    name + ': removing one row from primary panel must leave 1 item'
-  );
-  await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="collapse-slot"]').first().click();
-  assert.equal(
-    await page.locator('[data-aoc-role="slot-stage-panel"]').count(),
-    0,
-    name + ': collapsing panel must return to floating orbs'
-  );
+  if (isMobile) {
+    // Mobile never renders the dead desktop overlay; the dock tray shows and edits the same-slot mix in place.
+    assert.equal(await page.locator('[data-aoc-role="slot-stage-panel"]').count(), 0, name + ': mobile must not render the desktop stage overlay');
+    await page.locator('[data-aoc-action="select-drawer-slot"][data-aoc-slot="primary"]').click();
+    assert.equal(
+      await page.locator('[data-aoc-role="mobile-slot-tray"] .aoc-slot-chip[data-aoc-slot="primary"]').count(),
+      2,
+      name + ': mobile dock tray must display 2 mixed rows for primary'
+    );
+    await page.locator('[data-aoc-role="mobile-slot-tray"] [data-aoc-action="remove-slot-item"][data-aoc-slot="primary"]').last().click();
+    assert.equal(
+      await page.locator('[data-aoc-role="mobile-slot-tray"] .aoc-slot-chip[data-aoc-slot="primary"]').count(),
+      1,
+      name + ': removing one row from the mobile dock tray must leave 1 item'
+    );
+    await closeDrawer();
+  } else {
+    await page.locator('.aoc-slot-orb[data-aoc-slot="primary"]').click();
+    await page.locator('[data-aoc-role="slot-stage-panel"]').waitFor({ state: 'visible' });
+    const panelAlpha = await page.locator('[data-aoc-role="slot-stage-panel"]').evaluate((el) => {
+      const bg = getComputedStyle(el).backgroundColor || '';
+      const m = bg.match(/rgba?\([^,]+,[^,]+,[^,]+(?:,\s*([0-9.]+))?\)/);
+      return m ? (m[1] != null ? parseFloat(m[1]) : 1) : 0;
+    });
+    assert.ok(panelAlpha >= 0.8, name + ': slot-stage-panel background opacity must be >= 0.8 for legibility, got ' + panelAlpha);
+    assert.equal(
+      await page.locator('[data-aoc-role="slot-stage-panel"] .aoc-slot-chip[data-aoc-slot="primary"]').count(),
+      2,
+      name + ': expanded primary panel must display 2 full material rows'
+    );
+    await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="remove-slot-item"][data-aoc-slot="primary"]').last().click();
+    assert.equal(
+      await page.locator('[data-aoc-role="slot-stage-panel"] .aoc-slot-chip[data-aoc-slot="primary"]').count(),
+      1,
+      name + ': removing one row from primary panel must leave 1 item'
+    );
+    await page.locator('[data-aoc-role="slot-stage-panel"] [data-aoc-action="collapse-slot"]').first().click();
+    assert.equal(
+      await page.locator('[data-aoc-role="slot-stage-panel"]').count(),
+      0,
+      name + ': collapsing panel must return to floating orbs'
+    );
+  }
 
   // v0.4.0 Blueprint + Self-Recipe Grimoire tabs inside bp-popover
+  await closeDrawer();
   await page.locator('[data-aoc-action="toggle-bp-popover"]').click();
   await page.locator('[data-aoc-section="bp-popover"].aoc-visible').waitFor({ state: 'visible' });
   await page.locator('[data-aoc-action="set-grimoire-tab"][data-aoc-value="recipes"]').click();
@@ -1399,6 +1408,26 @@ async function runMobileSillyTavernViewportScenario(browser) {
       if (message.type() === 'error') errors.push(message.text());
     });
     await page.setContent(buildHarnessHtml());
+    await page.evaluate(() => {
+      window.TavernHelper = {
+        getVariables() {
+          return {
+            stat_data: {
+              主角: {
+                姓名: '赛琳娜',
+                生命层级: '第三层级',
+                属性: { 力量: 12, 智力: 16, 精神: 14, 敏捷: 13 },
+                背包: {
+                  '六角霜花': { 数量: 3, 品质: '优良', 类型: '元素材料' },
+                  '望他莲': { 数量: 2, 品质: '优良', 类型: '魔法植物' },
+                  '山泉水': { 数量: 4, 品质: '普通', 类型: '材料' }
+                }
+              }
+            }
+          };
+        }
+      };
+    });
     // SillyTavern's root transform and mobile fixed body leave a zero-height
     // containing block for fixed descendants, despite a full-height viewport.
     await page.addStyleTag({ content: `
@@ -1432,18 +1461,25 @@ async function runMobileSillyTavernViewportScenario(browser) {
     }, 'SillyTavern mobile: opening the workbench must paint the full viewport');
 
     const drawer = page.locator('[data-aoc-section="inventory"]');
-    const drawerButton = page.locator('[data-aoc-action="open-drawer"]:visible');
+    const drawerButton = page.locator('[data-aoc-action="open-drawer"]:visible').first();
     const drawerClose = drawer.locator('[data-aoc-action="close-drawer"]');
     await drawerButton.tap();
     const drawerLayout = await drawer.evaluate(el => {
       const rect = el.getBoundingClientRect();
       const close = el.querySelector('[data-aoc-action="close-drawer"]');
       const button = close.getBoundingClientRect();
+      const stage = document.querySelector('.aoc-stage-wrap').getBoundingClientRect();
+      const micro = el.querySelector('.aoc-micro-btn').getBoundingClientRect();
       return {
         left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom,
         closeHittable: close.contains(document.elementFromPoint(
           (button.left + button.right) / 2, (button.top + button.bottom) / 2)),
-        bottomHitsDrawer: el.contains(document.elementFromPoint(innerWidth / 2, innerHeight - 12))
+        bottomHitsDrawer: el.contains(document.elementFromPoint(innerWidth / 2, innerHeight - 12)),
+        astrolabeBottom: stage.bottom,
+        dockTabs: el.querySelectorAll('[data-aoc-action="select-drawer-slot"]').length,
+        hasTray: Boolean(el.querySelector('[data-aoc-role="mobile-slot-tray"]')),
+        stagePanelCount: document.querySelectorAll('[data-aoc-role="slot-stage-panel"]').length,
+        microBtn: [Math.round(micro.width), Math.round(micro.height)]
       };
     });
     assert.ok(drawerLayout.top >= 0 && drawerLayout.top < viewport.height,
@@ -1452,6 +1488,27 @@ async function runMobileSillyTavernViewportScenario(browser) {
       [0, viewport.width, viewport.height], 'SillyTavern mobile: inventory drawer must anchor to viewport bottom');
     assert.equal(drawerLayout.closeHittable, true, 'SillyTavern mobile: inventory close button must receive taps');
     assert.equal(drawerLayout.bottomHitsDrawer, true, 'SillyTavern mobile: inventory drawer must paint over footer');
+    assert.equal(drawerLayout.dockTabs, 4, 'SillyTavern mobile: drawer must expose 4 slot tabs');
+    assert.equal(drawerLayout.hasTray, true, 'SillyTavern mobile: drawer must expose the focused-slot tray');
+    assert.equal(drawerLayout.stagePanelCount, 0, 'SillyTavern mobile: desktop stage overlay must never render');
+    assert.ok(drawerLayout.astrolabeBottom <= drawerLayout.top + 1,
+      'SillyTavern mobile: astrolabe must stay fully above the drawer: ' + JSON.stringify(drawerLayout));
+    assert.ok(drawerLayout.microBtn[1] >= 26 && drawerLayout.microBtn[0] >= 52,
+      'SillyTavern mobile: material micro buttons must be thumb-sized: ' + JSON.stringify(drawerLayout.microBtn));
+
+    // Picking a material must NOT close the sheet (the original "one pick = one hide" defect).
+    await drawer.locator('.aoc-inv-card').first().locator('.aoc-inv-name').tap();
+    await drawer.locator('.aoc-inv-card').nth(1).locator('.aoc-inv-name').tap();
+    assert.equal(await drawer.evaluate(el => el.classList.contains('aoc-drawer-open')), true,
+      'SillyTavern mobile: picking materials must keep the drawer open');
+    assert.equal(
+      await drawer.locator('[data-aoc-role="mobile-slot-tray"] .aoc-orb-item-row').count(),
+      2,
+      'SillyTavern mobile: two taps must mix two materials into the focused slot'
+    );
+    const miniBtn = await drawer.locator('[data-aoc-role="mobile-slot-tray"] .aoc-slot-mini-btn').first().boundingBox();
+    assert.ok(miniBtn && miniBtn.width >= 28 && miniBtn.height >= 28,
+      'SillyTavern mobile: tray +/- buttons must be thumb-sized: ' + JSON.stringify(miniBtn));
     await drawerClose.tap();
     assert.equal(await drawer.isVisible(), false);
 

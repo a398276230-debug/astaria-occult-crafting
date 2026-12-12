@@ -172,6 +172,7 @@ function createCraftingWorkbench(options) {
     pendingTargetSlot: null,
     expandedSlot: null,
     lastRenderedExpandedSlot: null,
+    lastMobileViewport: null,
     skyPopoverOpen: false,
     settingsPopoverOpen: false,
     preprocessOpen: false,
@@ -306,18 +307,18 @@ function createCraftingWorkbench(options) {
             '<span class="aoc-muted" style="writing-mode:vertical-rl;letter-spacing:2px;">素材匣</span>' +
           '</div>' +
           '<div class="aoc-inv-expanded">' +
+            '<div class="aoc-mobile-slot-dock aoc-mobile-only" data-aoc-role="mobile-slot-dock"></div>' +
             '<div class="aoc-inv-head">' +
               '<div class="aoc-inv-title-row">' +
                 '<span class="aoc-section-label">' + renderAocIcon('drawer', 13) + ' 素材匣 <span class="aoc-muted aoc-tabular" data-aoc-role="inv-count"></span></span>' +
                 '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost aoc-desktop-only" data-aoc-action="toggle-inv-collapse" title="收折素材匣">' +
                   renderAocIcon('collapseLeft', 13) +
                 '</button>' +
-                '<button type="button" class="aoc-btn aoc-btn-sm aoc-mobile-only" data-aoc-action="close-drawer">' +
-                  renderAocIcon('close', 13) + ' 收起' +
-                '</button>' +
               '</div>' +
-              '<input type="search" class="aoc-input" data-aoc-input="search" placeholder="搜真名 / 别名 / 星曜..." />' +
-              '<div class="aoc-scope-switch" data-aoc-role="inv-scope"></div>' +
+              '<div class="aoc-inv-search-row">' +
+                '<input type="search" class="aoc-input" data-aoc-input="search" placeholder="搜真名 / 别名 / 星曜..." />' +
+                '<div class="aoc-scope-switch" data-aoc-role="inv-scope"></div>' +
+              '</div>' +
               '<div class="aoc-filter-row" data-aoc-role="inv-filters"></div>' +
             '</div>' +
             '<div class="aoc-inv-grid" data-aoc-role="inv-list"></div>' +
@@ -384,6 +385,7 @@ function createCraftingWorkbench(options) {
   const $invScope = overlay.querySelector('[data-aoc-role="inv-scope"]');
   const $invFilters = overlay.querySelector('[data-aoc-role="inv-filters"]');
   const $invList = overlay.querySelector('[data-aoc-role="inv-list"]');
+  const $mobileSlotDock = overlay.querySelector('[data-aoc-role="mobile-slot-dock"]');
   const $stepper = overlay.querySelector('[data-aoc-role="stepper"]');
   const $preprocess = overlay.querySelector('[data-aoc-section="preprocess"]');
   const $bpPopover = overlay.querySelector('[data-aoc-section="bp-popover"]');
@@ -1002,8 +1004,33 @@ function createCraftingWorkbench(options) {
   const SHELL_MIN_HEIGHT = 560;
   const WINDOW_DRAG_THRESHOLD = 4;
 
-  function isWindowFloatingDisabled() {
+  // Single mobile/desktop boundary: everything <= 959px uses the combined bottom-sheet model.
+  function isMobileViewport() {
     return !win || !win.innerWidth || win.innerWidth <= 959;
+  }
+
+  function isWindowFloatingDisabled() {
+    return isMobileViewport();
+  }
+
+  // One place that enforces "only one transient layer open at a time", so the mobile
+  // bottom sheets, the top popovers and the slot overlay can never stack on each other.
+  function closeTransientLayers(keep) {
+    if (keep !== 'drawer') {
+      state.drawerOpen = false;
+      state.pendingTargetSlot = null;
+    }
+    if (keep !== 'preview') state.previewDrawerOpen = false;
+    if (keep !== 'inspector') state.inspectorOpen = false;
+    if (keep !== 'sky') state.skyPopoverOpen = false;
+    if (keep !== 'settings') state.settingsPopoverOpen = false;
+    if (keep !== 'blueprint') state.blueprintPopoverOpen = false;
+    if (keep !== 'preprocess' && state.preprocessOpen) {
+      state.preprocessOpen = false;
+      state.preprocessItem = null;
+    }
+    if (keep !== 'slot') state.expandedSlot = null;
+    hideItemFlyout(true);
   }
 
   function clampWindowRect(rect) {
@@ -1181,6 +1208,10 @@ function createCraftingWorkbench(options) {
     $bodyGrid.classList.toggle('aoc-inv-collapsed', Boolean(state.invCollapsed));
     $invPanel.classList.toggle('aoc-drawer-open', Boolean(state.drawerOpen));
     $invCount.textContent = '(' + state.inventory.length + ')';
+    renderMobileSlotDock();
+    const activeTargetSlot = ['primary', 'secondary', 'medium', 'catalyst'].indexOf(state.pendingTargetSlot) >= 0
+      ? state.pendingTargetSlot
+      : null;
 
     $invScope.innerHTML =
       '<button type="button" class="aoc-scope-btn' + (state.invScope === 'all' ? ' aoc-active' : '') + '" data-aoc-action="set-inv-scope" data-aoc-value="all">全部原料</button>' +
@@ -1283,10 +1314,10 @@ function createCraftingWorkbench(options) {
         '<div class="aoc-inv-tag-strip" data-aoc-role="card-tags">' + miniTagsHtml + '</div>' +
         '<div class="aoc-tile-actions">' +
           '<button type="button" class="aoc-micro-btn' + (prepOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (prepOk ? 'false' : 'true') + '" data-aoc-action="to-preprocess" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="送入前道基础加工">' + aocEscapeHtml(getDisciplineShell(state.discipline).prepMicroLabel) + '</button>' +
-          '<button type="button" class="aoc-micro-btn' + (pOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (pOk ? 'false' : 'true') + '" data-aoc-action="assign-slot" data-aoc-slot="primary" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 A">主</button>' +
-          '<button type="button" class="aoc-micro-btn' + (sOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (sOk ? 'false' : 'true') + '" data-aoc-action="assign-slot" data-aoc-slot="secondary" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 B">副</button>' +
-          '<button type="button" class="aoc-micro-btn' + (mOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (mOk ? 'false' : 'true') + '" data-aoc-action="assign-slot" data-aoc-slot="medium" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 C">中</button>' +
-          '<button type="button" class="aoc-micro-btn' + (cOk ? '' : ' aoc-micro-disabled') + '" aria-disabled="' + (cOk ? 'false' : 'true') + '" data-aoc-action="assign-slot" data-aoc-slot="catalyst" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 D">催</button>' +
+          '<button type="button" class="aoc-micro-btn' + (pOk ? '' : ' aoc-micro-disabled') + (activeTargetSlot === 'primary' ? ' aoc-micro-target' : '') + '" aria-disabled="' + (pOk ? 'false' : 'true') + '" data-aoc-action="assign-slot" data-aoc-slot="primary" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 A">主</button>' +
+          '<button type="button" class="aoc-micro-btn' + (sOk ? '' : ' aoc-micro-disabled') + (activeTargetSlot === 'secondary' ? ' aoc-micro-target' : '') + '" aria-disabled="' + (sOk ? 'false' : 'true') + '" data-aoc-action="assign-slot" data-aoc-slot="secondary" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 B">副</button>' +
+          '<button type="button" class="aoc-micro-btn' + (mOk ? '' : ' aoc-micro-disabled') + (activeTargetSlot === 'medium' ? ' aoc-micro-target' : '') + '" aria-disabled="' + (mOk ? 'false' : 'true') + '" data-aoc-action="assign-slot" data-aoc-slot="medium" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 C">中</button>' +
+          '<button type="button" class="aoc-micro-btn' + (cOk ? '' : ' aoc-micro-disabled') + (activeTargetSlot === 'catalyst' ? ' aoc-micro-target' : '') + '" aria-disabled="' + (cOk ? 'false' : 'true') + '" data-aoc-action="assign-slot" data-aoc-slot="catalyst" data-aoc-stack="' + aocEscapeHtml(item.stackId) + '" title="填入槽位 D">催</button>' +
         '</div>' +
       '</div>';
     }).join('');
@@ -1350,7 +1381,10 @@ function createCraftingWorkbench(options) {
 
     let bodyHtml = '';
     if (!state.preprocessItem) {
-      bodyHtml = '<div class="aoc-muted">点击左侧素材格上的「' + aocEscapeHtml(shell.prepMicroLabel) + '」字按钮投入原料，可先柔化转化再入主/副槽，或直接发起无检定基础加工。</div>';
+      bodyHtml = '<div class="aoc-muted">点素材卡上的「' + aocEscapeHtml(shell.prepMicroLabel) + '」字按钮投入原料，可先柔化转化再入主/副槽，或直接发起无检定基础加工。</div>' +
+        '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-active aoc-mobile-only" data-aoc-action="open-drawer">' +
+          renderAocIcon('drawer', 12) + ' 打开素材匣选材' +
+        '</button>';
     } else {
       const previewItem = applyPreprocessTransform(state.preprocessItem, activeMethod.id, state.discipline, state.preprocessQty);
       bodyHtml =
@@ -1429,9 +1463,86 @@ function createCraftingWorkbench(options) {
     '</button>';
   }
 
+  // Shared "one filled slot entry" row used by the desktop stage overlay and the mobile dock tray.
+  function renderSlotItemRow(key, item, idx) {
+    const prepBadge = item.preprocessMeta && item.preprocessMeta.applied
+      ? '<span class="aoc-badge aoc-badge-good">前道·' + aocEscapeHtml(item.preprocessMeta.methodLabel) + '</span>'
+      : '';
+    const prof = getMaterialProficiency(state.actorGrimoire, item.profile && item.profile.name);
+    const profBadge = prof && prof.tier > 0
+      ? '<span class="aoc-prof-tag">' + aocEscapeHtml(prof.label) + '</span>'
+      : '';
+    const stars = (item.profile && Array.isArray(item.profile.stars)) ? item.profile.stars : [];
+    const starText = stars.length > 0
+      ? stars.map((s) => s.starName).join(' / ')
+      : (item.profile && item.profile.domain === 'plain' ? '凡尘原料' : '');
+    const occultSub = [starText, item.profile && item.profile.essenceHead].filter(Boolean).join(' · ');
+
+    return '<div class="aoc-slot-chip aoc-orb-item-row" data-aoc-slot="' + key + '" data-aoc-item-idx="' + idx + '" data-aoc-slot-item="' + aocEscapeHtml(item.displayName) + '">' +
+      renderMaterialThumb(item.profile, false) +
+      '<div class="aoc-orb-item-main">' +
+        '<div class="aoc-orb-item-head">' +
+          '<span class="aoc-slot-item-name">' + aocEscapeHtml(item.displayName) + '</span>' +
+          '<span class="aoc-badge aoc-badge-accent aoc-tabular">' + aocEscapeHtml(item.quality) + '</span>' +
+          prepBadge +
+          profBadge +
+        '</div>' +
+        (occultSub ? '<div class="aoc-orb-item-sub">' + aocEscapeHtml(occultSub) + '</div>' : '') +
+      '</div>' +
+      '<div class="aoc-slot-qty-ctrl">' +
+        '<button type="button" class="aoc-slot-mini-btn" data-aoc-action="adjust-slot-qty" data-aoc-slot="' + key + '" data-aoc-value="' + idx + ':-1" aria-label="减少一件">' + renderAocIcon('minus', 10) + '</button>' +
+        '<span class="aoc-slot-qty-num aoc-tabular">' + (item.useQty || 1) + '</span>' +
+        '<button type="button" class="aoc-slot-mini-btn" data-aoc-action="adjust-slot-qty" data-aoc-slot="' + key + '" data-aoc-value="' + idx + ':1" aria-label="增加一件">' + renderAocIcon('plus', 10) + '</button>' +
+        '<button type="button" class="aoc-slot-mini-btn" data-aoc-action="peek-slot" data-aoc-slot="' + key + '" data-aoc-value="' + idx + '" aria-label="查看详情">' + renderAocIcon('loupe', 10) + '</button>' +
+        '<button type="button" class="aoc-slot-mini-btn aoc-slot-mini-close" data-aoc-action="remove-slot-item" data-aoc-slot="' + key + '" data-aoc-value="' + idx + '" aria-label="移出材料">' + renderAocIcon('close', 10) + '</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  // Mobile-only: the drawer header that fuses "which slot am I filling" with "what is already in it",
+  // so the player never has to close the sheet to see or edit the four slots.
+  function renderMobileSlotDock() {
+    if (!$mobileSlotDock) return;
+    const shell = getDisciplineShell(state.discipline);
+    const slotOrder = ['primary', 'secondary', 'medium', 'catalyst'];
+    const active = state.pendingTargetSlot && shell.slots[state.pendingTargetSlot] ? state.pendingTargetSlot : 'primary';
+    const items = normalizeSlotItems(state.slots[active]);
+    const slotDef = shell.slots[active];
+
+    const tabsHtml = slotOrder.map((sk) => {
+      const def = shell.slots[sk];
+      const cnt = normalizeSlotItems(state.slots[sk]).length;
+      const cls = 'aoc-dock-tab' +
+        (sk === active ? ' aoc-active' : '') +
+        (def.required && cnt === 0 ? ' aoc-dock-req' : '') +
+        (cnt > 0 ? ' aoc-dock-filled' : '');
+      return '<button type="button" class="' + cls + '" data-aoc-action="select-drawer-slot" data-aoc-slot="' + sk + '" aria-pressed="' + (sk === active ? 'true' : 'false') + '">' +
+        '<span class="aoc-dock-tab-name">' + aocEscapeHtml(def.title) + '</span>' +
+        '<span class="aoc-dock-tab-num aoc-tabular">' + cnt + '</span>' +
+      '</button>';
+    }).join('');
+
+    const trayHtml = items.length === 0
+      ? '<div class="aoc-dock-tray-empty">点选下方原料直接投入【' + aocEscapeHtml(slotDef.title) + '】· 同槽可混投 ' + MAX_ITEMS_PER_SLOT + ' 种</div>'
+      : '<div class="aoc-dock-tray-list">' + items.map((item, idx) => renderSlotItemRow(active, item, idx)).join('') + '</div>';
+
+    $mobileSlotDock.innerHTML =
+      '<div class="aoc-dock-head">' +
+        '<span class="aoc-section-label">' + renderAocIcon('drawer', 13) + ' 配料素材匣 <span class="aoc-muted aoc-tabular">(' + state.inventory.length + ')</span></span>' +
+        '<span class="aoc-dock-head-actions">' +
+          (items.length > 0
+            ? '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-ghost" data-aoc-action="clear-slot" data-aoc-slot="' + active + '">' + renderAocIcon('trash', 12) + ' 清空本槽</button>'
+            : '') +
+          '<button type="button" class="aoc-btn aoc-btn-sm aoc-btn-active" data-aoc-action="close-drawer">' + renderAocIcon('check', 13) + ' 完成</button>' +
+        '</span>' +
+      '</div>' +
+      '<div class="aoc-dock-tabs">' + tabsHtml + '</div>' +
+      '<div class="aoc-mobile-slot-tray" data-aoc-role="mobile-slot-tray" data-aoc-slot="' + active + '">' + trayHtml + '</div>';
+  }
+
   function renderExpandedSlotPanel(shell) {
     const key = state.expandedSlot;
-    if (!key || !shell.slots[key]) {
+    if (!key || !shell.slots[key] || isMobileViewport()) {
       state.lastRenderedExpandedSlot = null;
       return '';
     }
@@ -1464,40 +1575,7 @@ function createCraftingWorkbench(options) {
         '</div>';
     } else {
       bodyHtml = '<div class="aoc-orb-panel-list">' +
-        items.map((item, idx) => {
-          const prepBadge = item.preprocessMeta && item.preprocessMeta.applied
-            ? '<span class="aoc-badge aoc-badge-good">前道·' + aocEscapeHtml(item.preprocessMeta.methodLabel) + '</span>'
-            : '';
-          const prof = getMaterialProficiency(state.actorGrimoire, item.profile && item.profile.name);
-          const profBadge = prof && prof.tier > 0
-            ? '<span class="aoc-prof-tag">' + aocEscapeHtml(prof.label) + '</span>'
-            : '';
-          const stars = (item.profile && Array.isArray(item.profile.stars)) ? item.profile.stars : [];
-          const starText = stars.length > 0
-            ? stars.map((s) => s.starName).join(' / ')
-            : (item.profile && item.profile.domain === 'plain' ? '凡尘原料' : '');
-          const occultSub = [starText, item.profile && item.profile.essenceHead].filter(Boolean).join(' · ');
-
-          return '<div class="aoc-slot-chip aoc-orb-item-row" data-aoc-slot="' + key + '" data-aoc-item-idx="' + idx + '" data-aoc-slot-item="' + aocEscapeHtml(item.displayName) + '">' +
-            renderMaterialThumb(item.profile, false) +
-            '<div class="aoc-orb-item-main">' +
-              '<div class="aoc-orb-item-head">' +
-                '<span class="aoc-slot-item-name">' + aocEscapeHtml(item.displayName) + '</span>' +
-                '<span class="aoc-badge aoc-badge-accent aoc-tabular">' + aocEscapeHtml(item.quality) + '</span>' +
-                prepBadge +
-                profBadge +
-              '</div>' +
-              (occultSub ? '<div class="aoc-orb-item-sub">' + aocEscapeHtml(occultSub) + '</div>' : '') +
-            '</div>' +
-            '<div class="aoc-slot-qty-ctrl">' +
-              '<button type="button" class="aoc-slot-mini-btn" data-aoc-action="adjust-slot-qty" data-aoc-slot="' + key + '" data-aoc-value="' + idx + ':-1" aria-label="减少一件">' + renderAocIcon('minus', 10) + '</button>' +
-              '<span class="aoc-slot-qty-num aoc-tabular">' + (item.useQty || 1) + '</span>' +
-              '<button type="button" class="aoc-slot-mini-btn" data-aoc-action="adjust-slot-qty" data-aoc-slot="' + key + '" data-aoc-value="' + idx + ':1" aria-label="增加一件">' + renderAocIcon('plus', 10) + '</button>' +
-              '<button type="button" class="aoc-slot-mini-btn" data-aoc-action="peek-slot" data-aoc-slot="' + key + '" data-aoc-value="' + idx + '" aria-label="查看详情">' + renderAocIcon('loupe', 10) + '</button>' +
-              '<button type="button" class="aoc-slot-mini-btn aoc-slot-mini-close" data-aoc-action="remove-slot-item" data-aoc-slot="' + key + '" data-aoc-value="' + idx + '" aria-label="移出材料">' + renderAocIcon('close', 10) + '</button>' +
-            '</div>' +
-          '</div>';
-        }).join('') +
+        items.map((item, idx) => renderSlotItemRow(key, item, idx)).join('') +
       '</div>';
     }
 
@@ -2143,6 +2221,7 @@ function createCraftingWorkbench(options) {
             renderAocIcon(state.inspectorOpen ? 'chevronDown' : 'chevronUp', 12) + ' 明细' +
           '</button>' +
         '</div>' +
+        '<div class="aoc-footer-actions">' +
           '<button type="button" class="aoc-btn aoc-btn-sm aoc-mobile-only" data-aoc-action="open-drawer">' +
             renderAocIcon('drawer', 13) + ' 素材匣(' + state.inventory.length + ')' +
           '</button>' +
@@ -2156,6 +2235,11 @@ function createCraftingWorkbench(options) {
       '</div>';
   }
 
+  function syncSheetClass() {
+    if (!$shell) return;
+    $shell.classList.toggle('aoc-has-sheet', Boolean(state.drawerOpen || state.previewDrawerOpen || state.inspectorOpen));
+  }
+
   function renderAll() {
     overlay.classList.toggle('aoc-open', Boolean(state.open));
     overlay.style.setProperty('--aoc-font-scale', String(state.fontScale));
@@ -2167,6 +2251,7 @@ function createCraftingWorkbench(options) {
     renderSkyPopover(skyContext, skyModel);
     renderSettingsPopover();
     renderInventory();
+    syncSheetClass();
     renderStepper(reaction);
     renderPreprocessPopover();
     renderArenaAndTargetBar(reaction, composed, skyModel);
@@ -2227,10 +2312,16 @@ function createCraftingWorkbench(options) {
       state.targetQuality = itemEntry.quality;
       $targetQualitySelect.value = state.targetQuality;
     }
-    state.pendingTargetSlot = null;
-    state.drawerOpen = false;
     state.pendingConfirm = null;
     state.statusMessage = '';
+    if (isMobileViewport()) {
+      // Mobile keeps the combined sheet open and stays locked on the slot just filled, so the
+      // player can keep tapping materials (same-slot mixing) without reopening anything.
+      state.pendingTargetSlot = slotKey;
+    } else {
+      state.pendingTargetSlot = null;
+      state.drawerOpen = false;
+    }
     hideItemFlyout(true);
     renderAll();
     triggerDropPulse(slotKey, itemEntry);
@@ -2256,6 +2347,12 @@ function createCraftingWorkbench(options) {
     hideItemFlyout(true);
     const res = await writeTextToChatInput(actionText, { mode: mode || 'auto', win });
     if (res.status === 'needs-confirm') {
+      // Bottom sheets would cover the confirm bar, so fold them before asking.
+      if (isMobileViewport()) {
+        state.drawerOpen = false;
+        state.previewDrawerOpen = false;
+        state.inspectorOpen = false;
+      }
       state.pendingConfirm = {
         actionText,
         existingPreview: res.existingPreview || '（已有内容）',
@@ -2325,21 +2422,19 @@ function createCraftingWorkbench(options) {
         }
         renderAll();
       } else if (action === 'toggle-sky-popover') {
-        state.skyPopoverOpen = !state.skyPopoverOpen;
-        state.settingsPopoverOpen = false;
-        state.blueprintPopoverOpen = false;
-        if (state.preprocessOpen) {
-          state.preprocessOpen = false;
-          state.preprocessItem = null;
+        if (state.skyPopoverOpen) {
+          state.skyPopoverOpen = false;
+        } else {
+          closeTransientLayers('sky');
+          state.skyPopoverOpen = true;
         }
         renderAll();
       } else if (action === 'toggle-settings-popover') {
-        state.settingsPopoverOpen = !state.settingsPopoverOpen;
-        state.skyPopoverOpen = false;
-        state.blueprintPopoverOpen = false;
-        if (state.preprocessOpen) {
-          state.preprocessOpen = false;
-          state.preprocessItem = null;
+        if (state.settingsPopoverOpen) {
+          state.settingsPopoverOpen = false;
+        } else {
+          closeTransientLayers('settings');
+          state.settingsPopoverOpen = true;
         }
         renderAll();
         if (state.settingsPopoverOpen) runUpdateCheck(false);
@@ -2398,9 +2493,12 @@ function createCraftingWorkbench(options) {
           : '已闭合工坊天窗，室内静谧庇护屏蔽外界天象波动。';
         renderAll();
       } else if (action === 'toggle-bp-popover') {
-        state.blueprintPopoverOpen = !state.blueprintPopoverOpen;
-        state.skyPopoverOpen = false;
-        state.settingsPopoverOpen = false;
+        if (state.blueprintPopoverOpen) {
+          state.blueprintPopoverOpen = false;
+        } else {
+          closeTransientLayers('blueprint');
+          state.blueprintPopoverOpen = true;
+        }
         renderAll();
       } else if (action === 'set-grimoire-tab') {
         state.grimoireTab = val === 'recipes' ? 'recipes' : 'blueprints';
@@ -2535,10 +2633,11 @@ function createCraftingWorkbench(options) {
         ev.stopPropagation();
         hideItemFlyout(true);
       } else if (action === 'toggle-inspector') {
-        state.inspectorOpen = !state.inspectorOpen;
         if (state.inspectorOpen) {
-          state.previewDrawerOpen = false;
-          state.drawerOpen = false;
+          state.inspectorOpen = false;
+        } else {
+          closeTransientLayers('inspector');
+          state.inspectorOpen = true;
         }
         renderAll();
       } else if (action === 'toggle-inv-collapse') {
@@ -2585,25 +2684,38 @@ function createCraftingWorkbench(options) {
         state.invFilter = val || 'all';
         renderInventory();
       } else if (action === 'open-drawer') {
-        state.drawerOpen = true;
-        state.previewDrawerOpen = false;
-        state.inspectorOpen = false;
+        if (state.drawerOpen) {
+          state.drawerOpen = false;
+          state.pendingTargetSlot = null;
+        } else {
+          closeTransientLayers('drawer');
+          state.drawerOpen = true;
+          if (isMobileViewport()) {
+            state.pendingTargetSlot = state.pendingTargetSlot || pickAutoTargetSlot();
+          }
+        }
         renderAll();
       } else if (action === 'close-drawer') {
         state.drawerOpen = false;
         state.pendingTargetSlot = null;
-        renderInventory();
+        hideItemFlyout(true);
+        renderAll();
+      } else if (action === 'select-drawer-slot' && slotKey) {
+        ev.stopPropagation();
+        state.pendingTargetSlot = slotKey;
+        hideItemFlyout(true);
+        renderAll();
       } else if (action === 'toggle-preview-drawer') {
-        state.previewDrawerOpen = !state.previewDrawerOpen;
         if (state.previewDrawerOpen) {
-          state.drawerOpen = false;
-          state.inspectorOpen = false;
+          state.previewDrawerOpen = false;
+        } else {
+          closeTransientLayers('preview');
+          state.previewDrawerOpen = true;
         }
         renderAll();
       } else if (action === 'open-preview-drawer') {
+        closeTransientLayers('preview');
         state.previewDrawerOpen = true;
-        state.drawerOpen = false;
-        state.inspectorOpen = false;
         renderAll();
       } else if (action === 'close-preview-drawer') {
         state.previewDrawerOpen = false;
@@ -2611,35 +2723,46 @@ function createCraftingWorkbench(options) {
       } else if (action === 'click-step') {
         const stepIdx = parseInt(actionEl.getAttribute('data-aoc-step'), 10);
         if (stepIdx === 0) {
-          state.preprocessOpen = !state.preprocessOpen;
-          if (!state.preprocessOpen) {
-            state.preprocessItem = null;
-          }
-          state.skyPopoverOpen = false;
-          renderAll();
-        } else {
           if (state.preprocessOpen) {
             state.preprocessOpen = false;
             state.preprocessItem = null;
+          } else {
+            closeTransientLayers('preprocess');
+            state.preprocessOpen = true;
           }
+          renderAll();
+        } else {
           let target = 'primary';
           if (stepIdx === 1) target = 'primary';
           else if (stepIdx === 2) target = normalizeSlotItems(state.slots.secondary).length === 0 ? 'secondary' : 'medium';
           else if (stepIdx === 3) target = 'catalyst';
-          state.pendingTargetSlot = target;
-          if ((win.innerWidth || 1280) <= 959) {
+          if (isMobileViewport()) {
+            closeTransientLayers('drawer');
+            state.pendingTargetSlot = target;
             state.drawerOpen = true;
+          } else {
+            if (state.preprocessOpen) {
+              state.preprocessOpen = false;
+              state.preprocessItem = null;
+            }
+            state.pendingTargetSlot = target;
           }
           renderAll();
         }
       } else if (action === 'pick-slot' && slotKey) {
-        if (state.expandedSlot === slotKey) {
+        hideItemFlyout(true);
+        if (isMobileViewport()) {
+          // Mobile has no dead overlay panel: the orb opens the combined sheet locked on this slot.
+          closeTransientLayers('drawer');
+          state.expandedSlot = null;
+          state.pendingTargetSlot = slotKey;
+          state.drawerOpen = true;
+        } else if (state.expandedSlot === slotKey) {
           state.expandedSlot = null;
         } else {
           state.expandedSlot = slotKey;
           state.pendingTargetSlot = slotKey;
         }
-        hideItemFlyout(true);
         renderAll();
       } else if (action === 'expand-slot' && slotKey) {
         ev.stopPropagation();
@@ -2685,8 +2808,12 @@ function createCraftingWorkbench(options) {
           state.preprocessItem = found;
           state.preprocessOpen = true;
           state.skyPopoverOpen = false;
+          state.settingsPopoverOpen = false;
+          state.blueprintPopoverOpen = false;
           state.preprocessQty = 1;
-          state.drawerOpen = false;
+          if (!isMobileViewport()) {
+            state.drawerOpen = false;
+          }
           state.statusMessage = '';
           renderAll();
         }
@@ -2778,16 +2905,16 @@ function createCraftingWorkbench(options) {
     }
 
     // Mobile outside-sheet tap dismisses open bottom drawers cleanly
-    if ((win.innerWidth || 1280) <= 959 && ev.target && ev.target.closest) {
+    if (isMobileViewport() && ev.target && ev.target.closest) {
       if (state.previewDrawerOpen && !ev.target.closest('[data-aoc-section="preview"]')) {
         state.previewDrawerOpen = false;
         renderAll();
         return;
       }
-      if (state.drawerOpen && !ev.target.closest('[data-aoc-section="inventory"], [data-aoc-role="item-flyout"]')) {
+      if (state.drawerOpen && !ev.target.closest('[data-aoc-section="inventory"], [data-aoc-role="item-flyout"], [data-aoc-section="preprocess"]')) {
         state.drawerOpen = false;
         state.pendingTargetSlot = null;
-        renderInventory();
+        renderAll();
         return;
       }
       if (state.inspectorOpen && !ev.target.closest('[data-aoc-section="inspector"]')) {
@@ -3016,6 +3143,26 @@ function createCraftingWorkbench(options) {
   win.addEventListener('pointercancel', endWindowInteract);
   win.addEventListener('resize', applyWindowRect);
 
+  // Crossing the 959px boundary must never leave a desktop-only overlay or a mobile-only sheet behind.
+  function onViewportBreakpointChange() {
+    const mobile = isMobileViewport();
+    if (state.lastMobileViewport === mobile) return;
+    state.lastMobileViewport = mobile;
+    if (mobile) {
+      if (state.expandedSlot) {
+        state.pendingTargetSlot = state.expandedSlot;
+        state.expandedSlot = null;
+        state.drawerOpen = true;
+      }
+    } else {
+      state.drawerOpen = false;
+      state.previewDrawerOpen = false;
+      state.pendingTargetSlot = null;
+    }
+    if (state.open) renderAll();
+  }
+  win.addEventListener('resize', onViewportBreakpointChange);
+
   const unsubProvider = provider && typeof provider.subscribe === 'function'
     ? provider.subscribe(() => {
         if (state.open) {
@@ -3037,6 +3184,8 @@ function createCraftingWorkbench(options) {
     state.preprocessOpen = false;
     state.preprocessItem = null;
     state.inspectorOpen = false;
+    state.expandedSlot = null;
+    state.pendingTargetSlot = null;
     hideItemFlyout(true);
     renderAll();
     try { onOpenStateChange(true); } catch (_) {}
@@ -3059,6 +3208,8 @@ function createCraftingWorkbench(options) {
     state.preprocessItem = null;
     state.inspectorOpen = false;
     state.pendingConfirm = null;
+    state.expandedSlot = null;
+    state.pendingTargetSlot = null;
     overlay.classList.remove('aoc-open');
     try { onOpenStateChange(false); } catch (_) {}
   }
@@ -3120,6 +3271,7 @@ function createCraftingWorkbench(options) {
       win.removeEventListener('pointerup', endWindowInteract);
       win.removeEventListener('pointercancel', endWindowInteract);
       win.removeEventListener('resize', applyWindowRect);
+      win.removeEventListener('resize', onViewportBreakpointChange);
       if (typeof unsubProvider === 'function') {
         try { unsubProvider(); } catch (_) {}
       }

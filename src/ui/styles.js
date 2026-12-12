@@ -801,6 +801,17 @@ const AOC_WORKBENCH_CSS = `
   gap: 4px;
 }
 
+.aoc-inv-search-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* Mobile-only: the fused "which slot am I filling + what is already in it" drawer header. */
+.aoc-mobile-slot-dock {
+  display: none;
+}
+
 .aoc-section-label {
   font-size: calc(12px * var(--aoc-font-scale, 1));
   font-weight: 700;
@@ -3572,14 +3583,77 @@ select.aoc-input {
     transform: none;
   }
 
+  /* Two fixed rows: [4 disciplines] [4 tool icons] / [sky capsule + window + preset] [blackbox|open] */
   .aoc-header {
-    padding: 6px 8px;
-    gap: 5px;
+    display: flex;
     flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-start;
+    padding: 4px 8px;
+    gap: 3px 6px;
+    min-height: 0;
+  }
+
+  .aoc-header-left,
+  .aoc-header-center,
+  .aoc-header-right {
+    display: contents;
+  }
+
+  .aoc-header::after {
+    content: '';
+    order: 5;
+    flex: 0 0 100%;
+    height: 0;
+  }
+
+  .aoc-disc-bar {
+    order: 1;
+    margin-right: auto;
+  }
+
+  .aoc-header-right > .aoc-btn-icon {
+    order: 2;
+    width: 30px;
+    height: 30px;
+  }
+
+  .aoc-sky-pill {
+    order: 6;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: none;
+    height: 26px;
+    padding: 0 8px;
+  }
+
+  .aoc-sky-window-btn {
+    order: 7;
+    flex-shrink: 0;
+    height: 26px;
+  }
+
+  .aoc-sky-select {
+    order: 8;
+    flex: 0 1 96px;
+    min-width: 0;
+    max-width: 104px;
+    height: 26px;
+  }
+
+  .aoc-real-sky-badge {
+    order: 9;
+    flex-shrink: 0;
+  }
+
+  .aoc-reveal-switch {
+    order: 10;
+    margin-left: auto;
+    flex-shrink: 0;
   }
 
   .aoc-disc-btn {
-    height: 30px;
+    height: 28px;
     padding: 0 7px;
   }
 
@@ -3594,16 +3668,6 @@ select.aoc-input {
 
   .aoc-mobile-only {
     display: inline-flex;
-  }
-
-  .aoc-sky-pill {
-    max-width: 155px;
-    height: 28px;
-    padding: 0 8px;
-  }
-
-  .aoc-sky-select {
-    max-width: 138px;
   }
 
   .aoc-body,
@@ -3623,8 +3687,10 @@ select.aoc-input {
     right: 0;
     bottom: 0;
     top: auto;
-    height: 70vh;
-    height: 70dvh;
+    height: 58vh;
+    height: 58dvh;
+    min-height: 360px;
+    max-height: 520px;
     z-index: 2147483265;
     border-right: none;
     border-top: 1px solid var(--aoc-border-strong);
@@ -3634,6 +3700,242 @@ select.aoc-input {
     backdrop-filter: blur(18px) saturate(125%);
     box-shadow: 0 -16px 42px rgba(0, 0, 0, 0.72), var(--aoc-rim-highlight);
     display: none;
+  }
+
+  .aoc-inv-collapsed-rail {
+    display: none !important;
+  }
+
+  .aoc-body.aoc-inv-collapsed .aoc-inv-expanded {
+    display: flex;
+  }
+
+  /* Dock: slot tabs + the already-filled rows of the focused slot, always visible while picking. */
+  .aoc-mobile-slot-dock {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 7px 10px 6px;
+    border-bottom: 1px solid var(--aoc-border);
+    flex-shrink: 0;
+  }
+
+  .aoc-dock-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+
+  .aoc-dock-head-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  .aoc-dock-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 5px;
+  }
+
+  .aoc-dock-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    height: 34px;
+    padding: 0 4px;
+    border-radius: 8px;
+    border: 1px solid var(--aoc-border);
+    background: var(--aoc-tube-bg);
+    color: var(--aoc-ink-secondary);
+    font-family: inherit;
+    font-size: calc(11px * var(--aoc-font-scale, 1));
+    font-weight: 600;
+    cursor: pointer;
+    min-width: 0;
+  }
+
+  .aoc-dock-tab-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .aoc-dock-tab-num {
+    flex-shrink: 0;
+    min-width: 15px;
+    height: 15px;
+    padding: 0 3px;
+    border-radius: 8px;
+    background: rgba(255, 255, 255, 0.09);
+    font-size: 10px;
+    line-height: 15px;
+    text-align: center;
+  }
+
+  .aoc-dock-tab.aoc-dock-req {
+    border-color: var(--aoc-warn);
+  }
+
+  .aoc-dock-tab.aoc-active {
+    border-color: var(--aoc-accent);
+    background: var(--aoc-accent);
+    color: var(--aoc-accent-contrast);
+    box-shadow: var(--aoc-accent-glow);
+  }
+
+  .aoc-mobile-slot-tray {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    max-height: 98px;
+    overflow-y: auto;
+  }
+
+  .aoc-dock-tray-empty {
+    font-size: calc(11px * var(--aoc-font-scale, 1));
+    color: var(--aoc-ink-muted);
+    padding: 7px 8px;
+    border-radius: 7px;
+    border: 1px dashed var(--aoc-border);
+    text-align: center;
+  }
+
+  .aoc-dock-tray-list {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .aoc-mobile-slot-tray .aoc-orb-item-row {
+    padding: 3px 8px;
+    gap: 8px;
+  }
+
+  .aoc-mobile-slot-tray .aoc-orb-item-sub {
+    display: none;
+  }
+
+  .aoc-mobile-slot-tray .aoc-thumb {
+    width: 26px;
+    height: 26px;
+  }
+
+  .aoc-mobile-slot-tray .aoc-slot-qty-ctrl {
+    gap: 4px;
+  }
+
+  .aoc-mobile-slot-tray .aoc-slot-mini-btn {
+    width: 28px;
+    height: 28px;
+    border-radius: 6px;
+  }
+
+  .aoc-mobile-slot-tray .aoc-slot-qty-num {
+    min-width: 18px;
+    text-align: center;
+  }
+
+  /* Search + scope share one row; the drawer title now lives in the dock. */
+  .aoc-col-inventory .aoc-inv-title-row {
+    display: none;
+  }
+
+  .aoc-col-inventory .aoc-inv-head {
+    padding: 6px 10px 5px;
+    gap: 4px;
+  }
+
+  .aoc-inv-search-row {
+    flex-direction: row;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .aoc-inv-search-row .aoc-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 26px;
+  }
+
+  .aoc-inv-search-row .aoc-scope-switch {
+    flex: 0 0 108px;
+  }
+
+  .aoc-col-inventory .aoc-filter-row .aoc-btn {
+    height: 26px;
+    min-width: 34px;
+  }
+
+  /* Single-column wide cards: name + tags on the left, qty/peek on the right, big touch row below. */
+  .aoc-inv-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    padding: 6px 10px calc(10px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .aoc-inv-card {
+    display: grid;
+    grid-template-columns: 32px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "thumb name meta"
+      "thumb tags meta"
+      "actions actions actions";
+    align-items: center;
+    gap: 3px 8px;
+    padding: 6px 8px;
+  }
+
+  .aoc-inv-card > .aoc-thumb {
+    grid-area: thumb;
+    width: 32px;
+    height: 32px;
+  }
+
+  .aoc-inv-card > .aoc-inv-name {
+    grid-area: name;
+    text-align: left;
+  }
+
+  .aoc-inv-card > .aoc-inv-tag-strip {
+    grid-area: tags;
+    justify-content: flex-start;
+  }
+
+  .aoc-inv-card > .aoc-inv-top-meta {
+    grid-area: meta;
+    width: auto;
+    min-height: 0;
+    flex-direction: column;
+    align-items: flex-end;
+    justify-content: center;
+    gap: 4px;
+  }
+
+  .aoc-inv-card > .aoc-tile-actions {
+    grid-area: actions;
+    gap: 5px;
+    opacity: 1;
+  }
+
+  .aoc-inv-card .aoc-micro-btn {
+    height: 26px;
+    font-size: 11px;
+    border-radius: 6px;
+  }
+
+  .aoc-inv-card .aoc-micro-btn.aoc-micro-target {
+    border-color: var(--aoc-accent);
+    color: var(--aoc-accent);
+    background: var(--aoc-accent-soft);
+  }
+
+  .aoc-inv-card .aoc-peek-btn {
+    width: 30px;
+    height: 30px;
   }
 
   .aoc-theme-parchment .aoc-col-inventory,
@@ -3653,18 +3955,18 @@ select.aoc-input {
     height: auto;
     min-height: auto;
     overflow: visible;
-    padding: 10px 10px 8px;
-    gap: 10px;
+    padding: 8px 10px 6px;
+    gap: 8px;
     justify-content: space-between;
   }
 
   .aoc-stepper {
-    padding: 5px 4px;
+    padding: 3px 4px;
     gap: 3px;
   }
 
   .aoc-step-btn {
-    padding: 4px 4px;
+    padding: 3px 4px;
     gap: 4px;
     justify-content: center;
   }
@@ -3674,8 +3976,8 @@ select.aoc-input {
   }
 
   .aoc-step-node {
-    width: 19px;
-    height: 19px;
+    width: 18px;
+    height: 18px;
   }
 
   /* Mobile Arena: Astrolabe (top) + 4 Floating Orbs in a single crisp row below + Full-Stage Glass Expansion */
@@ -3683,13 +3985,13 @@ select.aoc-input {
     position: relative;
     flex: 1 1 auto;
     height: auto;
-    min-height: 320px;
+    min-height: 0;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
     align-items: center;
     justify-items: center;
-    gap: 8px;
-    padding: 6px 4px 8px;
+    gap: 6px;
+    padding: 4px 4px 6px;
   }
 
   .aoc-stage-tray {
@@ -3702,12 +4004,25 @@ select.aoc-input {
     grid-column: 1 / 5;
     order: -1;
     padding: 0;
+    align-self: start;
   }
 
   .aoc-stage-wrap,
   .aoc-stage-svg {
-    width: 240px;
-    height: 240px;
+    /* Sheet closed: let the dial use the freed height instead of leaving a dead band. */
+    width: clamp(176px, calc(100vh - 492px), 300px);
+    width: clamp(176px, calc(100dvh - 492px), 300px);
+    height: clamp(176px, calc(100vh - 492px), 300px);
+    height: clamp(176px, calc(100dvh - 492px), 300px);
+  }
+
+  .aoc-shell.aoc-has-sheet .aoc-stage-wrap,
+  .aoc-shell.aoc-has-sheet .aoc-stage-svg {
+    /* Sheet open: shrink so the sheet never crops the dial. */
+    width: clamp(132px, calc(42vh - 150px), 216px);
+    width: clamp(132px, calc(42dvh - 150px), 216px);
+    height: clamp(132px, calc(42vh - 150px), 216px);
+    height: clamp(132px, calc(42dvh - 150px), 216px);
   }
 
   .aoc-slot-orb,
@@ -3730,8 +4045,8 @@ select.aoc-input {
   }
 
   .aoc-slot-stage-panel {
-    inset: 2px 0;
-    padding: 10px;
+    /* Mobile never shows the desktop stage overlay; the drawer dock replaces it. */
+    display: none;
   }
 
   .aoc-cred-pill,
@@ -3892,29 +4207,32 @@ select.aoc-input {
     left: 8px;
     right: 8px;
     width: auto;
-    top: 86px;
+    top: 78px;
+    z-index: 2147483270;
   }
 
   .aoc-settings-popover {
     left: 8px;
     right: 8px;
     width: auto;
-    top: 86px;
-    max-height: calc(100vh - 100px);
-    max-height: calc(100dvh - 100px);
+    top: 78px;
+    max-height: calc(100vh - 92px);
+    max-height: calc(100dvh - 92px);
+    z-index: 2147483270;
   }
 
   .aoc-prep-popover {
     left: 8px;
     right: 8px;
-    top: 44px;
+    top: 40px;
+    z-index: 2147483272;
   }
 
   .aoc-bp-popover {
     left: 8px;
     right: 8px;
     bottom: 88px;
-    z-index: 28;
+    z-index: 2147483270;
   }
 
   .aoc-peek-btn {
@@ -3929,6 +4247,7 @@ select.aoc-input {
     width: auto !important;
     max-height: 44vh;
     transform: none !important;
+    z-index: 2147483280;
   }
 
   .aoc-item-flyout.aoc-flyout-visible {
@@ -3958,12 +4277,54 @@ select.aoc-input {
   }
 
   .aoc-target-bar {
-    padding: 6px 7px;
-    gap: 5px;
+    padding: 5px 7px;
+    gap: 4px 5px;
+  }
+
+  /* Lock the target bar to two rows: [tier | name | clear] / [quality | qty | blueprint | grimoire] */
+  .aoc-target-bar > [data-aoc-role="tier-toggle"] {
+    order: 1;
+  }
+
+  .aoc-target-bar > .aoc-target-name-wrap {
+    order: 2;
+    flex: 1 1 120px;
+    min-width: 0;
+  }
+
+  .aoc-target-bar > [data-aoc-action="clear-all-slots"] {
+    order: 3;
+    width: 30px;
+    height: 30px;
+  }
+
+  .aoc-target-bar::before {
+    content: '';
+    order: 4;
+    flex: 0 0 100%;
+    height: 0;
   }
 
   .aoc-target-quality-wrap {
-    width: 114px;
+    order: 5;
+    width: 104px;
+  }
+
+  .aoc-target-qty-wrap {
+    order: 6;
+    width: 48px;
+  }
+
+  .aoc-target-bar > .aoc-blueprint-toggle {
+    order: 7;
+  }
+
+  .aoc-target-bar > [data-aoc-role="bp-pill-slot"] {
+    order: 8;
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    justify-content: flex-end;
   }
 
   .aoc-footer {
@@ -3981,7 +4342,32 @@ select.aoc-input {
 
   .aoc-footer-actions {
     width: 100%;
+    display: flex;
+    align-items: center;
     justify-content: space-between;
+    gap: 6px;
+  }
+
+  .aoc-footer-actions > .aoc-btn {
+    min-height: 36px;
+  }
+
+  .aoc-footer-actions > [data-aoc-action="produce"] {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}
+
+/* Short mobile viewports (SillyTavern 360x704): keep the orb row thumb-sized under the smaller dial. */
+@media (max-width: 959px) and (max-height: 760px) {
+  .aoc-orb-sphere {
+    width: 50px;
+    height: 50px;
+  }
+
+  .aoc-col-center {
+    padding: 6px 8px;
+    gap: 6px;
   }
 }
 `;
