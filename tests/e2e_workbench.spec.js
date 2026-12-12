@@ -1455,6 +1455,26 @@ async function runMobileSillyTavernViewportScenario(browser) {
     await drawerClose.tap();
     assert.equal(await drawer.isVisible(), false);
 
+    const preview = page.locator('[data-aoc-section="preview"]');
+    const previewButton = page.locator('[data-aoc-action="toggle-preview-drawer"]');
+    const previewClose = preview.locator('[data-aoc-action="close-preview-drawer"]');
+    await previewButton.tap();
+    assert.equal(await preview.evaluate(el => el.classList.contains('aoc-preview-drawer-open')), true);
+    const previewLayout = await preview.evaluate(el => {
+      const { left, right, top, bottom } = el.getBoundingClientRect();
+      const footerButton = document.querySelector('[data-aoc-action="toggle-preview-drawer"]');
+      const anchor = footerButton.getBoundingClientRect();
+      return { left, right, top, bottom, paintsOverFooter: el.contains(document.elementFromPoint(
+        (anchor.left + anchor.right) / 2, (anchor.top + anchor.bottom) / 2)) };
+    });
+    assert.ok(previewLayout.top >= 0 && previewLayout.top < viewport.height,
+      'SillyTavern mobile: TriPrima drawer must start inside viewport: ' + JSON.stringify(previewLayout));
+    assert.deepEqual([previewLayout.left, previewLayout.right, previewLayout.bottom],
+      [0, viewport.width, viewport.height], 'SillyTavern mobile: TriPrima drawer must anchor to viewport bottom');
+    assert.equal(previewLayout.paintsOverFooter, true, 'SillyTavern mobile: TriPrima drawer must paint over footer');
+    await previewClose.tap({ timeout: 2000 });
+    assert.equal(await preview.isVisible(), false);
+
     await page.getByRole('button', { name: '关闭调剂台' }).tap();
     assert.equal(await page.locator('#aoc-workbench-overlay').isVisible(), false);
     assert.deepEqual(errors, [], 'SillyTavern mobile: unexpected page or console errors');

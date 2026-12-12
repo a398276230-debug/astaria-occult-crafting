@@ -13178,7 +13178,7 @@ select.aoc-input {
 
   .aoc-body,
   .aoc-body.aoc-inv-collapsed {
-    /* Let the inventory sheet anchor to the shell, outside this scrollport. */
+    /* Let both bottom sheets anchor to the shell, outside this scrollport. */
     position: static;
     display: flex;
     flex-direction: column;
@@ -13325,7 +13325,7 @@ select.aoc-input {
 
   /* TriPrima & Vessel Preview becomes slide-up bottom drawer with 3 full-width horizontal liquid channels */
   .aoc-col-preview {
-    position: fixed;
+    position: absolute;
     left: 0;
     right: 0;
     bottom: 0;
