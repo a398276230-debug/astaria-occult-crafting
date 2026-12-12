@@ -1,6 +1,6 @@
 'use strict';
 
-const AOC_VERSION = '0.4.4';
+const AOC_VERSION = '0.4.5';
 const AOC_MOD_ID = 'astaria-occult-crafting';
 const AOC_SCRIPT_NAME = '阿斯塔利亚 · 神秘学生产调剂台';
 const AOC_STORAGE_KEY = 'aoc_prefs_v1';

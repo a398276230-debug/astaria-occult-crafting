@@ -1,10 +1,10 @@
 // @name 阿斯塔利亚 · 神秘学生产调剂台
-// @version v0.4.4
+// @version v0.4.5
 // @description 独立跨 Mod 可插拔纯前端神秘学生产调剂台（100% 只读 stat_data，点生产直填酒馆输入框）
 (() => {
   'use strict';
 // ---- src/versioning.js ----
-const AOC_VERSION = '0.4.4';
+const AOC_VERSION = '0.4.5';
 const AOC_MOD_ID = 'astaria-occult-crafting';
 const AOC_SCRIPT_NAME = '阿斯塔利亚 · 神秘学生产调剂台';
 const AOC_STORAGE_KEY = 'aoc_prefs_v1';

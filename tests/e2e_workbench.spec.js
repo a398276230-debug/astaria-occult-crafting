@@ -19,6 +19,7 @@ function loadPlaywright() {
 }
 
 const BUNDLE_PATH = path.resolve(__dirname, '../dist/astaria-occult-crafting.bundle.js');
+const { version: currentVersion } = require('../package.json');
 
 function buildHarnessHtml() {
   return [
@@ -883,7 +884,7 @@ async function runScenario(browser, config) {
   assert.match(settingsGearHtml, /1\.65\s+1\.65/, name + ': settings button must use 8-tooth gear SVG icon');
   await page.locator('[data-aoc-action="toggle-settings-popover"]').click();
   await page.locator('[data-aoc-section="settings-popover"].aoc-visible').waitFor({ state: 'visible' });
-  assert.match(await page.locator('.aoc-version-number').textContent(), /v0\.4\.4/, name + ': version card must show current build version');
+  assert.equal(await page.locator('.aoc-version-number').textContent(), `v${currentVersion}`, name + ': version card must show current build version');
   assert.match(await page.locator('.aoc-version-meta').textContent(), /规范 v0\.4/, name + ': version card must show spec baseline');
   await page.locator('[data-aoc-action="adjust-font-scale"][data-aoc-value="1"]').click();
   assert.equal(await page.locator('[data-aoc-role="font-scale-value"]').textContent(), '105%');
@@ -1019,32 +1020,34 @@ async function runScenario(browser, config) {
   ], name + ': input/change bubbling events mismatch');
 
   // Real production hot-update wiring: custom manifest -> download -> validate -> destroy -> eval -> new API
+  const [major, minor, patch] = currentVersion.split('.').map(Number);
+  const updateVersion = `${major}.${minor}.${patch + 1}`;
   const updatedBundle = bundleCode
-    .replace('// @version v0.4.4', '// @version v0.4.5')
-    .replace("const AOC_VERSION = '0.4.4';", "const AOC_VERSION = '0.4.5';");
+    .replace(`// @version v${currentVersion}`, `// @version v${updateVersion}`)
+    .replace(`const AOC_VERSION = '${currentVersion}';`, `const AOC_VERSION = '${updateVersion}';`);
   assert.notEqual(updatedBundle, bundleCode, name + ': failed to create hot-update fixture');
   await page.waitForTimeout(420);
   if (!await page.locator('#aoc-workbench-overlay.aoc-open').count()) {
     await page.locator('#aoc-floating-launcher').click();
   }
-  await page.evaluate((source) => {
+  await page.evaluate(({ source, version }) => {
     const originalFetch = window.fetch.bind(window);
     window.fetch = async (input, init) => {
       const url = String(input);
       if (url === 'https://updates.example/aoc.json') {
-        return new Response(JSON.stringify({ version: 'v0.4.5', url: 'https://updates.example/aoc.js', notes: 'E2E hot update' }), { status: 200 });
+        return new Response(JSON.stringify({ version: `v${version}`, url: 'https://updates.example/aoc.js', notes: 'E2E hot update' }), { status: 200 });
       }
       if (url === 'https://updates.example/aoc.js') return new Response(source, { status: 200 });
       return originalFetch(input, init);
     };
-  }, updatedBundle);
+  }, { source: updatedBundle, version: updateVersion });
   await page.locator('[data-aoc-action="toggle-settings-popover"]').click();
   await page.locator('[data-aoc-action="set-update-channel"][data-aoc-value="custom"]').click();
   await page.locator('[data-aoc-input="update-manifest"]').fill('https://updates.example/aoc.json');
   await page.locator('[data-aoc-action="check-updates"]').click();
-  await page.locator('[data-aoc-role="update-badge"]').filter({ hasText: '可更新 v0.4.5' }).waitFor({ state: 'visible' });
+  await page.locator('[data-aoc-role="update-badge"]').filter({ hasText: `可更新 v${updateVersion}` }).waitFor({ state: 'visible' });
   await page.locator('[data-aoc-action="apply-update"]').click();
-  await page.waitForFunction(() => window.__AOC_API__ && window.__AOC_API__.version === '0.4.5');
+  await page.waitForFunction(version => window.__AOC_API__ && window.__AOC_API__.version === version, updateVersion);
   assert.equal(await page.locator('#aoc-floating-launcher').count(), 1, name + ': hot update must leave exactly one launcher');
   assert.equal(await page.locator('#aoc-workbench-overlay').count(), 1, name + ': hot update must leave exactly one workbench overlay');
 
