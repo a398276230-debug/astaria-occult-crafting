@@ -41,8 +41,10 @@ function createFloatingLauncher(options) {
   const btn = doc.createElement('button');
   btn.id = AOC_LAUNCHER_ID;
   btn.type = 'button';
-  btn.className = 'aoc-portal-root aoc-launcher aoc-theme-' + (prefs.theme === 'parchment' ? 'parchment' : 'obsidian') +
+  const initTheme = prefs.theme === 'parchment' ? 'parchment' : 'obsidian';
+  btn.className = 'aoc-portal-root aoc-launcher aoc-theme-' + initTheme +
     (currentOpen ? ' is-open' : '');
+  btn.setAttribute('data-aoc-theme', initTheme);
   btn.setAttribute('data-aoc-role', 'launcher');
   btn.setAttribute('data-aoc-mode', currentMode);
   btn.setAttribute('data-aoc-discipline', currentDiscipline);
@@ -363,8 +365,10 @@ function createFloatingLauncher(options) {
   return {
     element: btn,
     updateTheme(themeName) {
+      const nextTheme = themeName === 'parchment' ? 'parchment' : 'obsidian';
       btn.classList.remove('aoc-theme-parchment', 'aoc-theme-obsidian');
-      btn.classList.add('aoc-theme-' + (themeName === 'parchment' ? 'parchment' : 'obsidian'));
+      btn.classList.add('aoc-theme-' + nextTheme);
+      btn.setAttribute('data-aoc-theme', nextTheme);
     },
     updateModeBadge(mode) {
       currentMode = mode === 'astaria-live' ? 'astaria-live' : 'standalone-fallback';

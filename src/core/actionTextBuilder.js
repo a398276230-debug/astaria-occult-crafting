@@ -3,6 +3,8 @@
 const { CRAFT_DISCIPLINES, getDisciplineShell, resolveCraftTechnique } = require('./occultLexicon.js');
 const { sanitizeNoStatNumbers } = require('./riddleComposer.js');
 
+const AUTO_TARGET_NAME_TOKEN = '{请按照所投材料自拟名字}';
+
 const DEFAULT_CUSTOM_PROMPT_TEMPLATE =
   '{{征兆}}\n（仅作过程异象与检定成功/精益求精时的词条延伸方向，具体成败、损耗与数值区间严格服从d20检定与<品质效果限定规则>）';
 
@@ -78,8 +80,11 @@ function buildReactionActionText(params) {
   const reaction = params && params.reaction;
   const composed = params && params.composed;
   const skyContext = params && params.skyContext;
-  const targetName = String((params && params.targetName) || '').trim() ||
-    (reaction && reaction.discipline ? '未命名' + reaction.discipline.name + '造物' : '未命名造物');
+  const autoTargetName = Boolean(params && params.autoTargetName);
+  const rawTargetName = String((params && params.targetName) || '').trim();
+  const targetName = autoTargetName
+    ? AUTO_TARGET_NAME_TOKEN
+    : (rawTargetName || (reaction && reaction.discipline ? '未命名' + reaction.discipline.name + '造物' : '未命名造物'));
 
   if (!reaction || !reaction.ready) {
     return '';
@@ -89,10 +94,11 @@ function buildReactionActionText(params) {
   const shell = getDisciplineShell(disc.id);
   const tierLabel = reaction.craftTier === 'semi' ? '半成品' : '成品';
   const qtyText = '×' + reaction.quantity;
+  const verifiedRecipeTitle = String((params && params.verifiedRecipeName) || '').trim();
   let blueprintNote = '';
   if (reaction.craftTier === 'final') {
-    if (reaction.hasVerifiedSelfRecipe) {
-      blueprintNote = '｜依本人已验证' + (shell.selfRecipeLabel || '自研秘方') + '《' + targetName + '》批量投产';
+    if (reaction.hasVerifiedSelfRecipe && !autoTargetName && targetName !== AUTO_TARGET_NAME_TOKEN) {
+      blueprintNote = '｜依本人已验证' + (shell.selfRecipeLabel || '自研秘方') + '《' + (verifiedRecipeTitle || targetName) + '》批量投产';
     } else if (reaction.hasBlueprint) {
       blueprintNote = '｜持图纸';
     } else {
@@ -281,6 +287,7 @@ function buildPreprocessActionText(params) {
 }
 
 module.exports = {
+  AUTO_TARGET_NAME_TOKEN,
   DEFAULT_CUSTOM_PROMPT_TEMPLATE,
   formatDcMod,
   formatDcModLabel,

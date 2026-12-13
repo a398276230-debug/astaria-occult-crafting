@@ -35,6 +35,7 @@ const { evaluateCraftingReaction } = require('../core/reactionOperators.js');
 const { EXTRA_SATELLITES, computeRealSky, findRealSkyBody } = require('../core/skyEphemeris.js');
 const { composeBlackboxAndRiddle, LUMINARY_COLOR_PALETTE } = require('../core/riddleComposer.js');
 const {
+  AUTO_TARGET_NAME_TOKEN,
   DEFAULT_CUSTOM_PROMPT_TEMPLATE,
   formatDcMod,
   formatDcModLabel,
@@ -60,6 +61,26 @@ const { renderAocIcon } = require('./icons.js');
 const { resolveStageVisualState, buildDisciplineStageModel, renderDisciplineStageSvg } = require('./stageArt.js');
 
 const AOC_WORKBENCH_OVERLAY_ID = 'aoc-workbench-overlay';
+
+const PARCHMENT_HUE_MAP = Object.freeze({
+  '#d49a3a': '#9c6318',
+  '#c84b31': '#a83820',
+  '#b97a63': '#8c4f3a',
+  '#9fb4c7': '#49657d',
+  '#5f9ea0': '#246b70',
+  '#5e9668': '#2e6e3c',
+  '#7a6c8e': '#594870',
+  '#6eb5c0': '#1f707e'
+});
+
+function resolveThemeAwareHue(hex, themeName) {
+  const norm = String(hex || '').trim().toLowerCase();
+  if (!norm) return '';
+  if (themeName === 'parchment' && PARCHMENT_HUE_MAP[norm]) {
+    return PARCHMENT_HUE_MAP[norm];
+  }
+  return hex;
+}
 
 function hexToRgbaGlow(hex, alpha) {
   const clean = String(hex || '').replace('#', '');
@@ -161,6 +182,7 @@ function createCraftingWorkbench(options) {
     customPromptText: (typeof prefs.customPromptText === 'string' && prefs.customPromptText.trim())
       ? prefs.customPromptText
       : DEFAULT_CUSTOM_PROMPT_TEMPLATE,
+    autoTargetName: Boolean(prefs.autoTargetName),
     invCollapsed: false,
     craftTier: 'final',
     targetName: '',
@@ -221,6 +243,7 @@ function createCraftingWorkbench(options) {
   const overlay = doc.createElement('div');
   overlay.id = AOC_WORKBENCH_OVERLAY_ID;
   overlay.className = 'aoc-portal-root aoc-overlay aoc-theme-' + state.theme;
+  overlay.setAttribute('data-aoc-theme', state.theme);
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-modal', 'true');
   overlay.setAttribute('aria-label', '阿斯塔利亚 · 神秘学生产调剂台');
@@ -343,8 +366,12 @@ function createCraftingWorkbench(options) {
           '</div>' +
           '<div class="aoc-target-bar" data-aoc-role="target-bar">' +
             '<div class="aoc-tier-pill" data-aoc-role="tier-toggle"></div>' +
-            '<div class="aoc-target-name-wrap">' +
+            '<div class="aoc-target-name-wrap" data-aoc-role="target-name-wrap">' +
               '<input id="aoc-target-name" type="text" class="aoc-input" data-aoc-input="target-name" placeholder="例：镜霜隐息露" />' +
+              '<button type="button" role="switch" aria-checked="false" aria-label="把名字交给正文生成" class="aoc-switch aoc-autoname-toggle" data-aoc-action="toggle-auto-name" data-aoc-input="auto-target-name" title="开启后将造物名字交给正文按所投材料自拟">' +
+                '<span class="aoc-switch-track"><span class="aoc-switch-thumb"></span></span>' +
+                '<span class="aoc-switch-label">自拟</span>' +
+              '</button>' +
             '</div>' +
             '<div class="aoc-target-quality-wrap">' +
               '<select id="aoc-target-quality" class="aoc-input" data-aoc-input="target-quality" aria-label="目标品质"></select>' +
@@ -420,10 +447,39 @@ function createCraftingWorkbench(options) {
   const AST_LAYER_KEYS = ['mist', 'tethers', 'soul', 'rank0', 'rank1', 'rank2', 'rank3', 'rank4'];
 
   const $searchInput = overlay.querySelector('[data-aoc-input="search"]');
+  const $targetNameWrap = overlay.querySelector('[data-aoc-role="target-name-wrap"]');
   const $targetNameInput = overlay.querySelector('[data-aoc-input="target-name"]');
+  const $autoNameSwitch = overlay.querySelector('[data-aoc-input="auto-target-name"]');
   const $targetQualitySelect = overlay.querySelector('[data-aoc-input="target-quality"]');
   const $targetQtyInput = overlay.querySelector('[data-aoc-input="target-qty"]');
   const $blueprintSwitch = overlay.querySelector('[data-aoc-input="blueprint"]');
+
+  function syncTargetNameControls(shell, forceRestoreValue) {
+    const autoOn = Boolean(state.autoTargetName);
+    if ($targetNameWrap) {
+      $targetNameWrap.classList.toggle('is-auto-name', autoOn);
+    }
+    if ($autoNameSwitch) {
+      $autoNameSwitch.setAttribute('aria-checked', autoOn ? 'true' : 'false');
+      $autoNameSwitch.classList.toggle('is-on', autoOn);
+    }
+    if ($targetNameInput) {
+      $targetNameInput.placeholder = (shell && shell.targetPlaceholder) || '例：镜霜隐息露';
+      $targetNameInput.readOnly = autoOn;
+      $targetNameInput.classList.toggle('aoc-input-auto-name', autoOn);
+      if (autoOn) {
+        if ($targetNameInput.value !== AUTO_TARGET_NAME_TOKEN) {
+          $targetNameInput.value = AUTO_TARGET_NAME_TOKEN;
+        }
+        $targetNameInput.setAttribute('title', '已开启交由正文自拟名字；关闭右侧「自拟」开关可恢复手填');
+      } else {
+        $targetNameInput.removeAttribute('title');
+        if (forceRestoreValue || $targetNameInput.value === AUTO_TARGET_NAME_TOKEN) {
+          $targetNameInput.value = state.targetName || '';
+        }
+      }
+    }
+  }
 
   $targetQualitySelect.innerHTML = QUALITY_TIERS.map(
     (q) => '<option value="' + q.id + '">' + q.id + ' DC' + q.baseDc + '</option>'
@@ -686,6 +742,7 @@ function createCraftingWorkbench(options) {
     const verifiedRecipe = findVerifiedSelfRecipe(state.actorGrimoire, {
       discipline: state.discipline,
       targetName: state.targetName,
+      autoTargetName: state.autoTargetName,
       slots: state.slots
     });
     const reaction = evaluateCraftingReaction({
@@ -713,6 +770,8 @@ function createCraftingWorkbench(options) {
           composed,
           skyContext,
           targetName: state.targetName,
+          autoTargetName: state.autoTargetName,
+          verifiedRecipeName: verifiedRecipe && verifiedRecipe.targetName,
           alchemySolvent: technique.id,
           craftTechnique: technique,
           craftTechniques: state.craftTechniques,
@@ -1143,7 +1202,7 @@ function createCraftingWorkbench(options) {
       if (!st) return '';
       const lum = LUMINARIES[st.luminary];
       const pal = LUMINARY_COLOR_PALETTE[st.luminary];
-      const hue = (pal && pal.hex) || '';
+      const hue = resolveThemeAwareHue((pal && pal.hex) || '', state.theme);
       const slotMatches = collectSlotMatchesForStar(st.starName);
       const tierText = (lum ? lum.name : '') + (st.tier === 'primary' ? '主星' : '次星');
       const realBody = skyModel ? findRealSkyBody(skyModel, st.starName) : null;
@@ -1179,7 +1238,7 @@ function createCraftingWorkbench(options) {
       const lum = LUMINARIES[lumId];
       if (!lum) return '';
       const pal = LUMINARY_COLOR_PALETTE[lumId];
-      const hue = (pal && pal.hex) || '';
+      const hue = resolveThemeAwareHue((pal && pal.hex) || '', state.theme);
       const activeStars = collectActiveStarsForLuminary(lumId);
       const statusLine = activeStars.length > 0
         ? '<div class="aoc-astro-tip-line"><strong>已共鸣星曜：</strong>' + aocEscapeHtml(activeStars.join('、')) + '</div>'
@@ -2052,8 +2111,9 @@ function createCraftingWorkbench(options) {
       skyModel
     });
 
-    $shell.style.setProperty('--aoc-vessel-hue', bb.vesselHex || '#6eb5c0');
-    $shell.style.setProperty('--aoc-vessel-glow', hexToRgbaGlow(bb.vesselHex || '#6eb5c0', 0.28));
+    const rawVesselHex = bb.vesselHex || '#6eb5c0';
+    $shell.style.setProperty('--aoc-vessel-hue', resolveThemeAwareHue(rawVesselHex, state.theme) || '#6eb5c0');
+    $shell.style.setProperty('--aoc-vessel-glow', hexToRgbaGlow(rawVesselHex, state.theme === 'parchment' ? 0.22 : 0.28));
 
     $arena.classList.toggle('aoc-arena-has-expanded', Boolean(state.expandedSlot));
 
@@ -2169,7 +2229,7 @@ function createCraftingWorkbench(options) {
     $tierToggle.innerHTML =
       '<button type="button" class="' + (state.craftTier === 'semi' ? 'aoc-active' : '') + '" data-aoc-action="set-tier" data-aoc-value="semi">半成品</button>' +
       '<button type="button" class="' + (state.craftTier === 'final' ? 'aoc-active' : '') + '" data-aoc-action="set-tier" data-aoc-value="final">成品</button>';
-    $targetNameInput.placeholder = shell.targetPlaceholder;
+    syncTargetNameControls(shell, false);
     const hasBp = Boolean(state.hasBlueprint);
     $blueprintSwitch.setAttribute('aria-checked', hasBp ? 'true' : 'false');
     $blueprintSwitch.classList.toggle('is-on', hasBp);
@@ -2529,6 +2589,7 @@ function createCraftingWorkbench(options) {
     applyWindowRect();
     overlay.classList.remove('aoc-theme-parchment', 'aoc-theme-obsidian');
     overlay.classList.add('aoc-theme-' + state.theme);
+    overlay.setAttribute('data-aoc-theme', state.theme);
     const { skyContext, skyModel, reaction, composed, actionText } = computeCurrentReaction();
     state.lastSkyModel = skyModel;
     if (state.expandedSlot && $astroTip && $astroTip.classList.contains('aoc-tip-visible')) {
@@ -2620,7 +2681,8 @@ function createCraftingWorkbench(options) {
       (state.actorStats && state.actorStats.name) || '主角';
     const nextGrim = recordCraftAttempt(state.actorGrimoire, {
       discipline: state.discipline,
-      targetName: state.targetName,
+      targetName: state.autoTargetName ? '' : state.targetName,
+      autoTargetName: state.autoTargetName,
       targetQuality: state.targetQuality,
       slots: state.slots,
       craftTechnique: getCurrentTechnique().id,
@@ -2800,7 +2862,11 @@ function createCraftingWorkbench(options) {
         if (rec) {
           state.discipline = CRAFT_DISCIPLINES[rec.discipline] ? rec.discipline : state.discipline;
           state.targetName = rec.targetName || '';
-          $targetNameInput.value = state.targetName;
+          if (state.autoTargetName) {
+            state.autoTargetName = false;
+            saveAocPrefs({ autoTargetName: false }, win);
+          }
+          syncTargetNameControls(getDisciplineShell(state.discipline), true);
           if (rec.quality && QUALITY_TIERS.some((q) => q.id === rec.quality)) {
             state.targetQuality = rec.quality;
             $targetQualitySelect.value = state.targetQuality;
@@ -2840,7 +2906,11 @@ function createCraftingWorkbench(options) {
         const bp = Number.isFinite(bpIdx) ? state.blueprints[bpIdx] : null;
         if (bp) {
           state.targetName = bp.targetProductName || bp.name;
-          $targetNameInput.value = state.targetName;
+          if (state.autoTargetName) {
+            state.autoTargetName = false;
+            saveAocPrefs({ autoTargetName: false }, win);
+          }
+          syncTargetNameControls(getDisciplineShell(state.discipline), true);
           if (bp.quality && QUALITY_TIERS.some((q) => q.id === bp.quality)) {
             state.targetQuality = bp.quality;
             $targetQualitySelect.value = state.targetQuality;
@@ -3149,6 +3219,11 @@ function createCraftingWorkbench(options) {
       } else if (action === 'set-tier') {
         state.craftTier = val === 'semi' ? 'semi' : 'final';
         renderAll();
+      } else if (action === 'toggle-auto-name') {
+        state.autoTargetName = !state.autoTargetName;
+        saveAocPrefs({ autoTargetName: state.autoTargetName }, win);
+        syncTargetNameControls(getDisciplineShell(state.discipline), true);
+        renderAll();
       } else if (action === 'toggle-blueprint') {
         state.hasBlueprint = !state.hasBlueprint;
         renderAll();
@@ -3427,6 +3502,10 @@ function createCraftingWorkbench(options) {
   });
 
   $targetNameInput.addEventListener('input', () => {
+    if (state.autoTargetName) {
+      $targetNameInput.value = AUTO_TARGET_NAME_TOKEN;
+      return;
+    }
     state.targetName = $targetNameInput.value;
     if (state.inspectorOpen) {
       const { reaction, composed, actionText } = computeCurrentReaction();
@@ -3619,6 +3698,7 @@ function createCraftingWorkbench(options) {
         discipline: state.discipline,
         invScope: state.invScope,
         craftTier: state.craftTier,
+        autoTargetName: state.autoTargetName,
         openSkyWindow: state.openSkyWindow,
         inventoryCount: state.inventory.length,
         blueprintsCount: state.blueprints.length,

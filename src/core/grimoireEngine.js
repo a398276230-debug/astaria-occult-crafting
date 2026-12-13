@@ -173,13 +173,15 @@ function recordCraftAttempt(actorGrimoire, payload) {
     }
   }
 
-  // 2. Archive/update self-researched recipe when user did not rely on a purchased blueprint and gave a name
+  // 2. Archive/update self-researched recipe when user did not rely on a purchased blueprint and gave an explicit name
+  const autoTargetName = Boolean(payload && payload.autoTargetName);
   const targetName = String((payload && payload.targetName) || '').trim();
+  const isAutoNameToken = autoTargetName || targetName === '{请按照所投材料自拟名字}';
   const usedPurchasedBlueprint = Boolean(payload && payload.usedPurchasedBlueprint);
   const craftTier = (payload && payload.craftTier) || 'final';
   const artisanTier = Math.max(0, Math.min(6, Math.floor(Number(payload && payload.artisanTier) || 0)));
 
-  if (!usedPurchasedBlueprint && craftTier === 'final' && targetName && normalizeSlotItems(slots.primary).length > 0) {
+  if (!usedPurchasedBlueprint && !isAutoNameToken && craftTier === 'final' && targetName && normalizeSlotItems(slots.primary).length > 0) {
     const lockedQuality = resolveSelfRecipeMaxQuality(slots, payload && payload.targetQuality);
     const sig = buildCraftSignature(disciplineId, slots);
     const existingIdx = base.recipes.findIndex((r) =>
@@ -548,8 +550,10 @@ function syncGrimoireWithBackpack(actorGrimoire, rawInventoryItems, artisanTierB
 
 function findVerifiedSelfRecipe(actorGrimoire, query) {
   if (!actorGrimoire || !Array.isArray(actorGrimoire.recipes)) return null;
+  if (query && query.autoTargetName) return null;
   const disc = (query && query.discipline) || 'alchemy';
   const targetName = String((query && query.targetName) || '').trim();
+  if (targetName === '{请按照所投材料自拟名字}') return null;
   const sig = query && query.slots ? buildCraftSignature(disc, query.slots) : '';
   return actorGrimoire.recipes.find((r) =>
     r.status === 'verified' && !r.archived && r.discipline === disc &&

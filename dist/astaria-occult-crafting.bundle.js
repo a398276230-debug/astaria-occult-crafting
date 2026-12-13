@@ -1,10 +1,10 @@
 // @name 阿斯塔利亚 · 神秘学生产调剂台
-// @version v0.4.8
+// @version v0.4.9
 // @description 独立跨 Mod 可插拔纯前端神秘学生产调剂台（100% 只读 stat_data，点生产直填酒馆输入框）
 (() => {
   'use strict';
 // ---- src/versioning.js ----
-const AOC_VERSION = '0.4.8';
+const AOC_VERSION = '0.4.9';
 const AOC_MOD_ID = 'astaria-occult-crafting';
 const AOC_SCRIPT_NAME = '阿斯塔利亚 · 神秘学生产调剂台';
 const AOC_STORAGE_KEY = 'aoc_prefs_v1';
@@ -2256,13 +2256,15 @@ function recordCraftAttempt(actorGrimoire, payload) {
     }
   }
 
-  // 2. Archive/update self-researched recipe when user did not rely on a purchased blueprint and gave a name
+  // 2. Archive/update self-researched recipe when user did not rely on a purchased blueprint and gave an explicit name
+  const autoTargetName = Boolean(payload && payload.autoTargetName);
   const targetName = String((payload && payload.targetName) || '').trim();
+  const isAutoNameToken = autoTargetName || targetName === '{请按照所投材料自拟名字}';
   const usedPurchasedBlueprint = Boolean(payload && payload.usedPurchasedBlueprint);
   const craftTier = (payload && payload.craftTier) || 'final';
   const artisanTier = Math.max(0, Math.min(6, Math.floor(Number(payload && payload.artisanTier) || 0)));
 
-  if (!usedPurchasedBlueprint && craftTier === 'final' && targetName && normalizeSlotItems(slots.primary).length > 0) {
+  if (!usedPurchasedBlueprint && !isAutoNameToken && craftTier === 'final' && targetName && normalizeSlotItems(slots.primary).length > 0) {
     const lockedQuality = resolveSelfRecipeMaxQuality(slots, payload && payload.targetQuality);
     const sig = buildCraftSignature(disciplineId, slots);
     const existingIdx = base.recipes.findIndex((r) =>
@@ -2631,8 +2633,10 @@ function syncGrimoireWithBackpack(actorGrimoire, rawInventoryItems, artisanTierB
 
 function findVerifiedSelfRecipe(actorGrimoire, query) {
   if (!actorGrimoire || !Array.isArray(actorGrimoire.recipes)) return null;
+  if (query && query.autoTargetName) return null;
   const disc = (query && query.discipline) || 'alchemy';
   const targetName = String((query && query.targetName) || '').trim();
+  if (targetName === '{请按照所投材料自拟名字}') return null;
   const sig = query && query.slots ? buildCraftSignature(disc, query.slots) : '';
   return actorGrimoire.recipes.find((r) =>
     r.status === 'verified' && !r.archived && r.discipline === disc &&
@@ -5974,6 +5978,8 @@ function composeBlackboxAndRiddle(reaction, options) {
 }
 
 // ---- src/core/actionTextBuilder.js ----
+const AUTO_TARGET_NAME_TOKEN = '{请按照所投材料自拟名字}';
+
 const DEFAULT_CUSTOM_PROMPT_TEMPLATE =
   '{{征兆}}\n（仅作过程异象与检定成功/精益求精时的词条延伸方向，具体成败、损耗与数值区间严格服从d20检定与<品质效果限定规则>）';
 
@@ -6049,8 +6055,11 @@ function buildReactionActionText(params) {
   const reaction = params && params.reaction;
   const composed = params && params.composed;
   const skyContext = params && params.skyContext;
-  const targetName = String((params && params.targetName) || '').trim() ||
-    (reaction && reaction.discipline ? '未命名' + reaction.discipline.name + '造物' : '未命名造物');
+  const autoTargetName = Boolean(params && params.autoTargetName);
+  const rawTargetName = String((params && params.targetName) || '').trim();
+  const targetName = autoTargetName
+    ? AUTO_TARGET_NAME_TOKEN
+    : (rawTargetName || (reaction && reaction.discipline ? '未命名' + reaction.discipline.name + '造物' : '未命名造物'));
 
   if (!reaction || !reaction.ready) {
     return '';
@@ -6060,10 +6069,11 @@ function buildReactionActionText(params) {
   const shell = getDisciplineShell(disc.id);
   const tierLabel = reaction.craftTier === 'semi' ? '半成品' : '成品';
   const qtyText = '×' + reaction.quantity;
+  const verifiedRecipeTitle = String((params && params.verifiedRecipeName) || '').trim();
   let blueprintNote = '';
   if (reaction.craftTier === 'final') {
-    if (reaction.hasVerifiedSelfRecipe) {
-      blueprintNote = '｜依本人已验证' + (shell.selfRecipeLabel || '自研秘方') + '《' + targetName + '》批量投产';
+    if (reaction.hasVerifiedSelfRecipe && !autoTargetName && targetName !== AUTO_TARGET_NAME_TOKEN) {
+      blueprintNote = '｜依本人已验证' + (shell.selfRecipeLabel || '自研秘方') + '《' + (verifiedRecipeTitle || targetName) + '》批量投产';
     } else if (reaction.hasBlueprint) {
       blueprintNote = '｜持图纸';
     } else {
@@ -6272,6 +6282,7 @@ const DEFAULT_AOC_PREFS = Object.freeze({
     cooking: 'simmer',
     tailoring: 'brocade'
   }),
+  autoTargetName: false,
   customPromptEnabled: false,
   customPromptMode: 'replace',
   customPromptText: ''
@@ -6649,6 +6660,7 @@ function loadAocPrefs(fallbackWin) {
         cooking: parsed.craftTechniques && parsed.craftTechniques.cooking === 'sear' ? 'sear' : 'simmer',
         tailoring: parsed.craftTechniques && parsed.craftTechniques.tailoring === 'gossamer' ? 'gossamer' : 'brocade'
       },
+      autoTargetName: Boolean(parsed.autoTargetName),
       customPromptEnabled: Boolean(parsed.customPromptEnabled),
       customPromptMode: parsed.customPromptMode === 'append' ? 'append' : 'replace',
       customPromptText: typeof parsed.customPromptText === 'string' ? parsed.customPromptText : ''
@@ -10021,9 +10033,14 @@ const AOC_WORKBENCH_CSS = `
   --aoc-panel-bg: rgba(26, 24, 35, 0.62);
   --aoc-card-bg: rgba(34, 31, 46, 0.58);
   --aoc-card-hover-bg: rgba(46, 42, 62, 0.78);
+  --aoc-btn-bg: rgba(34, 31, 46, 0.58);
   --aoc-popover-bg: rgba(21, 19, 29, 0.95);
+  --aoc-flyout-bg: rgba(18, 16, 28, 0.985);
+  --aoc-sheet-bg: rgba(19, 18, 27, 0.985);
   --aoc-slot-bg: rgba(25, 23, 34, 0.70);
   --aoc-tube-bg: rgba(11, 10, 17, 0.54);
+  --aoc-pill-num-bg: rgba(255, 255, 255, 0.10);
+  --aoc-inset-track-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.34);
   --aoc-border: rgba(186, 174, 214, 0.15);
   --aoc-border-strong: rgba(214, 184, 132, 0.36);
   --aoc-rim-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.08);
@@ -10036,16 +10053,30 @@ const AOC_WORKBENCH_CSS = `
   --aoc-accent-glow: 0 0 18px rgba(216, 173, 106, 0.24);
   --aoc-good: #6ec490;
   --aoc-good-soft: rgba(110, 196, 144, 0.16);
+  --aoc-good-border: rgba(110, 196, 144, 0.45);
   --aoc-warn: #e2a057;
   --aoc-warn-soft: rgba(226, 160, 87, 0.16);
+  --aoc-warn-border: rgba(226, 160, 87, 0.48);
   --aoc-danger: #e26e67;
   --aoc-danger-soft: rgba(226, 110, 103, 0.18);
+  --aoc-danger-border: rgba(226, 110, 103, 0.48);
+  --aoc-dc-border: rgba(212, 165, 106, 0.48);
+  --aoc-role-border: rgba(110, 181, 192, 0.45);
+  --aoc-prima-s-ink: #e58c58;
+  --aoc-prima-m-ink: #7ec8d4;
+  --aoc-prima-l-ink: #b8ace2;
+  --aoc-prima-p-ink: #9c958b;
+  --aoc-thumb-base-s: rgba(20, 14, 12, 0.35);
+  --aoc-thumb-base-m: rgba(12, 19, 22, 0.35);
+  --aoc-thumb-base-l: rgba(18, 16, 26, 0.35);
+  --aoc-thumb-base-p: rgba(20, 19, 18, 0.30);
   --aoc-bad: var(--aoc-danger);
   --aoc-eclipse-core: #0d0c14;
   --aoc-eclipse-corona: #b8c4d4;
   --aoc-harmonic-gold: #d8ad6a;
   --aoc-shadow-shell: 0 22px 56px rgba(0, 0, 0, 0.68), 0 0 0 1px rgba(255, 255, 255, 0.04);
   --aoc-shadow-float: 0 12px 32px rgba(0, 0, 0, 0.56);
+  --aoc-sheet-shadow: 0 -16px 42px rgba(0, 0, 0, 0.72);
 }
 
 /* Optional secondary theme: Parchment Vellichor Glass */
@@ -10056,9 +10087,14 @@ const AOC_WORKBENCH_CSS = `
   --aoc-panel-bg: rgba(252, 248, 240, 0.72);
   --aoc-card-bg: rgba(255, 252, 246, 0.78);
   --aoc-card-hover-bg: rgba(255, 254, 250, 0.96);
+  --aoc-btn-bg: rgba(255, 252, 246, 0.82);
   --aoc-popover-bg: rgba(251, 246, 237, 0.97);
+  --aoc-flyout-bg: rgba(250, 244, 232, 0.988);
+  --aoc-sheet-bg: rgba(250, 245, 236, 0.988);
   --aoc-slot-bg: rgba(244, 236, 222, 0.78);
   --aoc-tube-bg: rgba(108, 89, 64, 0.13);
+  --aoc-pill-num-bg: rgba(122, 92, 56, 0.14);
+  --aoc-inset-track-shadow: inset 0 1px 3px rgba(68, 46, 20, 0.16);
   --aoc-border: rgba(122, 98, 68, 0.20);
   --aoc-border-strong: rgba(138, 96, 50, 0.44);
   --aoc-rim-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.68);
@@ -10071,16 +10107,30 @@ const AOC_WORKBENCH_CSS = `
   --aoc-accent-glow: 0 0 16px rgba(134, 79, 36, 0.18);
   --aoc-good: #2d6b43;
   --aoc-good-soft: rgba(45, 107, 67, 0.13);
+  --aoc-good-border: rgba(45, 107, 67, 0.38);
   --aoc-warn: #944d15;
   --aoc-warn-soft: rgba(148, 77, 21, 0.14);
+  --aoc-warn-border: rgba(148, 77, 21, 0.40);
   --aoc-danger: #992d25;
   --aoc-danger-soft: rgba(153, 45, 37, 0.14);
+  --aoc-danger-border: rgba(153, 45, 37, 0.42);
+  --aoc-dc-border: rgba(138, 96, 50, 0.44);
+  --aoc-role-border: rgba(26, 109, 122, 0.38);
+  --aoc-prima-s-ink: #b54d1e;
+  --aoc-prima-m-ink: #1a6d7a;
+  --aoc-prima-l-ink: #5b4394;
+  --aoc-prima-p-ink: #5f5346;
+  --aoc-thumb-base-s: rgba(255, 248, 238, 0.88);
+  --aoc-thumb-base-m: rgba(244, 252, 253, 0.88);
+  --aoc-thumb-base-l: rgba(248, 245, 255, 0.88);
+  --aoc-thumb-base-p: rgba(250, 246, 238, 0.86);
   --aoc-bad: var(--aoc-danger);
   --aoc-eclipse-core: #1e1916;
   --aoc-eclipse-corona: #526378;
   --aoc-harmonic-gold: #9c6324;
   --aoc-shadow-shell: 0 18px 46px rgba(36, 26, 16, 0.30);
   --aoc-shadow-float: 0 10px 26px rgba(36, 26, 16, 0.22);
+  --aoc-sheet-shadow: 0 -14px 36px rgba(42, 28, 14, 0.24);
 }
 
 /* Keyframes for Central SVG Stage & Micro-Interactions */
@@ -10511,7 +10561,7 @@ const AOC_WORKBENCH_CSS = `
 }
 
 .aoc-sky-pill.aoc-live {
-  border-color: rgba(110, 196, 144, 0.45);
+  border-color: var(--aoc-good-border);
   color: var(--aoc-good);
   background: var(--aoc-good-soft);
 }
@@ -10692,7 +10742,7 @@ const AOC_WORKBENCH_CSS = `
 }
 
 .aoc-badge-good {
-  border-color: rgba(110, 196, 144, 0.45);
+  border-color: var(--aoc-good-border);
   color: var(--aoc-good);
   background: var(--aoc-good-soft);
 }
@@ -10705,13 +10755,13 @@ const AOC_WORKBENCH_CSS = `
 }
 
 .aoc-badge-warn {
-  border-color: rgba(226, 160, 87, 0.45);
+  border-color: var(--aoc-warn-border);
   color: var(--aoc-warn);
   background: var(--aoc-warn-soft);
 }
 
 .aoc-badge-danger {
-  border-color: rgba(226, 110, 103, 0.48);
+  border-color: var(--aoc-danger-border);
   color: var(--aoc-danger);
   background: var(--aoc-danger-soft);
 }
@@ -11002,23 +11052,23 @@ select.aoc-input {
 
 .aoc-thumb[data-aoc-prima="sulfur"] {
   border-color: rgba(217, 122, 70, 0.45);
-  background: radial-gradient(circle, var(--aoc-prima-s-glow), rgba(20, 14, 12, 0.35));
-  color: var(--aoc-prima-s);
+  background: radial-gradient(circle, var(--aoc-prima-s-glow), var(--aoc-thumb-base-s));
+  color: var(--aoc-prima-s-ink);
 }
 .aoc-thumb[data-aoc-prima="mercury"] {
-  border-color: rgba(110, 181, 192, 0.45);
-  background: radial-gradient(circle, var(--aoc-prima-m-glow), rgba(12, 19, 22, 0.35));
-  color: var(--aoc-prima-m);
+  border-color: var(--aoc-role-border);
+  background: radial-gradient(circle, var(--aoc-prima-m-glow), var(--aoc-thumb-base-m));
+  color: var(--aoc-prima-m-ink);
 }
 .aoc-thumb[data-aoc-prima="salt"] {
-  border-color: rgba(165, 153, 196, 0.45);
-  background: radial-gradient(circle, var(--aoc-prima-l-glow), rgba(18, 16, 26, 0.35));
-  color: var(--aoc-prima-l);
+  border-color: rgba(154, 136, 196, 0.44);
+  background: radial-gradient(circle, var(--aoc-prima-l-glow), var(--aoc-thumb-base-l));
+  color: var(--aoc-prima-l-ink);
 }
 .aoc-thumb[data-aoc-prima="plain"] {
   border-color: rgba(142, 136, 127, 0.35);
-  background: radial-gradient(circle, var(--aoc-prima-p-glow), rgba(20, 19, 18, 0.30));
-  color: var(--aoc-prima-p);
+  background: radial-gradient(circle, var(--aoc-prima-p-glow), var(--aoc-thumb-base-p));
+  color: var(--aoc-prima-p-ink);
 }
 
 .aoc-thumb-emblem {
@@ -11121,7 +11171,7 @@ select.aoc-input {
 .aoc-mini-tag-dc {
   max-width: none;
   flex-shrink: 0;
-  border-color: rgba(212, 165, 106, 0.42);
+  border-color: var(--aoc-dc-border);
   background: var(--aoc-accent-soft);
   color: var(--aoc-accent);
   font-weight: 700;
@@ -11132,7 +11182,7 @@ select.aoc-input {
   flex-shrink: 0;
   padding: 1px 3px;
   color: var(--aoc-good);
-  border-color: rgba(110, 196, 144, 0.35);
+  border-color: var(--aoc-good-border);
   background: var(--aoc-good-soft);
 }
 
@@ -11471,7 +11521,7 @@ select.aoc-input {
   padding: 8px 11px;
   border-radius: 10px;
   border: 1px solid var(--aoc-border-strong);
-  background: rgba(11, 15, 24, 0.96);
+  background: var(--aoc-flyout-bg, rgba(11, 15, 24, 0.96));
   color: var(--aoc-ink);
   box-shadow: var(--aoc-shadow-float), var(--aoc-rim-highlight);
   pointer-events: none;
@@ -11482,7 +11532,7 @@ select.aoc-input {
 
 .aoc-theme-parchment .aoc-astro-tip,
 #aoc-workbench-overlay[data-aoc-theme="parchment"] .aoc-astro-tip {
-  background: rgba(250, 244, 232, 0.985);
+  background: var(--aoc-flyout-bg, rgba(250, 244, 232, 0.988));
 }
 
 .aoc-astro-tip.aoc-tip-visible {
@@ -11926,7 +11976,7 @@ select.aoc-input {
   border-radius: 999px;
   border: 1px solid var(--aoc-border-strong);
   background: var(--aoc-tube-bg);
-  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.34), var(--aoc-rim-highlight);
+  box-shadow: var(--aoc-inset-track-shadow), var(--aoc-rim-highlight);
   cursor: pointer;
   user-select: none;
   font-family: inherit;
@@ -12082,12 +12132,37 @@ select.aoc-input {
   box-shadow: inset 0 1px 0 rgba(236, 226, 255, 0.22), 0 0 20px rgba(154, 132, 212, 0.24), 0 8px 22px rgba(0, 0, 0, 0.34);
 }
 
+.aoc-theme-parchment .aoc-slot-orb.aoc-slot-filled .aoc-orb-sphere {
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.90), 0 0 16px rgba(156, 99, 36, 0.16), 0 6px 16px rgba(68, 46, 20, 0.16);
+}
+
+.aoc-theme-parchment .aoc-slot-orb.aoc-slot-filled[data-aoc-prima="sulfur"] .aoc-orb-sphere {
+  border-color: rgba(181, 77, 30, 0.56);
+  box-shadow: inset 0 1px 0 rgba(255, 250, 242, 0.90), 0 0 16px rgba(181, 77, 30, 0.18), 0 6px 16px rgba(68, 46, 20, 0.15);
+}
+
+.aoc-theme-parchment .aoc-slot-orb.aoc-slot-filled[data-aoc-prima="mercury"] .aoc-orb-sphere {
+  border-color: rgba(26, 109, 122, 0.52);
+  box-shadow: inset 0 1px 0 rgba(248, 254, 255, 0.90), 0 0 16px rgba(26, 109, 122, 0.17), 0 6px 16px rgba(68, 46, 20, 0.15);
+}
+
+.aoc-theme-parchment .aoc-slot-orb.aoc-slot-filled[data-aoc-prima="salt"] .aoc-orb-sphere {
+  border-color: rgba(91, 67, 148, 0.50);
+  box-shadow: inset 0 1px 0 rgba(252, 249, 255, 0.90), 0 0 16px rgba(91, 67, 148, 0.17), 0 6px 16px rgba(68, 46, 20, 0.15);
+}
+
 .aoc-slot-orb:hover .aoc-orb-sphere,
 .aoc-slot-orb:focus-visible .aoc-orb-sphere,
 .aoc-slot-orb.aoc-slot-dragover .aoc-orb-sphere {
   border-style: solid;
   border-color: var(--aoc-accent);
   box-shadow: 0 0 0 3px var(--aoc-accent-soft), 0 0 24px rgba(212, 169, 98, 0.32), 0 10px 24px rgba(0, 0, 0, 0.38);
+}
+
+.aoc-theme-parchment .aoc-slot-orb:hover .aoc-orb-sphere,
+.aoc-theme-parchment .aoc-slot-orb:focus-visible .aoc-orb-sphere,
+.aoc-theme-parchment .aoc-slot-orb.aoc-slot-dragover .aoc-orb-sphere {
+  box-shadow: 0 0 0 3px var(--aoc-accent-soft), 0 0 18px rgba(134, 79, 36, 0.22), 0 8px 18px rgba(68, 46, 20, 0.18);
 }
 
 .aoc-slot-orb.aoc-slot-target .aoc-orb-sphere {
@@ -12255,7 +12330,7 @@ select.aoc-input {
   height: 15px;
   padding: 0 4px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.10);
+  background: var(--aoc-pill-num-bg);
   font-size: 10px;
   line-height: 15px;
   text-align: center;
@@ -12388,7 +12463,7 @@ select.aoc-input {
   padding: 5px 6px;
   border-radius: 7px;
   border: 1px solid var(--aoc-border);
-  background: rgba(255, 255, 255, 0.03);
+  background: var(--aoc-card-bg);
   min-width: 0;
 }
 
@@ -12611,13 +12686,15 @@ select.aoc-input {
   font-weight: 700;
 }
 
-/* Compact Target Bar under Arena (strictly baseline-leveled against host select/input resets) */
+/* Structured 2-Row Target Control Deck under Arena:
+   Row 1: [ 半成品|成品 ] + [ 造物名称输入框 | (o ) 自拟 ] + [ 清空全槽 ]
+   Row 2: [ 品质基准DC ] + [ 数量 ] + [ (o ) 图纸 ] + (右侧) [ 图纸/秘方手札 ] */
 .aoc-target-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px 6px;
   flex-wrap: wrap;
-  padding: 7px 9px;
+  padding: 6px 9px;
   border-radius: 10px;
   border: 1px solid var(--aoc-border);
   background: var(--aoc-panel-bg);
@@ -12629,6 +12706,47 @@ select.aoc-input {
   align-self: center;
 }
 
+.aoc-target-bar > [data-aoc-role="tier-toggle"] {
+  order: 1;
+}
+
+.aoc-target-bar > .aoc-target-name-wrap {
+  order: 2;
+}
+
+.aoc-target-bar > [data-aoc-action="clear-all-slots"] {
+  order: 3;
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.aoc-target-bar::before {
+  content: '';
+  order: 4;
+  flex: 0 0 100%;
+  height: 0;
+}
+
+.aoc-target-bar > .aoc-target-quality-wrap {
+  order: 5;
+}
+
+.aoc-target-bar > .aoc-target-qty-wrap {
+  order: 6;
+}
+
+.aoc-target-bar > .aoc-blueprint-toggle {
+  order: 7;
+}
+
+.aoc-target-bar > [data-aoc-role="bp-pill-slot"] {
+  order: 8;
+  margin-left: auto;
+}
+
 .aoc-tier-pill {
   display: inline-flex;
   align-items: center;
@@ -12638,6 +12756,7 @@ select.aoc-input {
   border: 1px solid var(--aoc-border);
   background: var(--aoc-tube-bg);
   box-sizing: border-box;
+  flex-shrink: 0;
 }
 
 .aoc-tier-pill button {
@@ -12661,16 +12780,81 @@ select.aoc-input {
 
 .aoc-target-name-wrap {
   display: inline-flex;
-  align-items: center;
-  flex: 1 1 140px;
-  min-width: 110px;
+  align-items: stretch;
+  flex: 1 1 200px;
+  min-width: 0;
   height: 30px;
+}
+
+.aoc-target-name-wrap > .aoc-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 30px;
+  min-height: 30px;
+  border-radius: 7px 0 0 7px;
+  transition: background 180ms ease, border-color 180ms ease, color 180ms ease;
+}
+
+.aoc-target-name-wrap > .aoc-input:focus {
+  position: relative;
+  z-index: 1;
+}
+
+.aoc-target-name-wrap.is-auto-name > .aoc-input,
+.aoc-input.aoc-input-auto-name {
+  background: var(--aoc-accent-soft);
+  border-color: var(--aoc-border-strong);
+  color: var(--aoc-accent);
+  font-weight: 600;
+  font-size: calc(11.5px * var(--aoc-font-scale, 1));
+  cursor: default;
+}
+
+.aoc-switch.aoc-autoname-toggle {
+  flex: 0 0 auto;
+  height: 30px;
+  min-height: 30px;
+  gap: 5px;
+  padding: 0 8px 0 7px;
+  border: 1px solid var(--aoc-border);
+  border-left: none;
+  border-radius: 0 7px 7px 0;
+  background: var(--aoc-tube-bg);
+  font-size: calc(11px * var(--aoc-font-scale, 1));
+  transition: background 180ms ease, border-color 180ms ease, color 160ms ease;
+}
+
+.aoc-switch.aoc-autoname-toggle:hover {
+  background: var(--aoc-card-hover-bg);
+}
+
+.aoc-switch.aoc-autoname-toggle .aoc-switch-track {
+  width: 30px;
+  height: 16px;
+}
+
+.aoc-switch.aoc-autoname-toggle .aoc-switch-thumb {
+  top: 1px;
+  left: 1px;
+  width: 12px;
+  height: 12px;
+}
+
+.aoc-switch.aoc-autoname-toggle.is-on,
+.aoc-switch.aoc-autoname-toggle[aria-checked="true"] {
+  border-color: var(--aoc-border-strong);
+  background: var(--aoc-accent-soft);
+}
+
+.aoc-switch.aoc-autoname-toggle.is-on .aoc-switch-thumb,
+.aoc-switch.aoc-autoname-toggle[aria-checked="true"] .aoc-switch-thumb {
+  transform: translateX(14px);
 }
 
 .aoc-target-quality-wrap {
   display: inline-flex;
   align-items: center;
-  width: 112px;
+  width: 114px;
   height: 30px;
 }
 
@@ -12729,7 +12913,7 @@ select.aoc-input {
   border-radius: 999px;
   border: 1px solid var(--aoc-border-strong);
   background: var(--aoc-tube-bg);
-  box-shadow: inset 0 1px 4px rgba(0, 0, 0, 0.34), var(--aoc-rim-highlight);
+  box-shadow: var(--aoc-inset-track-shadow), var(--aoc-rim-highlight);
   flex-shrink: 0;
   transition: background 200ms ease, border-color 200ms ease, box-shadow 200ms ease;
 }
@@ -12742,8 +12926,13 @@ select.aoc-input {
   height: 14px;
   border-radius: 999px;
   background: var(--aoc-ink-secondary);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.42);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.34);
   transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), background 200ms ease, box-shadow 200ms ease;
+}
+
+.aoc-theme-parchment .aoc-switch:not(.is-on):not([aria-checked="true"]) .aoc-switch-thumb {
+  background: #fffdf8;
+  box-shadow: 0 1px 2px rgba(68, 46, 20, 0.28), 0 0 0 1px rgba(122, 92, 56, 0.28);
 }
 
 .aoc-switch.is-on .aoc-switch-track,
@@ -12757,7 +12946,7 @@ select.aoc-input {
 .aoc-switch[aria-checked="true"] .aoc-switch-thumb {
   transform: translateX(16px);
   background: #fffaf0;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.48), 0 0 6px rgba(255, 248, 226, 0.65);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.42), 0 0 6px rgba(255, 248, 226, 0.65);
 }
 
 .aoc-switch.is-on .aoc-switch-label,
@@ -12785,7 +12974,7 @@ select.aoc-input {
   pointer-events: none;
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.32);
+  box-shadow: var(--aoc-shadow-float);
 }
 
 .aoc-warnings-row:empty {
@@ -12799,13 +12988,13 @@ select.aoc-input {
   padding: 4px 9px;
   border-radius: 7px;
   font-size: calc(11px * var(--aoc-font-scale, 1));
-  border: 1px solid rgba(226, 160, 87, 0.45);
+  border: 1px solid var(--aoc-warn-border);
   background: var(--aoc-warn-soft);
   color: var(--aoc-warn);
 }
 
 .aoc-alert-danger {
-  border-color: rgba(226, 110, 103, 0.48);
+  border-color: var(--aoc-danger-border);
   background: var(--aoc-danger-soft);
   color: var(--aoc-danger);
 }
@@ -12879,7 +13068,7 @@ select.aoc-input {
   border-radius: 999px;
   border: 1px solid var(--aoc-border-strong);
   background: var(--aoc-tube-bg);
-  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.42), var(--aoc-rim-highlight);
+  box-shadow: var(--aoc-inset-track-shadow), var(--aoc-rim-highlight);
   overflow: hidden;
 }
 
@@ -13269,7 +13458,7 @@ select.aoc-input {
 
 .aoc-bp-pill {
   color: var(--aoc-good);
-  border-color: rgba(110, 196, 144, 0.42);
+  border-color: var(--aoc-good-border);
   background: var(--aoc-good-soft);
 }
 
@@ -13322,7 +13511,7 @@ select.aoc-input {
   overflow-y: auto;
   border-radius: 12px;
   border: 1px solid var(--aoc-border-strong);
-  background: rgba(18, 16, 28, 0.985);
+  background: var(--aoc-flyout-bg, rgba(18, 16, 28, 0.985));
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   box-shadow: var(--aoc-shadow-float), var(--aoc-rim-highlight);
@@ -13336,8 +13525,9 @@ select.aoc-input {
   -webkit-font-smoothing: antialiased;
 }
 
+.aoc-theme-parchment .aoc-item-flyout,
 #aoc-workbench-overlay[data-aoc-theme="parchment"] .aoc-item-flyout {
-  background: rgba(250, 244, 232, 0.985);
+  background: var(--aoc-flyout-bg, rgba(250, 244, 232, 0.988));
 }
 
 .aoc-item-flyout.aoc-flyout-visible {
@@ -13424,15 +13614,15 @@ select.aoc-input {
 }
 
 .aoc-tag-chip.aoc-tag-dc {
-  border-color: rgba(212, 165, 106, 0.5);
+  border-color: var(--aoc-dc-border);
   background: var(--aoc-accent-soft);
   color: var(--aoc-accent);
   font-variant-numeric: tabular-nums;
 }
 
 .aoc-tag-chip.aoc-tag-role {
-  border-color: rgba(110, 181, 192, 0.45);
-  color: var(--aoc-prima-m);
+  border-color: var(--aoc-role-border);
+  color: var(--aoc-prima-m-ink);
 }
 
 .aoc-flyout-occult {
@@ -13478,6 +13668,10 @@ select.aoc-input {
   color: var(--aoc-ink-secondary);
 }
 
+.aoc-theme-parchment .aoc-flyout-effect-item {
+  background: var(--aoc-slot-bg);
+}
+
 .aoc-flyout-effect-key {
   font-weight: 700;
   color: var(--aoc-ink);
@@ -13497,7 +13691,7 @@ select.aoc-input {
   gap: 5px;
   padding: 5px 8px;
   border-radius: 7px;
-  border: 1px solid rgba(110, 196, 144, 0.35);
+  border: 1px solid var(--aoc-good-border);
   background: var(--aoc-good-soft);
   color: var(--aoc-good);
   font-size: calc(11px * var(--aoc-font-scale, 1));
@@ -13628,7 +13822,7 @@ select.aoc-input {
 .aoc-confirm-strip {
   padding: 8px 10px;
   border-radius: 9px;
-  border: 1px solid rgba(226, 160, 87, 0.55);
+  border: 1px solid var(--aoc-warn-border);
   background: var(--aoc-warn-soft);
   display: flex;
   flex-wrap: wrap;
@@ -13817,10 +14011,10 @@ select.aoc-input {
     border-right: none;
     border-top: 1px solid var(--aoc-border-strong);
     border-radius: 14px 14px 0 0;
-    background: rgba(19, 18, 27, 0.985);
+    background: var(--aoc-sheet-bg);
     -webkit-backdrop-filter: blur(18px) saturate(125%);
     backdrop-filter: blur(18px) saturate(125%);
-    box-shadow: 0 -16px 42px rgba(0, 0, 0, 0.72), var(--aoc-rim-highlight);
+    box-shadow: var(--aoc-sheet-shadow), var(--aoc-rim-highlight);
     display: none;
   }
 
@@ -13892,7 +14086,7 @@ select.aoc-input {
     height: 15px;
     padding: 0 3px;
     border-radius: 8px;
-    background: rgba(255, 255, 255, 0.09);
+    background: var(--aoc-pill-num-bg);
     font-size: 10px;
     line-height: 15px;
     text-align: center;
@@ -13907,6 +14101,10 @@ select.aoc-input {
     background: var(--aoc-accent);
     color: var(--aoc-accent-contrast);
     box-shadow: var(--aoc-accent-glow);
+  }
+
+  .aoc-dock-tab.aoc-active .aoc-dock-tab-num {
+    background: rgba(255, 255, 255, 0.22);
   }
 
   .aoc-mobile-slot-tray {
@@ -14204,10 +14402,10 @@ select.aoc-input {
     border-left: none;
     border-top: 1px solid var(--aoc-border-strong);
     border-radius: 14px 14px 0 0;
-    background: rgba(19, 18, 27, 0.985);
+    background: var(--aoc-sheet-bg);
     -webkit-backdrop-filter: blur(18px) saturate(125%);
     backdrop-filter: blur(18px) saturate(125%);
-    box-shadow: 0 -16px 42px rgba(0, 0, 0, 0.72), var(--aoc-rim-highlight);
+    box-shadow: var(--aoc-sheet-shadow), var(--aoc-rim-highlight);
     padding: 12px 14px calc(14px + env(safe-area-inset-bottom, 0px));
     flex-direction: column;
     align-items: stretch;
@@ -14387,10 +14585,10 @@ select.aoc-input {
     border-left: none;
     border-right: none;
     border-bottom: none;
-    background: rgba(19, 18, 27, 0.985);
+    background: var(--aoc-sheet-bg);
     -webkit-backdrop-filter: blur(18px) saturate(125%);
     backdrop-filter: blur(18px) saturate(125%);
-    box-shadow: 0 -16px 42px rgba(0, 0, 0, 0.72), var(--aoc-rim-highlight);
+    box-shadow: var(--aoc-sheet-shadow), var(--aoc-rim-highlight);
     padding: 12px 14px calc(14px + env(safe-area-inset-bottom, 0px));
   }
 
@@ -14445,8 +14643,31 @@ select.aoc-input {
     order: 8;
     flex: 1 1 auto;
     min-width: 0;
+    margin-left: 0;
     display: flex;
     justify-content: flex-end;
+  }
+
+  .aoc-target-name-wrap.is-auto-name > .aoc-input,
+  .aoc-input.aoc-input-auto-name {
+    padding: 0 5px;
+    font-size: calc(10.5px * var(--aoc-font-scale, 1));
+    letter-spacing: -0.02em;
+  }
+
+  .aoc-switch.aoc-autoname-toggle {
+    padding: 0 6px 0 5px;
+    gap: 4px;
+  }
+
+  .aoc-switch.aoc-autoname-toggle .aoc-switch-track {
+    width: 28px;
+    height: 16px;
+  }
+
+  .aoc-switch.aoc-autoname-toggle.is-on .aoc-switch-thumb,
+  .aoc-switch.aoc-autoname-toggle[aria-checked="true"] .aoc-switch-thumb {
+    transform: translateX(12px);
   }
 
   .aoc-footer {
@@ -14477,6 +14698,76 @@ select.aoc-input {
   .aoc-footer-actions > [data-aoc-action="produce"] {
     flex: 1 1 auto;
     justify-content: center;
+  }
+}
+
+/* Ultra-narrow mobile viewports (<= 400px, e.g. SillyTavern 360x704): guarantee strict 2-row target bar & zero auto-name clipping */
+@media (max-width: 400px) {
+  .aoc-target-bar {
+    padding: 5px 6px;
+    gap: 4px;
+  }
+
+  .aoc-target-bar .aoc-tier-pill button {
+    padding: 0 6px;
+  }
+
+  .aoc-target-bar > [data-aoc-action="clear-all-slots"] {
+    width: 26px;
+    height: 28px;
+    min-height: 28px;
+  }
+
+  .aoc-switch.aoc-autoname-toggle {
+    padding: 0 5px 0 4px;
+    gap: 3px;
+  }
+
+  .aoc-switch.aoc-autoname-toggle .aoc-switch-track {
+    width: 26px;
+    height: 15px;
+  }
+
+  .aoc-switch.aoc-autoname-toggle .aoc-switch-thumb {
+    width: 11px;
+    height: 11px;
+  }
+
+  .aoc-switch.aoc-autoname-toggle.is-on .aoc-switch-thumb,
+  .aoc-switch.aoc-autoname-toggle[aria-checked="true"] .aoc-switch-thumb {
+    transform: translateX(11px);
+  }
+
+  .aoc-target-quality-wrap {
+    width: 96px;
+  }
+
+  .aoc-target-quality-wrap > select.aoc-input {
+    padding: 0 18px 0 6px;
+  }
+
+  .aoc-target-qty-wrap {
+    width: 44px;
+  }
+
+  .aoc-target-bar > .aoc-blueprint-toggle {
+    gap: 4px;
+    padding: 0 2px;
+  }
+
+  .aoc-target-bar > .aoc-blueprint-toggle .aoc-switch-track {
+    width: 30px;
+    height: 18px;
+  }
+
+  .aoc-target-bar > .aoc-blueprint-toggle .aoc-switch-thumb {
+    width: 12px;
+    height: 12px;
+  }
+
+  .aoc-target-bar > .aoc-blueprint-toggle.is-on .aoc-switch-thumb,
+  .aoc-target-bar > .aoc-blueprint-toggle[aria-checked="true"] .aoc-switch-thumb {
+    transform: translateX(12px);
   }
 }
 
@@ -14553,8 +14844,10 @@ function createFloatingLauncher(options) {
   const btn = doc.createElement('button');
   btn.id = AOC_LAUNCHER_ID;
   btn.type = 'button';
-  btn.className = 'aoc-portal-root aoc-launcher aoc-theme-' + (prefs.theme === 'parchment' ? 'parchment' : 'obsidian') +
+  const initTheme = prefs.theme === 'parchment' ? 'parchment' : 'obsidian';
+  btn.className = 'aoc-portal-root aoc-launcher aoc-theme-' + initTheme +
     (currentOpen ? ' is-open' : '');
+  btn.setAttribute('data-aoc-theme', initTheme);
   btn.setAttribute('data-aoc-role', 'launcher');
   btn.setAttribute('data-aoc-mode', currentMode);
   btn.setAttribute('data-aoc-discipline', currentDiscipline);
@@ -14875,8 +15168,10 @@ function createFloatingLauncher(options) {
   return {
     element: btn,
     updateTheme(themeName) {
+      const nextTheme = themeName === 'parchment' ? 'parchment' : 'obsidian';
       btn.classList.remove('aoc-theme-parchment', 'aoc-theme-obsidian');
-      btn.classList.add('aoc-theme-' + (themeName === 'parchment' ? 'parchment' : 'obsidian'));
+      btn.classList.add('aoc-theme-' + nextTheme);
+      btn.setAttribute('data-aoc-theme', nextTheme);
     },
     updateModeBadge(mode) {
       currentMode = mode === 'astaria-live' ? 'astaria-live' : 'standalone-fallback';
@@ -14934,6 +15229,26 @@ function createFloatingLauncher(options) {
 
 // ---- src/ui/craftingWorkbench.js ----
 const AOC_WORKBENCH_OVERLAY_ID = 'aoc-workbench-overlay';
+
+const PARCHMENT_HUE_MAP = Object.freeze({
+  '#d49a3a': '#9c6318',
+  '#c84b31': '#a83820',
+  '#b97a63': '#8c4f3a',
+  '#9fb4c7': '#49657d',
+  '#5f9ea0': '#246b70',
+  '#5e9668': '#2e6e3c',
+  '#7a6c8e': '#594870',
+  '#6eb5c0': '#1f707e'
+});
+
+function resolveThemeAwareHue(hex, themeName) {
+  const norm = String(hex || '').trim().toLowerCase();
+  if (!norm) return '';
+  if (themeName === 'parchment' && PARCHMENT_HUE_MAP[norm]) {
+    return PARCHMENT_HUE_MAP[norm];
+  }
+  return hex;
+}
 
 function hexToRgbaGlow(hex, alpha) {
   const clean = String(hex || '').replace('#', '');
@@ -15035,6 +15350,7 @@ function createCraftingWorkbench(options) {
     customPromptText: (typeof prefs.customPromptText === 'string' && prefs.customPromptText.trim())
       ? prefs.customPromptText
       : DEFAULT_CUSTOM_PROMPT_TEMPLATE,
+    autoTargetName: Boolean(prefs.autoTargetName),
     invCollapsed: false,
     craftTier: 'final',
     targetName: '',
@@ -15095,6 +15411,7 @@ function createCraftingWorkbench(options) {
   const overlay = doc.createElement('div');
   overlay.id = AOC_WORKBENCH_OVERLAY_ID;
   overlay.className = 'aoc-portal-root aoc-overlay aoc-theme-' + state.theme;
+  overlay.setAttribute('data-aoc-theme', state.theme);
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-modal', 'true');
   overlay.setAttribute('aria-label', '阿斯塔利亚 · 神秘学生产调剂台');
@@ -15217,8 +15534,12 @@ function createCraftingWorkbench(options) {
           '</div>' +
           '<div class="aoc-target-bar" data-aoc-role="target-bar">' +
             '<div class="aoc-tier-pill" data-aoc-role="tier-toggle"></div>' +
-            '<div class="aoc-target-name-wrap">' +
+            '<div class="aoc-target-name-wrap" data-aoc-role="target-name-wrap">' +
               '<input id="aoc-target-name" type="text" class="aoc-input" data-aoc-input="target-name" placeholder="例：镜霜隐息露" />' +
+              '<button type="button" role="switch" aria-checked="false" aria-label="把名字交给正文生成" class="aoc-switch aoc-autoname-toggle" data-aoc-action="toggle-auto-name" data-aoc-input="auto-target-name" title="开启后将造物名字交给正文按所投材料自拟">' +
+                '<span class="aoc-switch-track"><span class="aoc-switch-thumb"></span></span>' +
+                '<span class="aoc-switch-label">自拟</span>' +
+              '</button>' +
             '</div>' +
             '<div class="aoc-target-quality-wrap">' +
               '<select id="aoc-target-quality" class="aoc-input" data-aoc-input="target-quality" aria-label="目标品质"></select>' +
@@ -15294,10 +15615,39 @@ function createCraftingWorkbench(options) {
   const AST_LAYER_KEYS = ['mist', 'tethers', 'soul', 'rank0', 'rank1', 'rank2', 'rank3', 'rank4'];
 
   const $searchInput = overlay.querySelector('[data-aoc-input="search"]');
+  const $targetNameWrap = overlay.querySelector('[data-aoc-role="target-name-wrap"]');
   const $targetNameInput = overlay.querySelector('[data-aoc-input="target-name"]');
+  const $autoNameSwitch = overlay.querySelector('[data-aoc-input="auto-target-name"]');
   const $targetQualitySelect = overlay.querySelector('[data-aoc-input="target-quality"]');
   const $targetQtyInput = overlay.querySelector('[data-aoc-input="target-qty"]');
   const $blueprintSwitch = overlay.querySelector('[data-aoc-input="blueprint"]');
+
+  function syncTargetNameControls(shell, forceRestoreValue) {
+    const autoOn = Boolean(state.autoTargetName);
+    if ($targetNameWrap) {
+      $targetNameWrap.classList.toggle('is-auto-name', autoOn);
+    }
+    if ($autoNameSwitch) {
+      $autoNameSwitch.setAttribute('aria-checked', autoOn ? 'true' : 'false');
+      $autoNameSwitch.classList.toggle('is-on', autoOn);
+    }
+    if ($targetNameInput) {
+      $targetNameInput.placeholder = (shell && shell.targetPlaceholder) || '例：镜霜隐息露';
+      $targetNameInput.readOnly = autoOn;
+      $targetNameInput.classList.toggle('aoc-input-auto-name', autoOn);
+      if (autoOn) {
+        if ($targetNameInput.value !== AUTO_TARGET_NAME_TOKEN) {
+          $targetNameInput.value = AUTO_TARGET_NAME_TOKEN;
+        }
+        $targetNameInput.setAttribute('title', '已开启交由正文自拟名字；关闭右侧「自拟」开关可恢复手填');
+      } else {
+        $targetNameInput.removeAttribute('title');
+        if (forceRestoreValue || $targetNameInput.value === AUTO_TARGET_NAME_TOKEN) {
+          $targetNameInput.value = state.targetName || '';
+        }
+      }
+    }
+  }
 
   $targetQualitySelect.innerHTML = QUALITY_TIERS.map(
     (q) => '<option value="' + q.id + '">' + q.id + ' DC' + q.baseDc + '</option>'
@@ -15560,6 +15910,7 @@ function createCraftingWorkbench(options) {
     const verifiedRecipe = findVerifiedSelfRecipe(state.actorGrimoire, {
       discipline: state.discipline,
       targetName: state.targetName,
+      autoTargetName: state.autoTargetName,
       slots: state.slots
     });
     const reaction = evaluateCraftingReaction({
@@ -15587,6 +15938,8 @@ function createCraftingWorkbench(options) {
           composed,
           skyContext,
           targetName: state.targetName,
+          autoTargetName: state.autoTargetName,
+          verifiedRecipeName: verifiedRecipe && verifiedRecipe.targetName,
           alchemySolvent: technique.id,
           craftTechnique: technique,
           craftTechniques: state.craftTechniques,
@@ -16017,7 +16370,7 @@ function createCraftingWorkbench(options) {
       if (!st) return '';
       const lum = LUMINARIES[st.luminary];
       const pal = LUMINARY_COLOR_PALETTE[st.luminary];
-      const hue = (pal && pal.hex) || '';
+      const hue = resolveThemeAwareHue((pal && pal.hex) || '', state.theme);
       const slotMatches = collectSlotMatchesForStar(st.starName);
       const tierText = (lum ? lum.name : '') + (st.tier === 'primary' ? '主星' : '次星');
       const realBody = skyModel ? findRealSkyBody(skyModel, st.starName) : null;
@@ -16053,7 +16406,7 @@ function createCraftingWorkbench(options) {
       const lum = LUMINARIES[lumId];
       if (!lum) return '';
       const pal = LUMINARY_COLOR_PALETTE[lumId];
-      const hue = (pal && pal.hex) || '';
+      const hue = resolveThemeAwareHue((pal && pal.hex) || '', state.theme);
       const activeStars = collectActiveStarsForLuminary(lumId);
       const statusLine = activeStars.length > 0
         ? '<div class="aoc-astro-tip-line"><strong>已共鸣星曜：</strong>' + aocEscapeHtml(activeStars.join('、')) + '</div>'
@@ -16926,8 +17279,9 @@ function createCraftingWorkbench(options) {
       skyModel
     });
 
-    $shell.style.setProperty('--aoc-vessel-hue', bb.vesselHex || '#6eb5c0');
-    $shell.style.setProperty('--aoc-vessel-glow', hexToRgbaGlow(bb.vesselHex || '#6eb5c0', 0.28));
+    const rawVesselHex = bb.vesselHex || '#6eb5c0';
+    $shell.style.setProperty('--aoc-vessel-hue', resolveThemeAwareHue(rawVesselHex, state.theme) || '#6eb5c0');
+    $shell.style.setProperty('--aoc-vessel-glow', hexToRgbaGlow(rawVesselHex, state.theme === 'parchment' ? 0.22 : 0.28));
 
     $arena.classList.toggle('aoc-arena-has-expanded', Boolean(state.expandedSlot));
 
@@ -17043,7 +17397,7 @@ function createCraftingWorkbench(options) {
     $tierToggle.innerHTML =
       '<button type="button" class="' + (state.craftTier === 'semi' ? 'aoc-active' : '') + '" data-aoc-action="set-tier" data-aoc-value="semi">半成品</button>' +
       '<button type="button" class="' + (state.craftTier === 'final' ? 'aoc-active' : '') + '" data-aoc-action="set-tier" data-aoc-value="final">成品</button>';
-    $targetNameInput.placeholder = shell.targetPlaceholder;
+    syncTargetNameControls(shell, false);
     const hasBp = Boolean(state.hasBlueprint);
     $blueprintSwitch.setAttribute('aria-checked', hasBp ? 'true' : 'false');
     $blueprintSwitch.classList.toggle('is-on', hasBp);
@@ -17403,6 +17757,7 @@ function createCraftingWorkbench(options) {
     applyWindowRect();
     overlay.classList.remove('aoc-theme-parchment', 'aoc-theme-obsidian');
     overlay.classList.add('aoc-theme-' + state.theme);
+    overlay.setAttribute('data-aoc-theme', state.theme);
     const { skyContext, skyModel, reaction, composed, actionText } = computeCurrentReaction();
     state.lastSkyModel = skyModel;
     if (state.expandedSlot && $astroTip && $astroTip.classList.contains('aoc-tip-visible')) {
@@ -17494,7 +17849,8 @@ function createCraftingWorkbench(options) {
       (state.actorStats && state.actorStats.name) || '主角';
     const nextGrim = recordCraftAttempt(state.actorGrimoire, {
       discipline: state.discipline,
-      targetName: state.targetName,
+      targetName: state.autoTargetName ? '' : state.targetName,
+      autoTargetName: state.autoTargetName,
       targetQuality: state.targetQuality,
       slots: state.slots,
       craftTechnique: getCurrentTechnique().id,
@@ -17674,7 +18030,11 @@ function createCraftingWorkbench(options) {
         if (rec) {
           state.discipline = CRAFT_DISCIPLINES[rec.discipline] ? rec.discipline : state.discipline;
           state.targetName = rec.targetName || '';
-          $targetNameInput.value = state.targetName;
+          if (state.autoTargetName) {
+            state.autoTargetName = false;
+            saveAocPrefs({ autoTargetName: false }, win);
+          }
+          syncTargetNameControls(getDisciplineShell(state.discipline), true);
           if (rec.quality && QUALITY_TIERS.some((q) => q.id === rec.quality)) {
             state.targetQuality = rec.quality;
             $targetQualitySelect.value = state.targetQuality;
@@ -17714,7 +18074,11 @@ function createCraftingWorkbench(options) {
         const bp = Number.isFinite(bpIdx) ? state.blueprints[bpIdx] : null;
         if (bp) {
           state.targetName = bp.targetProductName || bp.name;
-          $targetNameInput.value = state.targetName;
+          if (state.autoTargetName) {
+            state.autoTargetName = false;
+            saveAocPrefs({ autoTargetName: false }, win);
+          }
+          syncTargetNameControls(getDisciplineShell(state.discipline), true);
           if (bp.quality && QUALITY_TIERS.some((q) => q.id === bp.quality)) {
             state.targetQuality = bp.quality;
             $targetQualitySelect.value = state.targetQuality;
@@ -18023,6 +18387,11 @@ function createCraftingWorkbench(options) {
       } else if (action === 'set-tier') {
         state.craftTier = val === 'semi' ? 'semi' : 'final';
         renderAll();
+      } else if (action === 'toggle-auto-name') {
+        state.autoTargetName = !state.autoTargetName;
+        saveAocPrefs({ autoTargetName: state.autoTargetName }, win);
+        syncTargetNameControls(getDisciplineShell(state.discipline), true);
+        renderAll();
       } else if (action === 'toggle-blueprint') {
         state.hasBlueprint = !state.hasBlueprint;
         renderAll();
@@ -18301,6 +18670,10 @@ function createCraftingWorkbench(options) {
   });
 
   $targetNameInput.addEventListener('input', () => {
+    if (state.autoTargetName) {
+      $targetNameInput.value = AUTO_TARGET_NAME_TOKEN;
+      return;
+    }
     state.targetName = $targetNameInput.value;
     if (state.inspectorOpen) {
       const { reaction, composed, actionText } = computeCurrentReaction();
@@ -18493,6 +18866,7 @@ function createCraftingWorkbench(options) {
         discipline: state.discipline,
         invScope: state.invScope,
         craftTier: state.craftTier,
+        autoTargetName: state.autoTargetName,
         openSkyWindow: state.openSkyWindow,
         inventoryCount: state.inventory.length,
         blueprintsCount: state.blueprints.length,

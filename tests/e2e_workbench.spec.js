@@ -802,6 +802,74 @@ async function runScenario(browser, config) {
     await flyoutEl.locator('[data-aoc-action="close-flyout"]').click();
   }
 
+  // Regression Gate: Parchment light theme on Material Detail Flyout (虹冠羽 & 晨露白银草) + astro-tip + drawers (zero dark-only surface leak)
+  await closeDrawer();
+  await page.locator('[data-aoc-action="toggle-theme"]').click();
+  await openDrawer();
+  await page.locator('.aoc-inv-card[data-aoc-item="虹冠羽"] [data-aoc-action="peek-item"]').click();
+  await flyoutEl.waitFor({ state: 'visible', timeout: 2000 });
+  const parchmentAudit = await page.evaluate(() => {
+    function parseRgb(str) {
+      const m = String(str || '').match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+      return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : [0, 0, 0];
+    }
+    function relLum(rgb) {
+      const chan = rgb.map((v) => {
+        const s = v / 255;
+        return s <= 0.03928 ? s / 12.92 : Math.pow((s + 0.055) / 1.055, 2.4);
+      });
+      return 0.2126 * chan[0] + 0.7152 * chan[1] + 0.0722 * chan[2];
+    }
+    function contrast(a, b) {
+      const l1 = relLum(a);
+      const l2 = relLum(b);
+      return (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+    }
+    const ov = document.getElementById('aoc-workbench-overlay');
+    const launcher = document.getElementById('aoc-floating-launcher');
+    const fly = document.querySelector('[data-aoc-role="item-flyout"]');
+    const flyName = fly.querySelector('.aoc-flyout-name');
+    const flyEffectBox = fly.querySelector('.aoc-flyout-effect-item');
+    const flyEffectKey = fly.querySelector('.aoc-flyout-effect-key');
+    const astroTip = document.querySelector('[data-aoc-role="astro-tip"]');
+    const invEl = document.querySelector('[data-aoc-section="inventory"]');
+    const herbRoleChip = document.querySelector('.aoc-inv-card[data-aoc-item="晨露白银草"] .aoc-thumb');
+
+    const flyBg = parseRgb(getComputedStyle(fly).backgroundColor);
+    const nameFg = parseRgb(getComputedStyle(flyName).color);
+    const effKeyFg = parseRgb(getComputedStyle(flyEffectKey).color);
+    const effBoxBg = parseRgb(getComputedStyle(flyEffectBox).backgroundColor);
+    const tipBg = parseRgb(getComputedStyle(astroTip).backgroundColor);
+    const invBg = parseRgb(getComputedStyle(invEl).backgroundColor);
+    const thumbFg = herbRoleChip ? parseRgb(getComputedStyle(herbRoleChip).color) : [0, 0, 0];
+
+    return {
+      overlayDataTheme: ov.getAttribute('data-aoc-theme'),
+      launcherDataTheme: launcher.getAttribute('data-aoc-theme'),
+      flyoutBgLum: relLum(flyBg),
+      astroTipBgLum: relLum(tipBg),
+      invBgLum: relLum(invBg),
+      effBoxBgLum: relLum(effBoxBg),
+      nameContrast: contrast(flyBg, nameFg),
+      effKeyContrastOnFlyout: contrast(flyBg, effKeyFg),
+      thumbFgLum: relLum(thumbFg)
+    };
+  });
+  assert.equal(parchmentAudit.overlayDataTheme, 'parchment', name + ': overlay must sync data-aoc-theme="parchment"');
+  assert.equal(parchmentAudit.launcherDataTheme, 'parchment', name + ': launcher must sync data-aoc-theme="parchment"');
+  assert.ok(parchmentAudit.flyoutBgLum > 0.85, name + ': parchment flyout background must be light, got lum=' + parchmentAudit.flyoutBgLum);
+  assert.ok(parchmentAudit.astroTipBgLum > 0.85, name + ': parchment astro-tip background must be light, got lum=' + parchmentAudit.astroTipBgLum);
+  assert.ok(parchmentAudit.invBgLum > 0.85, name + ': parchment inventory surface must be light, got lum=' + parchmentAudit.invBgLum);
+  assert.ok(parchmentAudit.effBoxBgLum > 0.75, name + ': parchment flyout effect card must be light, got lum=' + parchmentAudit.effBoxBgLum);
+  assert.ok(parchmentAudit.nameContrast >= 10, name + ': parchment flyout title contrast too low: ' + parchmentAudit.nameContrast);
+  assert.ok(parchmentAudit.effKeyContrastOnFlyout >= 10, name + ': parchment flyout effect key contrast too low: ' + parchmentAudit.effKeyContrastOnFlyout);
+  assert.ok(parchmentAudit.thumbFgLum < 0.25, name + ': parchment thumb icon ink must be dark-legible, got lum=' + parchmentAudit.thumbFgLum);
+  await flyoutEl.locator('[data-aoc-action="close-flyout"]').click();
+  await closeDrawer();
+  // Switch back to default Obsidian theme for downstream baseline assertions
+  await page.locator('[data-aoc-action="toggle-theme"]').click();
+  await openDrawer();
+
   // Step 1: Send 望他莲 to preprocess floating popover, pick 冷浸提露, commit to secondary slot
   await page.locator('.aoc-inv-card[data-aoc-item="望他莲"] [data-aoc-action="to-preprocess"]').click();
   await page.locator('[data-aoc-section="preprocess"].aoc-visible').waitFor({ state: 'visible' });
@@ -1153,6 +1221,83 @@ async function runScenario(browser, config) {
     { type: 'input', bubbles: true },
     { type: 'change', bubbles: true }
   ], name + ': input/change bubbling events mismatch');
+
+  // Regression Gate: Fused Auto-Name Toggle Switch ({请按照所投材料自拟名字}), typography alignment, zero clipping, blueprint auto-reset & grimoire hygiene
+  await page.waitForTimeout(420);
+  if (!await page.locator('#aoc-workbench-overlay.aoc-open').count()) {
+    await page.locator('#aoc-floating-launcher').click();
+    await page.locator('#aoc-workbench-overlay.aoc-open').waitFor({ state: 'visible' });
+  }
+  const autoSwitch = page.locator('[data-aoc-input="auto-target-name"]');
+  const targetInput = page.locator('[data-aoc-input="target-name"]');
+  assert.equal(await autoSwitch.getAttribute('role'), 'switch', name + ': auto-name toggle must use role="switch"');
+  assert.equal(await autoSwitch.getAttribute('aria-checked'), 'false', name + ': auto-name toggle must start unchecked');
+
+  await targetInput.fill('手写暂存药名');
+  await autoSwitch.click();
+  assert.equal(await autoSwitch.getAttribute('aria-checked'), 'true', name + ': auto-name toggle must check on click');
+  assert.equal(await targetInput.inputValue(), '{请按照所投材料自拟名字}', name + ': auto-name toggle must display exact placeholder token');
+
+  const autoLayout = await page.evaluate(() => {
+    const inp = document.getElementById('aoc-target-name');
+    const sw = document.querySelector('[data-aoc-input="auto-target-name"]');
+    const ir = inp.getBoundingClientRect();
+    const sr = sw.getBoundingClientRect();
+    return {
+      readOnly: inp.readOnly,
+      inputH: ir.height,
+      switchH: sr.height,
+      cyDiff: Math.abs((ir.top + ir.height / 2) - (sr.top + sr.height / 2)),
+      seamGap: Math.abs(sr.left - ir.right),
+      clippedPx: inp.scrollWidth - inp.clientWidth,
+      docOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth
+    };
+  });
+  assert.equal(autoLayout.readOnly, true, name + ': target input must be readOnly while auto-name is active');
+  assert.ok(Math.abs(autoLayout.inputH - autoLayout.switchH) <= 1, name + ': auto-name switch height must match input height (' + JSON.stringify(autoLayout) + ')');
+  assert.ok(autoLayout.cyDiff <= 1, name + ': auto-name switch vertically misaligned with input (' + JSON.stringify(autoLayout) + ')');
+  assert.ok(autoLayout.seamGap <= 1.5, name + ': auto-name switch must fuse seamlessly to input (' + JSON.stringify(autoLayout) + ')');
+  assert.ok(autoLayout.clippedPx <= 2, name + ': {请按照所投材料自拟名字} clipped inside target input (' + JSON.stringify(autoLayout) + ')');
+  assert.equal(autoLayout.docOverflow, false, name + ': auto-name caused horizontal overflow');
+
+  // Toggle OFF restores user's typed manual draft; toggle ON again and produce into #send_textarea
+  await autoSwitch.click();
+  assert.equal(await autoSwitch.getAttribute('aria-checked'), 'false');
+  assert.equal(await targetInput.inputValue(), '手写暂存药名', name + ': toggling auto-name off must restore typed manual draft');
+  await autoSwitch.click();
+  assert.equal(await targetInput.inputValue(), '{请按照所投材料自拟名字}');
+
+  const recipesBeforeAutoProduce = await page.evaluate(() => {
+    const g = window.__AOC_API__.getDiagnostics().state.actorGrimoire;
+    return (g && Array.isArray(g.recipes)) ? g.recipes.map((r) => r.targetName) : [];
+  });
+  await page.locator('[data-aoc-action="produce"]').click();
+  await page.locator('[data-aoc-role="overwrite-confirm"]').waitFor({ state: 'visible' });
+  await page.locator('[data-aoc-action="confirm-replace"]').click();
+  const autoTextareaVal = await page.locator('#send_textarea').inputValue();
+  assert.match(autoTextareaVal, /（目标：\{请按照所投材料自拟名字\} ×1｜目标品质：优良｜无图纸单件）/, name + ': #send_textarea must receive {请按照所投材料自拟名字}');
+  assert.match(autoTextareaVal, /请保持克制隐喻风格（\{请按照所投材料自拟名字\}）/, name + ': custom prompt {{目标}} must also interpolate {请按照所投材料自拟名字}');
+  assert.doesNotMatch(autoTextareaVal, /手写暂存药名/);
+
+  const recipesAfterAutoProduce = await page.evaluate(() => {
+    const g = window.__AOC_API__.getDiagnostics().state.actorGrimoire;
+    return (g && Array.isArray(g.recipes)) ? g.recipes.map((r) => r.targetName) : [];
+  });
+  assert.equal(recipesAfterAutoProduce.includes('{请按照所投材料自拟名字}'), false, name + ': grimoire must never record {请按照所投材料自拟名字}');
+  assert.deepEqual(recipesAfterAutoProduce, recipesBeforeAutoProduce, name + ': auto-name production must not pollute recipe list');
+
+  // Reopen workbench, verify applying a blueprint automatically turns auto-name OFF and populates blueprint target
+  await page.waitForTimeout(420);
+  if (!await page.locator('#aoc-workbench-overlay.aoc-open').count()) {
+    await page.locator('#aoc-floating-launcher').click();
+    await page.locator('#aoc-workbench-overlay.aoc-open').waitFor({ state: 'visible' });
+  }
+  assert.equal(await autoSwitch.getAttribute('aria-checked'), 'true', name + ': autoTargetName preference must stay active');
+  await page.locator('[data-aoc-action="toggle-bp-popover"]').click();
+  await page.locator('[data-aoc-section="bp-popover"].aoc-visible').waitFor({ state: 'visible' });
+  await page.locator('[data-aoc-action="apply-blueprint"][data-aoc-value="0"]').click();
+  assert.equal(await autoSwitch.getAttribute('aria-checked'), 'false', name + ': applying a named blueprint must turn auto-name switch off');
+  assert.equal(await targetInput.inputValue(), '翠玉澄明药剂', name + ': applying blueprint must restore blueprint product name');
 
   // Real production hot-update wiring: custom manifest -> download -> validate -> destroy -> eval -> new API
   const [major, minor, patch] = currentVersion.split('.').map(Number);

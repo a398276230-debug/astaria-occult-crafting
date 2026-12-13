@@ -27,6 +27,7 @@ const DEFAULT_AOC_PREFS = Object.freeze({
     cooking: 'simmer',
     tailoring: 'brocade'
   }),
+  autoTargetName: false,
   customPromptEnabled: false,
   customPromptMode: 'replace',
   customPromptText: ''
@@ -404,6 +405,7 @@ function loadAocPrefs(fallbackWin) {
         cooking: parsed.craftTechniques && parsed.craftTechniques.cooking === 'sear' ? 'sear' : 'simmer',
         tailoring: parsed.craftTechniques && parsed.craftTechniques.tailoring === 'gossamer' ? 'gossamer' : 'brocade'
       },
+      autoTargetName: Boolean(parsed.autoTargetName),
       customPromptEnabled: Boolean(parsed.customPromptEnabled),
       customPromptMode: parsed.customPromptMode === 'append' ? 'append' : 'replace',
       customPromptText: typeof parsed.customPromptText === 'string' ? parsed.customPromptText : ''

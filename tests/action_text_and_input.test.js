@@ -7,7 +7,14 @@ const { BUILTIN_OCCULT_CATALOG } = require('../src/core/occultLexicon.js');
 const { applyPreprocessTransform } = require('../src/core/preprocessEngine.js');
 const { evaluateCraftingReaction } = require('../src/core/reactionOperators.js');
 const { composeBlackboxAndRiddle } = require('../src/core/riddleComposer.js');
-const { buildReactionActionText, buildPreprocessActionText, DEFAULT_CUSTOM_PROMPT_TEMPLATE } = require('../src/core/actionTextBuilder.js');
+const {
+  AUTO_TARGET_NAME_TOKEN,
+  buildReactionActionText,
+  buildPreprocessActionText,
+  DEFAULT_CUSTOM_PROMPT_TEMPLATE
+} = require('../src/core/actionTextBuilder.js');
+const { recordCraftAttempt, findVerifiedSelfRecipe } = require('../src/core/grimoireEngine.js');
+const { loadAocPrefs, saveAocPrefs } = require('../src/bridge/hostBridge.js');
 const { createOccultWorldProvider, sanitizeCatalogImageUrl, readLiveCatalog } = require('../src/bridge/astariaProvider.js');
 const { writeTextToChatInput } = require('../src/bridge/chatInputWriter.js');
 
@@ -368,4 +375,95 @@ test('Classic restrained riddle is default and optional customPrompt supports ap
     alchemySolvent: 'water'
   });
   assert.match(waterText, /- 炼金溶媒：水相（澄露 \/ 精馏溶媒）/);
+});
+
+test('Auto-target-name toggle outputs {请按照所投材料自拟名字}, interpolates {{目标}}, persists prefs, and keeps grimoire clean', () => {
+  assert.equal(AUTO_TARGET_NAME_TOKEN, '{请按照所投材料自拟名字}');
+
+  const slots = {
+    primary: slotOf('熔岩火岩', '优良'),
+    secondary: slotOf('六角霜花', '优良'),
+    medium: slotOf('山泉活水', '普通')
+  };
+  const reaction = evaluateCraftingReaction({
+    discipline: 'alchemy',
+    craftTier: 'final',
+    targetQuality: '优良',
+    hasVerifiedSelfRecipe: true,
+    slots
+  });
+  const composed = composeBlackboxAndRiddle(reaction);
+
+  // Even if targetName still holds an old manual draft or reaction had hasVerifiedSelfRecipe=true,
+  // autoTargetName=true must output {请按照所投材料自拟名字} and never claim a verified recipe named 《{请按照所投材料自拟名字}》
+  const text = buildReactionActionText({
+    reaction,
+    composed,
+    targetName: '旧草稿名字',
+    autoTargetName: true,
+    customPromptEnabled: true,
+    customPromptMode: 'append',
+    customPromptText: '命名交接校验：{{目标}}'
+  });
+  assert.match(text, /（目标：{请按照所投材料自拟名字} ×1｜目标品质：优良｜无图纸单件）/);
+  assert.doesNotMatch(text, /旧草稿名字/);
+  assert.doesNotMatch(text, /《{请按照所投材料自拟名字}》/);
+  assert.match(text, /- 自定义叙事提示：命名交接校验：{请按照所投材料自拟名字}/);
+
+  // Grimoire: increments material proficiency counts normally, but refuses to archive or match {请按照所投材料自拟名字}
+  let grim = recordCraftAttempt(null, {
+    actorKey: '赛琳娜',
+    discipline: 'alchemy',
+    craftTier: 'final',
+    targetName: '旧草稿名字',
+    autoTargetName: true,
+    targetQuality: '优良',
+    slots
+  });
+  assert.equal(grim.recipes.length, 0, 'autoTargetName=true must not create a self-recipe entry');
+  assert.ok(Object.keys(grim.materialCounts).length >= 3, 'material proficiency must still increment');
+
+  grim = recordCraftAttempt(grim, {
+    actorKey: '赛琳娜',
+    discipline: 'alchemy',
+    craftTier: 'final',
+    targetName: '{请按照所投材料自拟名字}',
+    autoTargetName: false,
+    targetQuality: '优良',
+    slots
+  });
+  assert.equal(grim.recipes.length, 0, 'literal {请按照所投材料自拟名字} token must never enter grimoire');
+
+  // Seed a verified self-recipe with identical slot signature and verify findVerifiedSelfRecipe returns null when autoTargetName=true
+  let namedGrim = recordCraftAttempt(grim, {
+    actorKey: '赛琳娜',
+    discipline: 'alchemy',
+    craftTier: 'final',
+    targetName: '霜火澄露',
+    artisanTier: 3,
+    slots
+  });
+  namedGrim = recordCraftAttempt(namedGrim, {
+    actorKey: '赛琳娜',
+    discipline: 'alchemy',
+    craftTier: 'final',
+    targetName: '霜火澄露',
+    artisanTier: 3,
+    slots
+  });
+  assert.equal(namedGrim.recipes[0].status, 'verified');
+  assert.ok(findVerifiedSelfRecipe(namedGrim, { discipline: 'alchemy', slots, autoTargetName: false }));
+  assert.equal(findVerifiedSelfRecipe(namedGrim, { discipline: 'alchemy', slots, autoTargetName: true }), null);
+
+  // Prefs persistence round-trip
+  const store = new Map();
+  const fakeWin = {
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => store.set(k, String(v))
+    }
+  };
+  assert.equal(loadAocPrefs(fakeWin).autoTargetName, false);
+  saveAocPrefs({ autoTargetName: true }, fakeWin);
+  assert.equal(loadAocPrefs(fakeWin).autoTargetName, true);
 });
